@@ -125,7 +125,25 @@ Settings > File sharing on the TV shows the exact address.
 - **From Shared, Media or your own folder:** look in **Deleted files** inside it. Things deleted over the network wait there for 30 days.
 - **From a drive in Drives:** in Windows, right-click the folder and choose **Restore previous versions**. On the PC itself, look in `~/Drives/<name>/.snapshots`. A snapshot is taken every hour and kept for a day, then one a day for two weeks and one a week for two months. This works on drives that Duskbox prepared, not on ones that already had files.
 
-Mirrors and snapshots don't help against fire, theft or a power surge. Keep a copy of anything you can't lose somewhere else too.
+Mirrors and snapshots don't help against fire, theft or a power surge. For that, make backups.
+
+### Back up your files
+
+You need a second drive (`bash nas.sh add-drive`) or another computer that allows SSH. Then run:
+
+```bash
+bash backup.sh setup
+```
+
+It asks where the copies go and what to include, then shows a **key**. Write it down on paper: if this PC breaks, nobody can open the backup without it. From then on it backs up every night at 2:30, and the TV tells you if that fails. Photos from your phones are always included; movies only if you want.
+
+- **Get files back:** `bash backup.sh restore`. Pick a day, then everything or one folder. It all goes into a new folder, so nothing you have is overwritten. Try it once, so you know how.
+- **Back up now:** `bash backup.sh now`
+- **See how it's going:** `bash backup.sh status`, or Settings > File sharing on the TV
+- **Stop:** `bash backup.sh off`. The backups you have stay.
+- **On a new PC:** install Duskbox, add the backup drive with `bash nas.sh add-drive`, run `bash backup.sh setup`, choose that drive and type your key. Then restore.
+
+It keeps one backup a day for a week, one a week for five weeks and one a month for a year. A drive in the same PC doesn't help against fire or theft, but a computer somewhere else does. Server apps pause for a few seconds while their databases are copied, and with AdGuard Home the internet can stall for that moment.
 
 ### Add apps
 
@@ -218,6 +236,10 @@ For the least delay, connect the PC to the router with a cable. If it has to use
 Leave the TV on while streaming. Sunshine shows what the PC sends to its screen, so with the TV off there may be nothing to show. A cheap HDMI dummy plug gets round that.
 
 ## Updating
+
+Duskbox updates itself. Every 15 minutes it looks for a new version that passed all its tests, and installs it once the screensaver is on and no app is open. If the new version doesn't start, the old one comes back. To turn this off, or to update right away, open the control panel, then Settings > Updates.
+
+By hand, in the duskbox folder:
 
 ```bash
 cd ~/duskbox && git pull && bash install.sh --ui-only
