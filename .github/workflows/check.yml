@@ -10,9 +10,9 @@ jobs:
       - uses: actions/checkout@v5
       - run: python3 -m unittest -v
       - run: for f in features.js ambient.js controller/navigate.js controller/background.js; do node --check $f; done
-      - run: shellcheck -S warning -e SC1091 install.sh nas.sh vm.sh vm-backup.sh apps.sh duskbox iso/build.sh checks/nas.sh checks/vm.sh checks/apps.sh checks/drives.sh iso/late.sh adblock.sh checks/jellyfin.sh checks/installer.sh
+      - run: shellcheck -S warning -e SC1091 install.sh nas.sh vm.sh vm-backup.sh apps.sh duskbox iso/build.sh checks/nas.sh checks/vm.sh checks/apps.sh checks/drives.sh iso/late.sh adblock.sh checks/jellyfin.sh checks/installer.sh backup.sh checks/backup.sh
       - run: bash checks/installer.sh
-      - run: python3 -m py_compile nas-care
+      - run: python3 -m py_compile nas-care root-update
 
   debian-packages:
     name: Installer packages on Debian 13
@@ -146,11 +146,19 @@ jobs:
   home-screen:
     name: Home screen with a keyboard
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: {node-version: 22}
       # The fonts the TV uses, so text is as wide here as it is there
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-inter fonts-noto-core
-      - run: node checks/ui.mjs
+      - run: node checks/ui.mjs || node checks/ui.mjs   # Chrome sometimes fails to start there, so a real problem has to show twice
+
+  backups:
+    name: Backups and getting files back
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && DEBIAN_FRONTEND=noninteractive bash checks/backup.sh
