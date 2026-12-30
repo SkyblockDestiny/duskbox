@@ -1,5 +1,6 @@
 // Uses the home screen like a person with a keyboard would, in a real but invisible Chrome, and checks what it shows.
 //   node checks/ui.mjs [seed]     needs Node 22, Python 3 and Google Chrome. CHROME=/path/to/chrome picks another one.
+//   ONLY='Comfort|high contrast' runs only the parts with such a name, and CONTRAST=1 prints how much contrast is missing.
 // It starts its own demo server and its own empty Chrome profile on free ports, and stops only those.
 import {spawn} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
@@ -16,6 +17,7 @@ const KNOWN = {};
 const SEED = +process.argv[2] || 7, PRESSES = 300, SIZES = [[1280, 720], [1920, 1080], [3840, 2160]];
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..'), TEMP = mkdtempSync(join(tmpdir(), 'duskbox-ui-'));
 const CHROME = process.env.CHROME || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome-stable'].find(existsSync);
+const AA = 4.5, LARGE = 3; // the least contrast that WCAG level AA asks for, for normal and for large text
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- what went right and wrong ----------
@@ -132,7 +134,7 @@ function inPage() {
     if (chosen()[0] == goal) return 'there';
     const a = chosen()[0]?.getBoundingClientRect(), b = goal.getBoundingClientRect();if (!a || !goal.isConnected) return;
     const x = b.x + b.width / 2 - a.x - a.width / 2, y = b.y + b.height / 2 - a.y - a.height / 2;
-    const across = x > 0 ? 'ArrowRight' : 'ArrowLeft', down = y > 0 ? 'ArrowDown' : 'ArrowUp', apart = Math.abs(y) > Math.min(a.height, b.height) / 2;
+    const across = x > 0 ? 'ArrowRight' : 'ArrowLeft', down = y > 0 ? 'ArrowDown' : 'ArrowUp', apart = Math.abs(y) > Math.max(a.height, b.height) / 2;
     return apart != stuck ? down : across;
   };
   T.find = (text, exact) => T.buttons().findIndex(b => exact ? words(b) == text || b.getAttribute('aria-label') == text : words(b).toLowerCase().includes(text.toLowerCase()));
@@ -146,6 +148,7 @@ function inPage() {
       const e = walk.currentNode.parentElement;
       if (!walk.currentNode.data.trim() || e.closest('.typed') || !e.checkVisibility({visibilityProperty: true, opacityProperty: true})) continue;
       const range = document.createRange(), slack = parseFloat(getComputedStyle(e).fontSize) * .3;range.selectNodeContents(walk.currentNode);
+      if (e.closest('.art')) for (const word of walk.currentNode.data.matchAll(/\S+/g)) {const w = document.createRange();w.setStart(walk.currentNode, word.index);w.setEnd(walk.currentNode, word.index + word[0].length);if (new Set([...w.getClientRects()].map(r => r.top)).size > 1) out.push(`A word is broken in two: "${word[0]}"`)}
       for (const r of range.getClientRects()) { // one for each line
         let waiting = false, cut = false;
         for (let p = e; p && p != document.body; p = p.parentElement) {
@@ -161,6 +164,41 @@ function inPage() {
         for (const o of found) if (o.e != e && Math.min(r.right, o.r.right) - Math.max(r.left, o.r.left) > 3 && Math.min(r.bottom, o.r.bottom) - Math.max(r.top, o.r.top) > slack) out.push(`Text overlaps: "${short(o.e)}" and "${short(e)}"`);
         found.push({e, r});
       }
+    }
+    return out;
+  };
+  // The contrast of each piece of text with what is really behind it, from a picture of the page without its text. The letters
+  // themselves are see-through in that picture, so what counts is everything else: wallpaper, panels, shadows and the evening dimming
+  T.bare = yes => {document.getElementById('bare')?.remove();if (yes) {const s = document.createElement('style');s.id = 'bare';s.textContent = '*{-webkit-text-fill-color:#0000!important}';document.head.append(s)}};
+  T.contrast = async picture => {
+    const img = new Image();img.src = 'data:image/png;base64,' + picture;await img.decode();
+    const c = document.createElement('canvas'), g = c.getContext('2d', {willReadFrequently: true}), out = [], html = document.documentElement;
+    const rem = parseFloat(getComputedStyle(html).fontSize) / (parseFloat(html.style.getPropertyValue('--text')) || 1);
+    c.width = img.width;c.height = img.height;g.drawImage(img, 0, 0);
+    const parse = t => {const n = t.match(/[\d.]+/g).map(Number);return n.length > 3 ? n : [...n, 1]}, evening = $('#evening'), veil = evening?.classList.contains('on') ? parse(getComputedStyle(evening).backgroundColor) : [255, 255, 255];
+    const light = p => {const [r, g, b] = p.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);return .2126 * r + .7152 * g + .0722 * b};
+    const roots = {app: ['#app'], panel: ['#panel'], view: ['#view', 'header', '#hints'], all: ['#all', 'header', '#hints']}[T.layer()] || ['#home', 'header', '#hints'];
+    for (const root of roots.map($)) for (const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); walk.nextNode();) {
+      const e = walk.currentNode.parentElement, style = getComputedStyle(e);
+      if (!walk.currentNode.data.trim() || !e.checkVisibility({visibilityProperty: true, opacityProperty: true})) continue;
+      const color = parse(style.color);let see = color[3], box = [0, 0, innerWidth, innerHeight];
+      for (let p = e; p; p = p.parentElement) {
+        const s = getComputedStyle(p), r = p.getBoundingClientRect();see *= s.opacity;
+        if (s.overflowX != 'visible' && p != document.body) box = [Math.max(box[0], r.left), Math.max(box[1], r.top), Math.min(box[2], r.right), Math.min(box[3], r.bottom - (p.matches('#all,#view') ? innerHeight * .06 : 0))]; // those two fade out at the end
+      }
+      const range = document.createRange(), ratios = [];range.selectNodeContents(walk.currentNode);
+      for (const r of range.getClientRects()) {
+        const x = Math.ceil(Math.max(r.left, box[0])), y = Math.ceil(Math.max(r.top, box[1])), w = Math.floor(Math.min(r.right, box[2])) - x, h = Math.floor(Math.min(r.bottom, box[3])) - y;
+        if (w < 3 || h < r.height * .7) continue;
+        const d = g.getImageData(x, y, w, h).data;
+        for (let i = 0; i < d.length; i += 28) { // every seventh dot is plenty
+          const back = [d[i], d[i + 1], d[i + 2]], a = light(back.map((v, n) => v + (color[n] * veil[n] / 255 - v) * see)), b = light(back);
+          ratios.push((Math.max(a, b) + .05) / (Math.min(a, b) + .05));
+        }
+      }
+      if (!ratios.length) continue;
+      const px = parseFloat(style.fontSize) / rem, big = px >= 2.25 || px >= 1.75 && style.fontWeight >= 700; // 24 dots, or 18.7 in bold, on a screen 1280 wide
+      out.push({text: words(e).slice(0, 40), big, ratio: ratios.sort((a, b) => a - b)[Math.floor(ratios.length * .05)]}); // the worst part, except for single dots
     }
     return out;
   };
@@ -192,8 +230,18 @@ async function look(what) {
   await selected(`on ${what}`);await still();
   check(await ask(() => T.focused()), 'The browser\'s own focus stays on the page behind', what);
   for (const p of new Set(await ask(() => T.layout()))) check(false, p, what);
-  checks++;
+  checks++;if (measuring) await contrast(what);
 }
+// measuring: the look that is being measured, or nothing. lowest: the worst that was found for each
+let measuring = '';const lowest = {};
+async function contrast(what) {
+  await ask(() => T.bare(true));const {data} = await send('Page.captureScreenshot', {format: 'png', optimizeForSpeed: true});await ask(() => T.bare(false));
+  for (const {text, big, ratio} of await ask(p => T.contrast(p), data)) {
+    const l = lowest[measuring] ??= {}, kind = big ? 'large' : 'normal';if (!(l[kind]?.ratio < ratio)) l[kind] = {ratio, text, what};
+    check(ratio >= (big && !measuring.startsWith('high') ? LARGE : AA), `Too little contrast${process.env.CONTRAST ? ', ' + ratio.toFixed(2) : ''}, with ${measuring}: "${text}"`, what);
+  }
+}
+const measured = (name, f) => async () => {measuring = name;try {await f()} finally {measuring = ''}};
 // Walks to a button with the arrow keys: a number, or some of its text
 async function go(to, exact = false) {
   const n = typeof to == 'number' ? to : await ask((t, x) => T.find(t, x), to, exact), {title} = await now();
@@ -281,7 +329,7 @@ async function explore(name, deep) {
     if (item == 'DualSense Wireless Controller') continue; // selecting this one pairs it straight away
     await go(item);const before = (await now()).text;await press('Enter');
     let after;for (const end = Date.now() + 1500; Date.now() < end; await pause(20)) {after = await now();if (after.title != title || after.text != before) break}
-    if (after.title == title) {check(after.text != before, `Nothing happens on "${item}" in "${name}"`);await press('Enter');continue} // a switch: put it back
+    if (after.title == title) {check(after.text != before, `Nothing happens on "${item}" in "${name}"`);await press('Enter');await wait(async () => (await now()).text == before, 'x', 1500).catch(() => {});continue} // a switch: put it back
     await explore(after.title, deep - 1);await press('Escape');await must(title);
     await still();await selected(`after going back to "${name}"`);
     const back = (await now()).sel;check(back.startsWith(item), `Back from "${item}" in "${name}" lands on another entry, "${back}"`);
@@ -472,6 +520,7 @@ async function games(all) {
   await goHome();await open('More apps');await open('All games');await inGrid();await look('all games');
   const list = await names();check(list.length == 30 && list[0] == 'Lanterns of Marrow Bay', `All games starts with ${list.length} games and ${list[0]}`);
   await go(12);await look('all games, further down');
+  check(await ask(() => {const [game, name, hints] = [T.sel || document.querySelector('.cover.sel'), document.querySelector('.told'), document.querySelector('#hints')].map(e => e.getBoundingClientRect());return game.bottom <= name.top + 8 && name.bottom <= hints.top + 1}), 'The selected game or its name is hidden by what is below it');
   const {sel} = await now();await press('e');await must(sel);await look('the details of a game');await press('Escape');await must('All games');check((await now()).id.includes('/'), 'Back from the details should return to the game');
   await toMenu();await go('Epic Games');await wait(async () => (await names()).length == 6, 'x').catch(() => check(false, 'Choosing Epic Games shows other games'));await look('the games from Epic');
   await press('Enter');await inGrid();const epic = (await now()).sel;await press('Enter');await must(epic);await look('a game being started');check(/This is a demo/.test((await now()).text), 'A press on a game does not start it');await press('Escape');await must('More apps');
@@ -503,6 +552,81 @@ async function manyGames() {
   check(await ask(() => document.querySelector('.covers').scrollTop > 1000), 'Going to the menu and back loses the place');
   await goHome();await ask(() => {T.rename = null});await send('Fetch.disable');await load();
 }
+// What someone chose on the Comfort page, without walking there. white: a photo that is as light as can be
+async function likes(choice, wallpaper = 'Auto', white) {
+  await ask((c, w) => {localStorage.comfort = JSON.stringify(c);localStorage.wall = w}, choice, wallpaper);await load();await still();
+  if (white) await ask(() => {const c = document.querySelector('#wall'), g = c.getContext('2d', {alpha: false});g.fillStyle = '#fff';g.fillRect(0, 0, c.width, c.height);soften()});
+}
+// The main pages, quickly
+async function tour() {
+  const other = title => wait(async () => (await now()).title != title, `nothing opens from "${title}"`, 4000);
+  await goHome();await look('the home screen');await go('Jellyfin');await press('ArrowUp');await look('what was being watched');await press('Escape');
+  await go('More apps');await look('a tile of the second row');await press('Enter');await must('More apps');await look('More apps');await press('ArrowDown', 'ArrowDown', 'ArrowDown');await look('the end of More apps');await goHome();
+  await press('/');await must('Search');await press(...'net');await wait(async () => /Netflix/.test((await now()).text), 'x').catch(() => {});await look('search results');await goHome();
+  for (const name of ['Server', 'Restart']) {await press('m');await must('Control panel');await look('the control panel');await go(name, true);await press('Enter');await other('Control panel');await look(`"${name}"`);await goHome()}
+  await settings();await look('the settings');const ids = await ask(() => T.buttons().map(b => b.dataset.id));
+  for (const id of ids) {
+    if (/^(sounds|ads)$/.test(id)) continue; // switches, with no page of their own
+    await goTo(id);await press('Enter');await other('Duskbox settings');await look(`the page of "${id}"`);
+    await press('Escape');await must('Duskbox settings');check((await now()).id == id, `Back from "${id}" lands somewhere else`);
+  }
+  await look('the end of the settings');await goHome();
+}
+const goTo = async id => go(await ask(id => T.buttons().findIndex(b => b.dataset.id == id), id)), soon = (f, what) => wait(f, 'x', 3000).then(() => check(true), () => check(false, what));
+// The Comfort page itself, what it changes, and that it belongs to one person
+async function comfortPage() {
+  const rem = () => ask(() => parseFloat(getComputedStyle(document.documentElement).fontSize)), was = await rem(), strong = () => ask(() => document.body.classList.contains('strong'));
+  const times = async n => Math.abs(await rem() / was - n) < .01, everything = async what => {for (let i = 0; i < (await now()).count; i++) {await go(i);await look(what)}};
+  await settings();await open('Comfort');await everything('the Comfort page');
+  await goTo('textextra');await press('Enter');await still();check(await times(1.3), 'Extra large text is not larger');
+  check(await ask(() => document.querySelector('[data-id=textextra]').getAttribute('aria-pressed') + document.querySelector('[data-id=textnormal]').getAttribute('aria-pressed')) == 'truefalse', 'The chosen size is not marked');
+  check((await now()).id == 'textextra', 'Choosing a size moves the selection');await everything('the Comfort page with extra large text');
+  await send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});await soon(() => ask(() => !calm), 'Motion does not follow the system');
+  await goTo('calmtrue');await press('Enter');check(await ask(() => calm && getComputedStyle(document.querySelector('#home')).transitionProperty == 'none'), 'Always reduced motion changes nothing');
+  await goTo('strongtrue');await press('Enter');check(await strong(), 'High contrast does not turn on');
+  await goTo('from22');await press('Enter');check(await ask(() => getComputedStyle(document.querySelector('#evening')).visibility == 'visible'), 'Choosing an hour does not show the dimming');
+  check(await ask(() => [[20, 19], [20, 20], [20, 23], [20, 5], [20, 6], [0, 23], [0, 3]].map(a => +isEvening(...a)).join('')) == '0111000', 'The evening is at the wrong hours');
+  await press('Escape');await must('Duskbox settings');check(/Extra large text, High contrast/.test((await now()).sel), 'The settings do not say what was chosen');
+  // Somebody else, here a child, starts with the normal look and chooses for themselves
+  await goHome();await ask(async () => {await profile('pin', {pin: '2580'});const {id} = await profile('add', {name: 'Robin'});await profile('edit', {id, kid: true});await profile('edit', {id, app: 'netflix', on: true});await profile('switch', {id});await state()});
+  await soon(() => times(1), 'Another profile gets the same text size');check(!await strong(), 'Another profile gets high contrast too');await still();
+  await press('m');await must('Control panel');await still();await open('Comfort');await goTo('textlarge');await press('Enter');await press('Escape');await must('Home');
+  await load();await soon(() => times(1.15), 'A kids profile forgets its text size');
+  await ask(async () => {await profile('switch', {id: 'first', pin: '2580'});await state()});await soon(async () => await times(1.3) && await strong(), 'The first profile lost what it chose');
+  await ask(async () => {for (const p of (await api('profiles')).list) if (p.id != 'first') await profile('remove', {id: p.id});await state()});await likes({});
+}
+// What Chrome tells a screen reader
+async function reader() {
+  await send('Accessibility.enable');
+  const tree = async () => (await send('Accessibility.getFullAXTree')).nodes.filter(n => !n.ignored).map(n => ({role: n.role?.value, name: n.name?.value || '', about: n.description?.value || '', focused: n.properties?.some(p => p.name == 'focused' && p.value.value)}));
+  const page = async (what, title, about) => {
+    await still();const all = await tree();
+    for (const n of all) {
+      if (/^(button|dialog|image|img|progressbar|group|application|textbox)$/.test(n.role)) check(n.name.trim(), `A screen reader finds a ${n.role} without a name`, what);
+      if (n.role == 'button') check(!/[a-z](Off|On|Not|None|Running|Connected|\d+ |Auto|App)\b/.test(n.name), `A screen reader reads two words as one: "${n.name}"`, what);
+    }
+    check(all.some(n => n.role == 'button' && n.focused), 'A screen reader has no button in focus', what);
+    if (title) {
+      const d = all.filter(n => n.role == 'dialog');check(d.length == 1 && d[0].name == title, `A screen reader meets ${d.length} dialogs, "${d.map(n => n.name)}", instead of "${title}"`, what);
+      if (about) check(about.test(d[0]?.about), `A screen reader isn't told what "${title}" says, only "${d[0]?.about}"`, what);
+    }
+    return all;
+  };
+  const told = async (re, what) => {const says = () => ask(() => document.querySelector('#told').textContent);await wait(async () => re.test(await says()), 'x', 3000).then(() => check(true), async () => check(false, `A screen reader isn't told about ${what}, only "${await says()}"`))};
+  const all = await page('the home screen'), place = name => all.findIndex(n => n.role == 'button' && n.name.startsWith(name));
+  check(place('Search') >= 0 && place('Search') < place('Jellyfin') && place('Jellyfin') < place('Browser'), 'A screen reader goes through the home screen in another order than the arrow keys');
+  await press('+');await told(/^Volume \d+%/, 'the volume');
+  await go('YouTube');await press('Enter');await must('YouTube');await page('an app being opened', 'YouTube', /demo/);await press('Escape');await must('Home');
+  await press('m');await must('Control panel');await page('the control panel', 'Control panel');await go('Sleep timer');await press('Enter');await told(/minutes|Off/, 'the sleep timer');
+  await go('Shut down', true);await press('Enter');await must('Shut down?');await page('shutting down', 'Shut down?', /Open apps will close/);await press('Escape');await must('Home');
+  await press('/');await must('Search');await press(...'net');await told(/^\d+ results?$/, 'the search results');await page('the search', 'Search');await press(...'xqz');await told(/Nothing found/, 'a search without results');await goHome();
+  await settings();await page('the settings', 'Duskbox settings');
+  for (const [id, about] of [['devices', /pairing mode/], ['people', /Everyone gets/], ['phone', /same network/], ['alerts', /Get a message/], ['files', /Sign in as|It’s off/], ['cast', /AirPlay/], ['weather'], ['wall'], ['comfort', /Only Duskbox’s own/], ['update', /new version/]]) {
+    await goTo(id);await press('Enter');await wait(async () => (await now()).title != 'Duskbox settings', `"${id}" does not open`);await still();await page(`the page of "${id}"`, (await now()).title, about);await press('Escape');await must('Duskbox settings');
+  }
+  await goTo('sounds');await press('Enter');await told(/^Off$/, 'a switch');await press('Enter');await told(/^On$/, 'a switch');await goHome();
+  await send('Accessibility.disable');
+}
 async function screensaver() {
   const idle = async () => (await now()).layer == 'idle', was = (await now()).sel;
   await press('m');await must('Control panel');await go('Screen off', true);await press('Enter');await must('Screensaver');
@@ -522,6 +646,7 @@ async function random() {
 
 // ---------- the run ----------
 const began = Date.now(), run = async (name, f) => {
+  if (process.env.ONLY && !RegExp(process.env.ONLY).test(name)) return;
   const t = Date.now(), before = failed;part = name;
   try {await f()} catch (e) {check(false, `Stopped: ${e.message.split('\n')[0]}`);await load().catch(() => {});await goHome().catch(() => {})}
   console.log(`${failed > before ? '-' : '✓'} ${name}${size && ' ' + size} (${((Date.now() - t) / 1000).toFixed(1)} s)`);
@@ -549,6 +674,7 @@ try {
   await send('Page.addScriptToEvaluateOnNewDocument', {source: `(${inPage})()`});
   const resize = ([width, height]) => {size = `${width}x${height}`;return send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false})};
 
+  if (process.env.ONLY) {await load();await ask(() => api('welcome', {}))}
   for (const s of SIZES) {
     await resize(s);await load('?welcome');await run('first start', welcome);
     if (s == SIZES[0]) await run('second start', noWelcome);
@@ -558,7 +684,17 @@ try {
   }
   const visits = await freePort(), site = `http://127.0.0.1:${visits}/`;start('python3', ['-B', 'homepage.py', 'demo', visits]);await wait(() => fetch(site).then(r => r.ok), 'The home page did not start');
   await run('home page', () => homePages(site));
-  await resize(SIZES[1]);await load('', false); // from here on with every animation, as on the TV
+  await resize(SIZES[1]);await likes({text: 'extra'});
+  for (const [name, f] of [['home screen', home], ['More apps', moreApps], ['control panel', panel], ['phone alerts and overlay', alertsAndOverlay], ['Get apps', () => getApps(false)], ['profiles', () => people(false)], ['drives and people', () => drives(false)], ['all games', () => games(false)]]) await run('extra large text: ' + name, f);
+  for (const s of [SIZES[0], SIZES[2]]) {await resize(s);await likes({text: 'extra'});await run('extra large text: main pages', tour)}
+  await resize(SIZES[0]);await likes({text: 'large', strong: true});await run('large text and high contrast: main pages', tour);
+  const few = async () => {await look('the home screen');await go('Jellyfin');await press('ArrowUp');await look('what was being watched');await press('Escape');await go('More apps');await look('a tile of the second row');await settings();await look('the settings')};
+  await likes({}, 'Lagoon');await run('contrast on Lagoon', measured('the normal look on Lagoon', tour)); // the lightest of them
+  for (const w of ['Dusk', 'Aurora', 'Night']) {await likes({}, w);await run(`contrast on ${w}`, measured(`the normal look on ${w}`, few))}
+  await likes({strong: true}, 'Lagoon', true);await run('high contrast on a white photo', measured('high contrast on a white photo', tour));
+  await likes({strong: true, from: 1, soft: 'lot'}, 'Lagoon', true);await run('high contrast in the evening', measured('high contrast in the evening', few));
+  await resize(SIZES[1]);await likes({});await run('Comfort', comfortPage);await run('screen reader', reader);
+  await load('', false); // from here on with every animation, as on the TV
   await run('opening an app', opening);await run('search', search);await run('long names', longNames);await run('moving and hiding', editing);await run('screensaver', screensaver);await run('random presses', random);
 
   const bad = [];
@@ -568,7 +704,8 @@ try {
   }
   for (const k in KNOWN) if (!used.has(k)) console.log(`\nLooks fixed, so take it out of KNOWN: ${KNOWN[k]}`);
   for (const b of bad) console.log(`\nPROBLEM  ${b}`);
+  for (const [look, l] of Object.entries(lowest)) console.log(`Lowest contrast with ${look}: ${Object.entries(l).map(([k, v]) => `${v.ratio.toFixed(2)} for ${k} text ('${v.text}' on ${v.what})`).join(', ')}`);
   console.log(`\n${checks} checks in ${Math.round((Date.now() - began) / 1000)} s: ${bad.length} new problems, ${used.size} known bugs`);
   code = bad.length ? 1 : 0;
-} catch (e) {console.error(`The test could not run: ${e.stack}`)}
+} catch (e) {for (const [text, where] of problems) console.log(`PROBLEM  ${text} (${[...where][0]})`);console.error(`The test could not run: ${e.stack}`)}
 await stop();process.exit(code);
