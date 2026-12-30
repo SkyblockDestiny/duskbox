@@ -1,2 +1,124 @@
-# duskbox
-The big-screen home for your Linux PC: streaming, games, a desktop and a home server, all from a controller
+<div align="center">
+
+<img src="docs/banner.png" alt="Duskbox" width="100%">
+
+<br><br>
+
+[![Checks](https://github.com/SkyblockDestiny/duskbox/actions/workflows/check.yml/badge.svg)](https://github.com/SkyblockDestiny/duskbox/actions/workflows/check.yml)
+![Debian 13](https://img.shields.io/badge/Debian-13-e58a72?logo=debian&logoColor=white)
+![KDE Plasma 6](https://img.shields.io/badge/KDE_Plasma-6-6b4c86?logo=kdeplasma&logoColor=white)
+![Controller ready](https://img.shields.io/badge/controller-ready-1b2550)
+
+**One quiet box under the TV: streaming, games, a desktop and a home server.**
+
+[Install](docs/INSTALL.md) · [Controls](#controls) · [Change the apps](#change-the-apps) · [How it works](#how-it-works)
+
+<br>
+
+<img src="docs/demo.gif" alt="Moving around the Duskbox home screen" width="800">
+
+</div>
+
+## What it does
+
+- 🎬 **Streaming:** Jellyfin, YouTube, Netflix, Disney+, Prime Video, Spotify and more
+- ⏯️ **Continue watching:** pick up any Jellyfin movie or episode from the home screen
+- 🔎 **Search:** apps and your whole library at once
+- 🎮 **Games:** Steam Big Picture and RetroArch
+- 🕹️ **A controller for everything:** streaming sites get TV-style navigation and an on-screen keyboard
+- 📱 **Phone remote:** D-pad, touchpad, typing and volume, with no app to install
+- 🎨 **Make it yours:** move or hide tiles, six wallpaper modes, or your own photos
+- 🖥️ **Work mode:** a full Linux desktop, one tile away
+- 📡 **Home server:** Jellyfin keeps serving your other devices in the background
+- 🔐 **Remote access:** SSH, Tailscale and game streaming with Sunshine
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/continue.png" alt="Continue watching"></td>
+    <td width="50%"><img src="docs/search.png" alt="Search"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/panel.png" alt="Control panel"></td>
+    <td><img src="docs/apps.png" alt="More apps"></td>
+  </tr>
+</table>
+
+<div align="center"><img src="docs/remote.png" alt="Phone remote" width="260"></div>
+
+## Install
+
+On a fresh, minimal Debian 13 PC:
+
+```bash
+sudo apt update && sudo apt install -y git
+git clone https://github.com/SkyblockDestiny/duskbox.git
+cd duskbox && bash install.sh
+```
+
+First time? The **[step-by-step guide](docs/INSTALL.md)** starts from an empty PC and a USB stick.
+
+> [!NOTE]
+> The interface and its logic are tested, and GitHub checks the installer's packages, a simulated controller and KDE window switching on real Linux, but the whole setup has not yet run on a real PC. Use a fresh install with nothing to lose.
+
+## Controls
+
+| | Controller | Keyboard |
+|---|---|---|
+| Move | D-pad or left stick | Arrows |
+| Open | A | Enter |
+| Back | B | Esc |
+| Close a running app | X | Delete |
+| Move or hide a tile | Y | E |
+| Volume | LB / RB | − / + |
+| Search | The magnifier, top right | / |
+| Control panel | Menu | M |
+| **Home, from any app** | Hold View + Menu, or Guide | Windows key + H |
+| Close the app you're in | Keep holding View + Menu | |
+
+**In streaming apps:** A plays and pauses, left and right skip, up and down show the player's buttons, **Y opens the on-screen keyboard**, and LB / RB page up and down. If a site has something the D-pad can't reach, the right stick moves a pointer and pressing it clicks.
+
+Steam and RetroArch get the controller untouched. In the browser and on the desktop, the left stick is the mouse.
+
+## Set up the extras
+
+Open the control panel, then **Settings**:
+
+- **Jellyfin account:** shows a code to enter under Quick Connect in Jellyfin, so you never type a password on the TV.
+- **Phone remote:** scan the QR code with your phone. It is off until you turn it on, works only on your home network, and each phone pairs with a one-time code.
+- **Weather:** pick your town. Only its coordinates are sent, to [Open-Meteo](https://open-meteo.com).
+- **Your own wallpapers:** put pictures in `Pictures/Duskbox`, then choose Photos in the control panel.
+
+The control panel also has a sleep timer, what's playing, and a switch between sound outputs.
+
+## Change the apps
+
+```bash
+mkdir -p ~/.config/duskbox && cp ~/.local/share/duskbox/apps.json ~/.config/duskbox/
+```
+
+Edit that copy, then restart. The first five apps go in the dock.
+
+| Key | Meaning |
+|---|---|
+| `cmd` or `url` | Program to run, or website to open |
+| `more` | Put it on the More apps page |
+| `pad` | `web` for streaming sites, `keys` for arrow-key apps, `mouse`, or `native` for games |
+| `background` | Keep it playing when you go home |
+| `fullscreen` | Make its first window full screen |
+| `match` | Part of the window's class name, for programs that hand over to another process |
+
+## How it works
+
+| File | Job |
+|---|---|
+| `index.html` | The home screen |
+| `server.py` | Opens apps, switches windows and reads server stats. Only this PC can reach it |
+| `features.js`, `extras.py` | Search, Continue watching, sound, weather, layout |
+| `remote.py`, `remote.html` | The phone remote |
+| `pad.py` | Turns the controller into whatever each app understands |
+| `controller/` | Chrome extension that adds TV navigation to streaming sites. It sends nothing anywhere |
+| `install.sh` | Sets up Debian |
+
+Try it on any computer with `python3 server.py --demo`, then open http://127.0.0.1:8484. Run the tests with `python3 -m unittest`.
+
+<div align="center"><br><img src="logo.svg" width="56" alt=""></div>
