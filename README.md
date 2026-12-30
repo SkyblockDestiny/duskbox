@@ -40,7 +40,7 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 | For the home | |
 |---|---|
 | **File sharing** | Shared and private folders for Windows, Mac, iPhone and Android, and Time Machine for Macs |
-| **Safe storage** | Mirrored drives, repair when one breaks, and hourly snapshots to get deleted files back |
+| **Safe storage** | Mirrored drives, repair when one breaks, and hourly snapshots. Get deleted files back from the TV, with the controller |
 | **Backups** | An encrypted copy every night on another drive or computer, and a warning on the TV if one fails |
 | **Server apps** | Immich for phone photos, Home Assistant, AdGuard Home, Paperless-ngx, Kavita, Mealie and more, installed from the TV |
 | **Ad blocking** | In the browser, and for every device on your Wi-Fi |
@@ -202,6 +202,7 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `store.py`, `apps.sh` | Installing apps from the TV, and server apps |
 | `adblock.sh` | The browser's ad blocker, uBlock Origin Lite |
 | `duskbox` | The terminal command: `duskbox doctor` checks your setup and explains what to fix |
+| `recover.py` | Getting deleted files back from the TV |
 | `nas.sh`, `nas-care` | File sharing, drives, mirrors and people; hourly snapshots and drive checks |
 | `backup.sh` | Encrypted nightly backups with restic, and getting files back |
 | `vm.sh`, `vm-backup.sh`, `machines.py` | Virtual machines, containers and their backups |

@@ -3,6 +3,7 @@ import json, os, re, shutil, socket, threading, time, urllib.error, urllib.parse
 from pathlib import Path
 
 from machines import Machines
+from recover import Recover
 from store import Store
 from bluetooth import Bluetooth
 from steam import Games
@@ -310,6 +311,7 @@ class Extras:
         self.timer, self.timer_ends = None, 0
         self.machines = Machines()
         self.store = Store(hub, self.settings)
+        self.recover = Recover(hub.demo)
         self.steam, self.bt = Games(), Bluetooth()
         self.updates = Updates(Path(__file__).resolve().parent, busy=lambda: bool(hub.running), auto=lambda: self.settings.get("autoupdate") is not False)
         has_server = lambda: bool(self.jellyfin.login) or (Path.home() / "server/jellyfin/compose.yaml").exists()
@@ -472,6 +474,10 @@ class Extras:
             return self.update()
         if path == "sharing":
             return self.sharing()
+        if path == "recover":
+            return self.recover.look(query["place"][0], query.get("at", ["0"])[0], query.get("path", [""])[0]) if "place" in query else self.recover.places()
+        if path == "recover-status":
+            return self.recover.status()
         if path == "store":
             return self.store.look(q.strip(), query.get("group", ["popular"])[0])
         if path == "adblock":
@@ -562,6 +568,8 @@ class Extras:
             return self.hub.open("steam", f"steam://rungameid/{game}")
         if path == "adblock":
             return self.adblock(act)
+        if path == "recover":
+            return self.recover.put(body.get("place"), body.get("at"), body.get("path"))
         if path == "store":  # install, remove, update
             return self.store.act(act, body.get("kind"), body.get("id"))
         if path == "machines":  # start, stop, restart, force, resume, open

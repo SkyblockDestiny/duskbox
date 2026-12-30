@@ -359,7 +359,43 @@ async function sharing(done=()=>prefs('files')){
     ...(s.drives||[]).map(d=>el('p','say small',`<b>${esc(d.name)}</b>: `+[d.closed?'can’t be opened. A drive is missing or broken':d.missing?'one of its two drives is missing':d.errors?'reporting errors':d.mirror?'mirrored on two drives':'',
       d.snapshots?`${d.snapshots} snapshots, newest ${ago(d.newest)}`:''].filter(Boolean).join(' &nbsp;·&nbsp; '))),
     el('p','say small','<b>Backups</b>: '+(!s.backup?'off. To turn them on, open a terminal and run: bash ~/duskbox/backup.sh setup':(s.backup.ok?'every night to ':'the last one failed, to ')+esc(s.backup.to)+(s.backup.last?`, last one ${ago(s.backup.last)}`:', none finished yet'))),
-    row(button('pill','Done',done))],{up:done});
+    row(button('pill','Done',done),button('pill','Get a file back',()=>recover(()=>sharing(done))))],{up:done});
+}
+
+// ---------- getting deleted files back ----------
+const size=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?Math.round(n/1e6)+' MB':Math.max(1,Math.round(n/1e3))+' KB';
+const when=t=>new Date(t*1e3).toLocaleString([],{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'});
+async function recover(done){
+  const ok=still(),places=await api('recover');if(!ok())return;
+  if(!Array.isArray(places)||!places.length)return tellView('Get a file back',places.error||'There is nothing to get back yet. Files deleted from Shared and Media over the network wait here for 30 days, and drives that Duskbox prepared keep hourly snapshots.',done);
+  const list=el('div','list'),again=()=>recover(done);
+  for(const p of places)list.append(p.times.length?setting('files',`From the drive ${p.name}`,`${p.times.length} snapshots`,()=>snapshotsOf(p,again)):setting('files',`Deleted from ${p.name}`,'',()=>oldFolder(p,0,'',again)));
+  view('Get a file back',[list],{up:done});
+}
+function snapshotsOf(p,up,at){
+  const list=el('div','list');
+  for(const t of p.times){const b=setting('update',when(t),ago(t),()=>oldFolder(p,t,'',()=>snapshotsOf(p,up,t)));b.dataset.id=t;list.append(b)}
+  view(`${p.name}: from when?`,[list],{up,first:[...list.children].find(b=>b.dataset.id==at)});
+}
+async function oldFolder(p,at,path,up,last){
+  const ok=still(),r=await api(`recover?place=${encodeURIComponent(p.id)}&at=${at}&path=${encodeURIComponent(path)}`);if(!ok())return;
+  const name=path.split('/').pop()||p.name;
+  if(r.error||!r.items.length)return tellView(name,r.error||'This folder is empty.',up);
+  const list=el('div','list'),here=n=>()=>oldFolder(p,at,path,up,n);
+  for(const i of r.items){
+    const full=path?path+'/'+i.name:i.name,b=setting(i.dir?'files':'book',i.name,[i.gone&&'Deleted',!i.dir&&size(i.size)].filter(Boolean).join(' · '),()=>oldItem(p,at,full,i,here(i.name)));
+    b.dataset.id=i.name;list.append(b);
+  }
+  view(name,[list,...(r.more?[say('There is more in this folder than fits here.','small')]:[])],{up,first:[...list.children].find(b=>b.dataset.id==last)});
+}
+function oldItem(p,at,path,i,up){
+  const put=async()=>{const r=await api('recover',{place:p.id,at,path});if(r.error)return tellView(i.name,r.error,up);
+    const text=say('Putting it back. Big files can take a while, and you can leave this page.');
+    const timer=setInterval(async()=>{const j=await api('recover-status');if(!text.isConnected||j.state=='working'||j.error)return;clearInterval(timer);
+      tellView(i.name,j.state=='done'?`It’s back, as “${j.name}” in ${j.where}.`:j.message,up)},1000);
+    view(i.name,[text,el('div','wait','<i></i>'),row(button('pill','Back',up))],{up,onclose:()=>clearInterval(timer)})};
+  view(i.name,[say(at?`From ${when(at)}.`:'Deleted over the network.'),say(i.gone?'It goes back to where it was.':'There is one with this name now. That one stays, and this older one is put next to it.','small'),
+    row(button('pill','Put it back',put),...(i.dir?[button('pill','Look inside',()=>oldFolder(p,at,path,up))]:[]),button('pill','Back',up))],{up});
 }
 const ago=t=>{const m=Math.max(0,Math.round(Date.now()/6e4-t/60));return m<60?`${m} min ago`:m<2880?`${Math.round(m/60)} h ago`:`${Math.round(m/1440)} days ago`};
 async function phoneRemote(done=()=>prefs('phone')){
