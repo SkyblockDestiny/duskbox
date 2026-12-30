@@ -48,7 +48,7 @@ git clone https://github.com/SkyblockDestiny/duskbox.git
 cd duskbox && bash install.sh
 ```
 
-Answer `y`, and accept Steam's licence if it asks. When it finishes:
+Answer `y`, choose a password for shared files, and accept Steam's licence if it asks. When it finishes:
 
 ```bash
 sudo reboot
@@ -64,13 +64,55 @@ The home screen opens by itself.
 4. **Continue watching:** in the control panel, open Settings > Jellyfin account and enter the code it shows in Jellyfin under your profile > Quick Connect.
 5. **Phone remote:** Settings > Phone remote, then scan the code with your phone.
 6. **Streaming apps:** open each one and sign in. Press **Y** for the on-screen keyboard, or use a real one.
-7. **Media:** goes in `~/Media`. For another drive, add a line to `~/server/jellyfin/compose.yaml` and run `sudo docker compose up -d` in that folder.
+7. **Media:** goes in the shared **Media** folder. See the next step.
 
-## 6. Reach it from elsewhere
+The first start also walks you through the controls. You can skip it.
+
+## 6. Share files at home
+
+The PC has three shared folders: **Shared** for anything, **Media** for Jellyfin, and **Drives** for extra disks. Sign in as **family** with the password you chose.
+
+| From | Do this |
+|---|---|
+| Windows | In File Explorer's address bar, type `\\<pc name>` |
+| Mac | Finder > Go > Connect to Server, then `smb://<pc name>.local` |
+| iPhone, iPad | Files > ... > Connect to Server, then `smb://<pc name>.local` |
+| Android | Any file manager that can open network (SMB) folders |
+
+Settings > File sharing on the TV shows the exact address.
+
+- **More space:** plug in a drive and run `bash nas.sh add-drive`. It uses what is already on the drive, and only ever prepares a drive that is completely empty. In Jellyfin, add it as a library from `/drives/<name>`.
+- **New password:** `bash nas.sh password`
+- **Away from home:** works through Tailscale, using the PC's Tailscale address.
+
+This is not a backup. Keep a second copy of anything you can't lose.
+
+## 7. Reach it from elsewhere
 
 - **Anywhere:** run `sudo tailscale up`, sign in, and install [Tailscale](https://tailscale.com/download) on your other devices. Don't open ports on your router.
 - **Terminal:** `ssh you@<pc address>`
 - **Full desktop and games:** open `https://localhost:47990` in the PC's browser, create a Sunshine login, then pair the [Moonlight](https://moonlight-stream.org) app on the other device.
+
+### Rocket League and other Epic games
+
+1. Open **More apps > Epic Games** and sign in. A keyboard and mouse make this part easier.
+2. Install Rocket League. The first Windows game also downloads Proton, which takes a while once.
+3. From then on, **More apps > Rocket League** starts it directly. In the launcher the controller moves the mouse; in a game it works as a normal controller. Hold View + Menu to come back.
+
+This is Epic's own Linux launcher, which is still a preview, so expect the odd bug. If you own Rocket League on Steam, playing it there works too.
+
+Fortnite won't run on this setup: its anti-cheat needs Secure Boot and an NVIDIA driver signed by a company it knows, and this one is built on your own PC.
+
+### Play on a Steam Deck
+
+1. On the PC, set up Sunshine as above.
+2. On the Deck, switch to desktop mode, install **Moonlight** from Discover, and add it to Steam so it also shows in gaming mode.
+3. Open Moonlight, pick the PC and enter the code it shows on Sunshine's PIN page.
+4. In Moonlight, start with 1280x800, 60 FPS and 30 Mbps, with HEVC. Raise them once it's smooth.
+
+For the least delay, connect the PC to the router with a cable. If it has to use Wi-Fi, use the 5 or 6 GHz band for both devices and keep them close to the router. Both being on Wi-Fi makes every frame travel through the air twice.
+
+Leave the TV on while streaming. Sunshine shows what the PC sends to its screen, so with the TV off there may be nothing to show. A cheap HDMI dummy plug gets round that.
 
 ## Updating
 
@@ -78,7 +120,7 @@ The home screen opens by itself.
 cd ~/duskbox && git pull && bash install.sh --ui-only
 ```
 
-Restart afterwards. For everything else: `sudo apt update && sudo apt full-upgrade && sudo flatpak update`.
+Restart afterwards. Or open the control panel, then Settings > Updates. For everything else: `sudo apt update && sudo apt full-upgrade && sudo flatpak update`.
 
 ## If something goes wrong
 
