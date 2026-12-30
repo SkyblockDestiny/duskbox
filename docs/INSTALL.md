@@ -122,6 +122,10 @@ Settings > File sharing on the TV shows the exact address.
 
 ### Get a deleted file back
 
+**On the TV:** open the control panel, then Settings > File sharing > **Get a file back**. Pick where it was and from when, and choose **Put it back**. It never replaces a file you have now.
+
+Or from a computer:
+
 - **From Shared, Media or your own folder:** look in **Deleted files** inside it. Things deleted over the network wait there for 30 days.
 - **From a drive in Drives:** in Windows, right-click the folder and choose **Restore previous versions**. On the PC itself, look in `~/Drives/<name>/.snapshots`. A snapshot is taken every hour and kept for a day, then one a day for two weeks and one a week for two months. This works on drives that Duskbox prepared, not on ones that already had files.
 
