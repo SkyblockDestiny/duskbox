@@ -12,7 +12,7 @@
 
 ### One quiet box under the TV: streaming, games, a desktop and a home server.
 
-**[Download](https://github.com/SkyblockDestiny/duskbox/releases/tag/usb-image)** · **[Install guide](docs/INSTALL.md)** · [Features](#features) · [Controls](#controls) · [Status](#status) · [Questions](#questions)
+**[Download](https://github.com/SkyblockDestiny/duskbox/releases/tag/usb-image)** · **[Try it in your browser](https://skyblockdestiny.github.io/duskbox/)** · **[Install guide](docs/INSTALL.md)** · [Features](#features) · [Controls](#controls) · [Status](#status) · [Questions](#questions)
 
 <br>
 
@@ -99,7 +99,7 @@ cd duskbox && bash install.sh
 </details>
 
 <details>
-<summary>Just want a look? Try the demo on any computer with Python 3</summary>
+<summary>Run the demo on your own computer, with Python 3</summary>
 
 ```bash
 git clone https://github.com/SkyblockDestiny/duskbox.git
@@ -208,6 +208,12 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `iso/` | Builds the USB image, and tests a complete install |
 
 Run the tests with `python3 -m unittest`.
+
+## Take part
+
+**[Report a problem or share an idea](https://github.com/SkyblockDestiny/duskbox/issues/new/choose)** · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md)
+
+Tried it on your PC? Tell us which hardware you have, whether it worked or not. That helps more than anything right now.
 
 ## Licence and names
 
