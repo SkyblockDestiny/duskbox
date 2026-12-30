@@ -7,8 +7,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: python3 -m unittest -v
-      - run: for f in features.js controller/navigate.js controller/background.js; do node --check $f; done
-      - run: shellcheck -S warning -e SC1091 install.sh nas.sh vm.sh vm-backup.sh checks/nas.sh checks/vm.sh
+      - run: for f in features.js ambient.js controller/navigate.js controller/background.js; do node --check $f; done
+      - run: shellcheck -S warning -e SC1091 install.sh nas.sh vm.sh vm-backup.sh apps.sh duskbox checks/nas.sh checks/vm.sh checks/apps.sh
 
   debian-packages:
     name: Installer packages on Debian 13
@@ -89,3 +89,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: sudo apt-get update && DEBIAN_FRONTEND=noninteractive bash checks/vm.sh
+
+  server-apps:
+    name: Server apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash checks/apps.sh
