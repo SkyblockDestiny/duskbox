@@ -1,0 +1,396 @@
+"""The state of this PC: temperatures, disks, controller batteries, things worth telling the owner, and updating Duskbox itself."""
+import ctypes, json, os, re, shutil, socket, subprocess, sys, threading, time, urllib.error, urllib.request
+from pathlib import Path
+
+DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "duskbox-data"
+REPO = "https://github.com/SkyblockDestiny/duskbox.git"
+SERVICE = "duskbox.service"
+
+
+def log(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+def quiet(*cmd, timeout=5):
+    """Run a helper and return its output, or '' if it is missing or fails."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def text(path):
+    try:
+        return Path(path).read_text(errors="replace").strip()
+    except OSError:
+        return ""
+
+
+# ---------- temperatures and disks ----------
+
+class Nvidia:
+    """Asks the driver's own library. Starting nvidia-smi every few seconds would cost far more."""
+    lib = None
+
+    @classmethod
+    def temp(cls):
+        try:
+            if cls.lib is None:
+                lib = ctypes.CDLL("libnvidia-ml.so.1")
+                if lib.nvmlInit_v2():
+                    return None  # the driver isn't loaded, or was just updated; ask again next time
+                cls.lib = lib
+            card, temp = ctypes.c_void_p(), ctypes.c_uint()
+            if cls.lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(card)) or cls.lib.nvmlDeviceGetTemperature(card, 0, ctypes.byref(temp)):
+                return None
+            return temp.value
+        except (OSError, AttributeError):
+            return None
+
+
+def temps(root=Path("/sys/class/hwmon")):
+    t, amd = {}, None
+    for h in root.glob("hwmon*"):
+        name, value = text(h / "name"), text(h / "temp1_input")
+        if value.isdigit():
+            if name in ("k10temp", "coretemp"):
+                t["CPU"] = int(value) // 1000
+            elif name == "amdgpu":
+                amd = int(value) // 1000
+    gpu = Nvidia.temp()
+    if gpu is None:
+        gpu = amd
+    return t if gpu is None else {**t, "GPU": gpu}
+
+
+def disks(mounts="/proc/mounts"):
+    """name, device, bytes free, bytes in total, whether it is read-only"""
+    out, seen = [], set()
+    for line in text(mounts).splitlines():
+        dev, mount, _, options = line.split()[:4]
+        mount = mount.replace("\\040", " ")
+        if not dev.startswith("/dev/") or dev.startswith("/dev/loop") or dev in seen or mount.startswith("/boot"):
+            continue
+        seen.add(dev)
+        try:
+            u = shutil.disk_usage(mount)
+        except OSError:
+            continue
+        out.append({"name": "System" if mount == "/" else Path(mount).name, "dev": dev, "used": u.used, "free": u.free, "total": u.total,
+                    "fixed": "ro" in options.split(",")})
+    return out
+
+
+# ---------- controllers ----------
+
+LEVELS = {"Critical": 5, "Low": 15, "Normal": 50, "High": 75, "Full": 100}
+
+
+def pads(root=Path("/sys/class/power_supply")):
+    """Controllers that report a battery. hid-playstation and the generic HID driver (Xbox over plain Bluetooth) give a percentage;
+    xpadneo, xone and hid-nintendo only a rough level."""
+    out = []
+    for p in sorted(root.glob("*")):
+        info = dict(l.split("=", 1) for l in text(p / "uevent").splitlines() if "=" in l)
+        get = lambda k: info.get("POWER_SUPPLY_" + k, "")
+        if get("TYPE") != "Battery" or get("SCOPE") != "Device" or get("PRESENT") == "0":
+            continue
+        name = ""
+        for i in (p / "device" / "input").glob("input*"):
+            words = text(i / "capabilities/key").split()
+            if len(words) > 4 and int(words[-5], 16) >> 48 & 1:  # has BTN_SOUTH (304), so not a mouse, headset or touchpad
+                name = text(i / "name")
+        level = int(get("CAPACITY")) if get("CAPACITY").isdigit() else LEVELS.get(get("CAPACITY_LEVEL"))
+        if name and level is not None and get("STATUS") != "Unknown":  # unknown until the controller's first report
+            out.append({"name": name, "battery": min(level, 100), "charging": get("STATUS") in ("Charging", "Full")})
+    return out
+
+
+# ---------- things worth telling the owner ----------
+
+def version(name):
+    return tuple(int(n) for n in re.findall(r"\d+", name))
+
+
+def restart_pending(root=Path("/"), running=None):
+    if (root / "run/reboot-required").exists():
+        return True
+    running = running or os.uname().release
+    kind = "-" + running.rsplit("-", 1)[-1]
+    kernels = [version(f.name) for f in (root / "boot").glob("vmlinuz-*") if f.name.endswith(kind)]
+    if kernels and max(kernels) > version(running):
+        return True
+    # New games can't start after an NVIDIA update until the matching kernel module is loaded
+    loaded, lib = text(root / "sys/module/nvidia/version"), root / "usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1"
+    installed = lib.resolve().name.partition(".so.")[2] if lib.exists() else ""
+    return bool(loaded and installed.count(".") and installed != loaded)
+
+
+def failing_drives(mounted, ext4=Path("/sys/fs/ext4")):
+    """Names of drives with errors: from the filesystem itself, and from UDisks, which reads SMART data for us"""
+    names = {os.path.basename(os.path.realpath(d["dev"])): d["name"] for d in mounted}
+    bad = [names.get(f.parent.name, f.parent.name) for f in ext4.glob("*/errors_count") if text(f).isdigit() and int(text(f))]
+    try:
+        tree = json.loads(quiet("busctl", "--system", "--json=short", "call", "org.freedesktop.UDisks2", "/org/freedesktop/UDisks2",
+                                "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", timeout=20))["data"][0]
+        for o in tree.values():
+            get = lambda face, key: o.get("org.freedesktop.UDisks2." + face, {}).get(key, {}).get("data")
+            if get("Drive.Ata", "SmartFailing") or set(get("NVMe.Controller", "SmartCriticalWarning") or ()) & {"spare", "degraded", "readonly"}:
+                bad.append(get("Drive", "Model") or "One of the drives")
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        pass
+    return list(dict.fromkeys(bad))
+
+
+class Health:
+    """Looks once a minute from its own thread, so the page always gets an answer at once. time.monotonic() is the time since boot."""
+    HOT = (("CPU", "processor", 95, 15 * 60), ("GPU", "graphics card", 88, 10 * 60))  # modern Ryzens may touch 95 °C, but not for long
+
+    def __init__(self, jellyfin="", installed=lambda: False, updates=None):
+        self.jellyfin, self.installed, self.updates = jellyfin, installed, updates
+        self.pads, self.notices = [], []
+        self.at, self.asked, self.wake = -1e9, -1e9, threading.Event()
+        self.hot, self.heat, self.down, self.kept = {}, {}, None, {}
+
+    def look(self):
+        before, self.asked = self.asked, time.monotonic()
+        if self.asked - self.at > 20 or self.asked - before > 30:
+            self.wake.set()
+        return self.pads, self.notices
+
+    def run(self):
+        while True:
+            try:
+                self.step(time.monotonic())
+            except Exception as err:
+                log(f"health check failed: {err!r}")
+            self.wake.wait(60)
+            self.wake.clear()
+
+    def every(self, name, seconds, check, now):
+        if name not in self.kept or now - self.kept[name][0] >= seconds:
+            self.kept[name] = now, check()
+        return self.kept[name][1]
+
+    def step(self, now):
+        self.at = now
+        if now - self.asked < 30:  # some controllers have to be asked over the air, so leave them alone during games
+            self.pads = pads()
+        out, mounted = [], disks()
+        for d in mounted:
+            total, free = d["total"] // 10**9, d["free"] // 10**9
+            if not d["fixed"] and total >= 32 and (d["used"] > .9 * d["total"] or free < 20):
+                out.append({"id": f"disk-{d['name']}", "title": "Storage is almost full", "text": f"{d['name']} has {free} GB left of {total} GB."})
+        if self.every("jellyfin", 55, self.jellyfin_down, now):
+            self.down = self.down or now
+            if now - self.down >= 300 and now > 900:
+                out.append({"id": "jellyfin", "title": "Jellyfin isn't answering", "text": "Your library may not play. If it doesn't come back soon, restart the PC."})
+        else:
+            self.down = None
+        self.warm(temps(), now)
+        for part, word, _, _ in self.HOT:
+            if now - self.heat.get(part, -1e9) < 1800:
+                out.append({"id": f"heat-{part}", "title": f"The {word} is running very hot", "text": "Check that the fans turn and nothing blocks the air vents."})
+        if self.every("restart", 600, restart_pending, now):
+            out.append({"id": "restart", "title": "Restart to finish updates", "text": "New system updates are ready. Restart whenever it suits you."})
+        if now > 600:  # not while the PC is still busy starting
+            for name in self.every("drives", 6 * 3600, lambda: failing_drives(mounted), now):
+                out.append({"id": f"drive-{name}", "title": "A drive is reporting errors", "text": f"Copy anything important off {name} soon, and think about replacing it."})
+            if self.updates and self.updates.news(now):
+                out.append({"id": "update", "title": "A Duskbox update is ready", "text": "You can install it from Settings."})
+        self.notices = out
+
+    def warm(self, now_temps, now):
+        for part, _, limit, long in self.HOT:
+            if now_temps.get(part, 0) < limit:
+                self.hot.pop(part, None)
+            elif now - self.hot.setdefault(part, now) >= long:
+                self.heat[part] = now
+
+    def jellyfin_down(self):
+        if not self.installed():
+            return False
+        try:
+            urllib.request.urlopen(self.jellyfin + "/health", timeout=5).close()
+        except urllib.error.HTTPError:
+            pass  # it answers, so it is running, perhaps still starting
+        except (OSError, ValueError):
+            return True
+        except Exception:  # half an answer
+            return True
+        return False
+
+
+# ---------- updates ----------
+
+def day(stamp):
+    return time.strftime("%d %b %Y", time.localtime(int(stamp))).lstrip("0")
+
+
+def starts(folder):
+    """Whether the Duskbox in this folder runs, tried out in demo mode on a spare port"""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    try:
+        p = subprocess.Popen([sys.executable, "-B", str(folder / "server.py"), "--demo"], env={**os.environ, "DUSKBOX_PORT": str(port)},
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return False
+    try:
+        for _ in range(60):
+            time.sleep(.25)
+            if p.poll() is not None:
+                return False
+            try:
+                for path in ("", "features.js", "api/state", "api/apps"):
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}/{path}", timeout=5).close()
+                return True
+            except urllib.error.HTTPError:
+                return False
+            except OSError:
+                pass  # not up yet
+        return False
+    finally:
+        p.kill()
+        p.wait()
+
+
+class Updates:
+    def __init__(self, here, data=DATA, busy=lambda: False):
+        self.here, self.data, self.busy = here, data, busy
+        self.lock, self.state, self.message = threading.Lock(), "idle", ""
+        self.checked, self.checking = None, None
+        self.info = {"current": "", "latest": "", "available": False, "notes": []}
+
+    def git(self, *args, timeout=30):
+        """The output, or None if it failed"""
+        source = text(self.here / "source")
+        if not source or not Path(source).is_dir():
+            return None
+        try:
+            r = subprocess.run(["git", "-C", source, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+                               timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
+        except (OSError, subprocess.TimeoutExpired) as err:
+            log(f"git {args[0]}: {err}")
+            return None
+        if r.returncode:
+            log(f"git {args[0]}: {r.stderr.strip()[-500:]}")
+        return None if r.returncode else r.stdout.strip()
+
+    def trouble(self, changes=True):
+        """Why this copy can't update itself, or ''"""
+        if self.git("rev-parse", "HEAD") is None:
+            return "Duskbox can't find the folder it was installed from. Run the installer again."
+        if self.git("remote", "get-url", "--all", "origin") != REPO:
+            return "This copy of Duskbox came from somewhere else, so it can't update itself."
+        if not changes:
+            return ""
+        if self.git("symbolic-ref", "--short", "HEAD") != "main":
+            return "The Duskbox folder isn't on its main version, so it wasn't updated."
+        if self.git("status", "--porcelain", "--untracked-files=no") != "":
+            return "The files in the Duskbox folder were changed by hand, so it wasn't updated."
+        return ""
+
+    def check(self):
+        """Look for a newer version. Only the public address of the project is contacted."""
+        self.checked = time.monotonic()
+        problem = self.trouble(changes=False)
+        if not problem:
+            if self.git("fetch", "--quiet", "origin", "main", timeout=60) is None:
+                problem = "Couldn't look for updates. Check the internet connection."
+            self.compare()
+        if self.state == "idle":
+            self.message = problem
+
+    def compare(self):
+        new, m = self.git("rev-parse", "refs/remotes/origin/main"), re.match(r"[0-9a-f]{7,40}\b", text(self.here / "version"))
+        now = self.git("rev-parse", "--verify", "--quiet", (m[0] if m else "HEAD") + "^{commit}")
+        if not new:
+            return
+        behind = not now or now != new and self.git("rev-list", "--count", f"{now}..{new}") not in ("0", None)
+        subjects = (self.git("log", "--no-merges", "--format=%s", "-20", f"{now}..{new}" if now else new) or "").splitlines() if behind else []
+        date = lambda c: day(self.git("log", "-1", "--format=%ct", c) or 0)
+        self.info = {"current": date(now) if now else "", "latest": date(new), "available": behind,
+                     "notes": list(dict.fromkeys(s.replace("[skip ci]", "").strip() for s in subjects))[:10]}
+
+    def look(self, wait=0):
+        with self.lock:
+            if self.state in ("working", "done"):
+                return
+            if not (self.checking and self.checking.is_alive()):
+                if self.state == "failed":  # it has been shown by now
+                    self.state, self.message = "idle", ""
+                self.checking = threading.Thread(target=self.check, daemon=True)
+                self.checking.start()
+            t = self.checking
+        t.join(wait)
+
+    def news(self, now):
+        """For the notices: checks by itself twice a day"""
+        if self.checked is None or now - self.checked > 12 * 3600:
+            self.look()
+        return self.info["available"] and self.state != "done"
+
+    def status(self):
+        if self.checked is None or time.monotonic() - self.checked > 600:
+            self.look(6)  # usually long enough for the first answer to be the real one
+        return {**self.info, "state": self.state, "message": self.message}
+
+    def act(self, action):
+        if action == "restart":
+            if self.busy():
+                return {"error": "Close your open apps first, so nothing in them is lost."}
+            # systemd does the restart, so it doesn't matter that this process is stopped halfway
+            t = threading.Timer(.5, quiet, args=("systemctl", "--user", "--no-block", "restart", SERVICE))
+            t.daemon = True
+            t.start()
+            return {"ok": True}
+        if action != "install":
+            return {"error": "Unknown action."}
+        with self.lock:
+            if self.state != "working":
+                self.state, self.message = "working", "Installing the update…"
+                threading.Thread(target=self.install, daemon=True).start()
+        return {"ok": True}
+
+    def install(self):
+        try:
+            problem = self.trouble() or self.replace()
+        except Exception as err:
+            log(f"update failed: {err!r}")
+            problem = "The update didn't work, so the old version is still in use."
+        try:
+            self.compare()
+        except Exception as err:
+            log(f"update check failed: {err!r}")
+        self.checked = time.monotonic()
+        self.message = problem or "The update is installed. Restart Duskbox to use it."
+        self.state = "failed" if problem else "done"
+
+    def replace(self):
+        if self.git("pull", "--ff-only", "--quiet", "origin", "main", timeout=180) is None:
+            return "Couldn't download the update. Check the internet connection and try again."
+        source, saved = Path(text(self.here / "source")), self.data / "previous"
+        shutil.rmtree(saved, ignore_errors=True)
+        self.data.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(self.here, saved, ignore=shutil.ignore_patterns("__pycache__"))
+        good = False
+        try:
+            with open(self.data / "update.log", "w") as out:
+                good = subprocess.run(["bash", str(source / "install.sh"), "--ui-only", "--no-root"], cwd=source, stdin=subprocess.DEVNULL,
+                                      stdout=out, stderr=out, timeout=300).returncode == 0
+            good = good and starts(self.here)
+        except (OSError, subprocess.TimeoutExpired) as err:
+            log(f"update: {err}")
+        finally:
+            if not good:
+                log(f"update failed, putting the old version back; see {self.data / 'update.log'}")
+                self.restore(saved)
+        return "" if good else "The update didn't work, so the old version is still in use."
+
+    def restore(self, saved):
+        for f in self.here.iterdir():
+            if not (saved / f.name).exists():
+                shutil.rmtree(f, ignore_errors=True) if f.is_dir() and not f.is_symlink() else f.unlink(missing_ok=True)
+        shutil.copytree(saved, self.here, dirs_exist_ok=True)

@@ -60,7 +60,8 @@ class PadTest(unittest.TestCase):
         m.axis(LX, 1)
         self.assertTrue(m.busy)
         self.assertEqual(m.tick(0, .1), [("rel", "REL_X", 150)])
-        self.assertEqual(m.button(B, True, 0), [("key", "KEY_BACK", 1)])
+        self.assertEqual(m.button(B, True, 0), [])
+        self.assertEqual(m.button(B, False, .1), [("tap", "KEY_BACK")])
 
     def test_guide(self):
         self.assertEqual(self.mapper("native").button(GUIDE, True, 0), [("guide",)])
@@ -344,7 +345,7 @@ class ConfigTest(unittest.TestCase):
     def test_apps(self):
         icons = re.search(r"const ICONS=\{(.*?)\n\};", (server.HERE / "index.html").read_text(), re.S)[1]
         for a in server.load_apps().values():
-            self.assertTrue("cmd" in a or "url" in a or "action" in a, a["id"])
+            self.assertTrue("cmd" in a or "url" in a or "action" in a or "via" in a, a["id"])
             self.assertIn(a.get("pad", "native"), ("native", "keys", "web", "mouse"))
             if a["icon"]:
                 self.assertIn(f" {a['icon']}:", icons)

@@ -24,7 +24,11 @@
 - 🎬 **Streaming:** Jellyfin, YouTube, Netflix, Disney+, Prime Video, Spotify and more
 - ⏯️ **Continue watching:** pick up any Jellyfin movie or episode from the home screen
 - 🔎 **Search:** apps and your whole library at once
-- 🎮 **Games:** Steam Big Picture and RetroArch
+- 🎮 **Games:** your recent Steam games on the home screen, Epic Games with a Rocket League tile, and RetroArch
+- 🗂️ **File sharing:** a home NAS that Windows, Mac, iPhone and Android can all open
+- 🎧 **Pair from the couch:** Bluetooth controllers and headphones, with battery levels
+- 🔔 **Quiet warnings:** when a disk fills up, something overheats or a restart is due
+- ⬆️ **Updates from the couch:** the old version comes back by itself if something goes wrong
 - 🕹️ **A controller for everything:** streaming sites get TV-style navigation and an on-screen keyboard
 - 📱 **Phone remote:** D-pad, touchpad, typing and volume, with no app to install
 - 🎨 **Make it yours:** move or hide tiles, six wallpaper modes, or your own photos
@@ -40,6 +44,10 @@
   <tr>
     <td><img src="docs/panel.png" alt="Control panel"></td>
     <td><img src="docs/apps.png" alt="More apps"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/games.png" alt="Recent Steam games"></td>
+    <td><img src="docs/sharing.png" alt="File sharing"></td>
   </tr>
 </table>
 
@@ -58,7 +66,7 @@ cd duskbox && bash install.sh
 First time? The **[step-by-step guide](docs/INSTALL.md)** starts from an empty PC and a USB stick.
 
 > [!NOTE]
-> The interface and its logic are tested, and GitHub checks the installer's packages, a simulated controller and KDE window switching on real Linux, but the whole setup has not yet run on a real PC. Use a fresh install with nothing to lose.
+> The interface and its logic are tested, and GitHub checks the installer's packages, a simulated controller, KDE window switching and file sharing on real Linux, but the whole setup has not yet run on a real PC. Use a fresh install with nothing to lose.
 
 ## Controls
 
@@ -72,12 +80,12 @@ First time? The **[step-by-step guide](docs/INSTALL.md)** starts from an empty P
 | Volume | LB / RB | − / + |
 | Search | The magnifier, top right | / |
 | Control panel | Menu | M |
-| **Home, from any app** | Hold View + Menu, or Guide | Windows key + H |
+| **Home, from any app** | Hold B (not in games), hold View + Menu, or Guide | Windows key + H |
 | Close the app you're in | Keep holding View + Menu | |
 
 **In streaming apps:** A plays and pauses, left and right skip, up and down show the player's buttons, **Y opens the on-screen keyboard**, and LB / RB page up and down. If a site has something the D-pad can't reach, the right stick moves a pointer and pressing it clicks.
 
-Steam and RetroArch get the controller untouched. In the browser and on the desktop, the left stick is the mouse.
+Games get the controller untouched. In the browser and on the desktop, the left stick is the mouse, A clicks, X right-clicks, B goes back and the right stick scrolls. When typing on the home screen, X deletes and Y adds a space.
 
 ## Set up the extras
 
@@ -86,7 +94,10 @@ Open the control panel, then **Settings**:
 - **Jellyfin account:** shows a code to enter under Quick Connect in Jellyfin, so you never type a password on the TV.
 - **Phone remote:** scan the QR code with your phone. It is off until you turn it on, works only on your home network, and each phone pairs with a one-time code.
 - **Weather:** pick your town. Only its coordinates are sent, to [Open-Meteo](https://open-meteo.com).
-- **Your own wallpapers:** put pictures in `Pictures/Duskbox`, then choose Photos in the control panel.
+- **Controllers and headphones:** pair and connect Bluetooth devices.
+- **File sharing:** shows how to open the shared folders from your other devices. `bash nas.sh add-drive` adds more space.
+- **Updates:** see what's new and install it. Duskbox looks for updates on GitHub twice a day.
+- **Your own wallpapers:** put pictures in `Pictures/Duskbox`, then choose Your photos under Wallpaper.
 
 The control panel also has a sleep timer, what's playing, and a switch between sound outputs.
 
@@ -116,6 +127,8 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `features.js`, `extras.py` | Search, Continue watching, sound, weather, layout |
 | `remote.py`, `remote.html` | The phone remote |
 | `pad.py` | Turns the controller into whatever each app understands |
+| `system.py`, `steam.py`, `bluetooth.py`, `bus.py` | Health, updates, your games, pairing, and news from KDE about open windows |
+| `nas.sh` | File sharing and extra drives |
 | `controller/` | Chrome extension that adds TV navigation to streaming sites. It sends nothing anywhere |
 | `install.sh` | Sets up Debian |
 
