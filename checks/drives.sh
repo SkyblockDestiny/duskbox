@@ -160,6 +160,7 @@ echo "ok   after all that, the empty drive is still empty"
 sudo mount "$files" /mnt; sudo mkdir /mnt/etc; sudo touch /mnt/etc/passwd; sudo umount /mnt
 refuses "a drive with a Linux system" add "$(number_of "$files")" Old
 sudo mount "$files" /mnt; sudo rm -r /mnt/etc; sudo cp /tmp/photo.txt /mnt/; sudo cp /usr/bin/id /mnt/id; sudo chmod 4755 /mnt/id; sudo umount /mnt
+sudo udevadm settle; sudo sed -i '/ID_FS_/d' "/run/udev/data/b$(lsblk -dnro MAJ:MIN "$files" | tr -d ' ')"   # Linux sometimes loses its note of what is on a drive
 sudo "$tool" add "$(number_of "$files")" Old
 cmp /tmp/photo.txt "$HOME/Drives/Old/photo.txt"
 touch "$HOME/Drives/Old/new"
