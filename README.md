@@ -7,6 +7,7 @@
 [![Checks](https://github.com/SkyblockDestiny/duskbox/actions/workflows/check.yml/badge.svg)](https://github.com/SkyblockDestiny/duskbox/actions/workflows/check.yml)
 ![Debian 13](https://img.shields.io/badge/Debian-13-e58a72?logo=debian&logoColor=white)
 ![KDE Plasma 6](https://img.shields.io/badge/KDE_Plasma-6-6b4c86?logo=kdeplasma&logoColor=white)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-8d4f66)](LICENSE)
 ![Controller ready](https://img.shields.io/badge/controller-ready-1b2550)
 
 **One quiet box under the TV: streaming, games, a desktop and a home server.**
@@ -26,6 +27,7 @@
 - 🔎 **Search:** apps and your whole library at once
 - 🎮 **Games:** your recent Steam games on the home screen, Epic Games with a Rocket League tile, and RetroArch
 - 🗂️ **File sharing:** a home NAS that Windows, Mac, iPhone and Android can all open
+- 🧪 **Virtual machines and containers:** run Windows, Home Assistant or anything else beside it, with a web control panel, snapshots and nightly backups
 - 🎧 **Pair from the couch:** Bluetooth controllers and headphones, with battery levels
 - 🔔 **Quiet warnings:** when a disk fills up, something overheats or a restart is due
 - ⬆️ **Updates from the couch:** the old version comes back by itself if something goes wrong
@@ -48,6 +50,10 @@
   <tr>
     <td><img src="docs/games.png" alt="Recent Steam games"></td>
     <td><img src="docs/sharing.png" alt="File sharing"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/machines.png" alt="Virtual machines"></td>
+    <td><img src="docs/settings.png" alt="Settings"></td>
   </tr>
 </table>
 
@@ -96,6 +102,7 @@ Open the control panel, then **Settings**:
 - **Weather:** pick your town. Only its coordinates are sent, to [Open-Meteo](https://open-meteo.com).
 - **Controllers and headphones:** pair and connect Bluetooth devices.
 - **File sharing:** shows how to open the shared folders from your other devices. `bash nas.sh add-drive` adds more space.
+- **Virtual machines:** start, stop and open them on the TV. Set them up with `bash vm.sh setup`.
 - **Updates:** see what's new and install it. Duskbox looks for updates on GitHub twice a day.
 - **Your own wallpapers:** put pictures in `Pictures/Duskbox`, then choose Your photos under Wallpaper.
 
@@ -129,9 +136,14 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `pad.py` | Turns the controller into whatever each app understands |
 | `system.py`, `steam.py`, `bluetooth.py`, `bus.py` | Health, updates, your games, pairing, and news from KDE about open windows |
 | `nas.sh` | File sharing and extra drives |
+| `vm.sh`, `vm-backup.sh`, `machines.py` | Virtual machines, containers and their backups |
 | `controller/` | Chrome extension that adds TV navigation to streaming sites. It sends nothing anywhere |
 | `install.sh` | Sets up Debian |
 
 Try it on any computer with `python3 server.py --demo`, then open http://127.0.0.1:8484. Run the tests with `python3 -m unittest`.
+
+## Licence
+
+[MIT](LICENSE). Service names and logos belong to their owners; Duskbox isn't connected to any of them.
 
 <div align="center"><br><img src="logo.svg" width="56" alt=""></div>

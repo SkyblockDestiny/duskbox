@@ -241,8 +241,11 @@ S
     source "$here/nas.sh"
     ask_password
   fi
+  local machines
+  read -rp "Add virtual machines and a web control panel, like Proxmox? You can also do this later. [y/N] " machines
   install_base; install_nvidia; install_apps; install_server; install_remote; install_ui; configure_system
   if [ -n "$password" ]; then printf '%s\n' "$password" | bash "$here/nas.sh" setup --password-stdin; fi
+  if [[ "$machines" =~ ^[Yy] ]]; then bash "$here/vm.sh" setup; fi
   cat <<S
 
 Done. Next:

@@ -50,5 +50,7 @@
   {"id": "youtubemusic", "name": "YT Music", "sub": "Songs, albums and mixes", "more": true, "icon": "note", "bg": "linear-gradient(135deg,#8d0c1e,#e8112d)",
    "url": "https://music.youtube.com/", "pad": "web", "background": true},
   {"id": "retroarch", "name": "RetroArch", "sub": "Classic console games", "more": true, "icon": "arcade", "bg": "linear-gradient(135deg,#1d2b2a,#2f7d6b)",
-   "cmd": ["flatpak", "run", "org.libretro.RetroArch", "--fullscreen"], "match": "retroarch", "pad": "native"}
+   "cmd": ["flatpak", "run", "org.libretro.RetroArch", "--fullscreen"], "match": "retroarch", "pad": "native"},
+  {"id": "machine", "name": "Virtual machine", "sub": "", "internal": true, "icon": "server", "bg": "#101418",
+   "cmd": ["virt-viewer", "--connect=qemu:///system", "--full-screen", "--auto-resize=always"], "match": "virt-viewer", "pad": "mouse"}
 ]

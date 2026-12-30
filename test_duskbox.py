@@ -223,9 +223,10 @@ class ExtrasTest(unittest.TestCase):
         self.assertEqual([a["id"] for a in apps[:3]], ["steam", "jellyfin", "netflix"])
         self.assertTrue(apps[2]["more"])
         self.assertNotIn("tubi", [a["id"] for a in apps])
-        self.assertEqual(len(apps), len(self.hub.apps) - 1)
+        tiles = [i for i, a in self.hub.apps.items() if not a.get("internal")]
+        self.assertEqual(len(apps), len(tiles) - 1)
         self.x.set_layout(None)
-        self.assertEqual([a["id"] for a in self.x.apps()], list(self.hub.apps))
+        self.assertEqual([a["id"] for a in self.x.apps()], tiles)
 
     def test_settings_file_is_private(self):
         import extras
