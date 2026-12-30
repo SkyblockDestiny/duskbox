@@ -87,7 +87,27 @@ Settings > File sharing on the TV shows the exact address.
 
 This is not a backup. Keep a second copy of anything you can't lose.
 
-## 7. Reach it from elsewhere
+## 7. Virtual machines and containers
+
+If you know Proxmox, this covers the same everyday jobs, but beside the TV interface instead of in place of it. If you skipped it during the install:
+
+```bash
+bash vm.sh setup
+```
+
+Turn on **SVM** in the BIOS first, then restart after the setup.
+
+- **Make and manage machines:** on a computer, open `https://<pc address>:9090` and sign in with your Linux name and password. Your browser warns once, because the PC made its own certificate. Virtual machines, snapshots, containers, drives, logs and a terminal are all in there.
+- **On the TV:** Settings > Virtual machines starts, stops and opens them.
+- **Back up now:** `bash vm.sh backup`
+- **Back up every night at 4:00:** `bash vm.sh nightly ~/Drives/<name>`. It keeps the last 3 copies. A running machine shuts down for its copy and then starts again.
+- **Go back to the newest backup:** `bash vm.sh restore <machine>`
+
+With 16 GB of memory, plan on one or two small machines while you also play games. Machines can reach the internet, but other devices at home can't reach into them unless you set up a network bridge, which needs a cable rather than Wi-Fi.
+
+Not included from Proxmox: clusters of several PCs, moving running machines between PCs, and ZFS.
+
+## 8. Reach it from elsewhere
 
 - **Anywhere:** run `sudo tailscale up`, sign in, and install [Tailscale](https://tailscale.com/download) on your other devices. Don't open ports on your router.
 - **Terminal:** `ssh you@<pc address>`
