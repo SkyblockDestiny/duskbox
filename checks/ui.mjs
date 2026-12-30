@@ -1,0 +1,385 @@
+// Uses the home screen like a person with a keyboard would, in a real but invisible Chrome, and checks what it shows.
+//   node checks/ui.mjs [seed]     needs Node 22, Python 3 and Google Chrome. CHROME=/path/to/chrome picks another one.
+// It starts its own demo server and its own empty Chrome profile on free ports, and stops only those.
+import {spawn} from 'node:child_process';
+import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {createServer} from 'node:net';
+import {tmpdir} from 'node:os';
+import {dirname, join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+// Bugs that are known and not fixed yet: the start of the problem's text -> what is wrong.
+// They are still printed on every run, but don't fail it. Take a line out once its bug is fixed.
+const KNOWN = {};
+
+const SEED = +process.argv[2] || 7, PRESSES = 300, SIZES = [[1280, 720], [1920, 1080], [3840, 2160]];
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..'), TEMP = mkdtempSync(join(tmpdir(), 'duskbox-ui-'));
+const CHROME = process.env.CHROME || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome-stable'].find(existsSync);
+const pause = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------- what went right and wrong ----------
+const problems = new Map(), used = new Set();
+let checks = 0, part = '', size = '', failed = 0;
+const known = text => Object.keys(KNOWN).find(k => text.startsWith(k));
+function check(good, text, on = '') {
+  checks++;
+  if (good) return true;
+  const where = [part, on, size].filter((w, i, a) => w && a.indexOf(w) == i).join(', ');if (!known(text)) failed++;
+  if (!problems.has(text)) problems.set(text, new Set());
+  problems.get(text).add(where);
+  return false;
+}
+
+// ---------- starting and stopping ----------
+const started = [];
+function start(cmd, args, env) {
+  const p = spawn(cmd, args, {cwd: ROOT, env: {...process.env, ...env}, stdio: ['ignore', 'ignore', 'pipe'], detached: true});
+  p.said = '';p.stderr.on('data', d => p.said = (p.said + d).slice(-3000));p.on('error', e => p.said += e.message);
+  p.gone = new Promise(r => {p.on('exit', r);p.on('error', r)});
+  started.push(p);return p;
+}
+async function stop() {
+  for (const p of started.reverse()) if (p.pid) {
+    if (p.exitCode == null && p.signalCode == null) {p.kill();await Promise.race([p.gone, pause(3000)])}
+    try {process.kill(-p.pid, 'SIGKILL')} catch {} // and anything it started itself, which a Chrome that hangs can leave behind
+  }
+  rmSync(TEMP, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
+}
+const freePort = () => new Promise(r => {const s = createServer().listen(0, '127.0.0.1', () => {const {port} = s.address();s.close(() => r(port))})});
+async function wait(f, what, ms = 15000) {
+  for (const end = Date.now() + ms; Date.now() < end; await pause(50)) {const got = await f().catch(() => null);if (got) return got}
+  throw Error(`${what}\n${started.map(p => p.said).join('\n')}`);
+}
+// The real server, except that its phone remote gets a free port and stays on this computer instead of joining the network
+const SERVER = `import sys; sys.path.insert(0, "."); sys.argv = ["server.py", "--demo"]
+import remote, server; remote.Remote.__init__.__defaults__ = (0, "127.0.0.1"); server.main()`;
+
+// ---------- talking to Chrome ----------
+let socket, calls = 0, url;
+const answers = new Map();
+const send = (method, params = {}) => new Promise((ok, no) => {
+  const id = ++calls, late = setTimeout(() => {answers.delete(id);no(Error(`Chrome didn't answer ${method}`))}, 15000);
+  answers.set(id, m => {clearTimeout(late);m.error ? no(Error(`${method}: ${m.error.message}`)) : ok(m.result)});
+  socket.send(JSON.stringify({id, method, params}));
+});
+function heard({data}) {
+  const m = JSON.parse(data), p = m.params;
+  if (m.id) {answers.get(m.id)?.(m);answers.delete(m.id)}
+  else if (m.method == 'Runtime.exceptionThrown') check(false, `Uncaught: ${p.exceptionDetails.exception?.description || p.exceptionDetails.text}`);
+  else if (m.method == 'Runtime.consoleAPICalled' && /error|assert/.test(p.type)) check(false, `Console: ${p.args.map(a => a.value ?? a.description).join(' ')}`);
+  else if (m.method == 'Log.entryAdded' && p.entry.level == 'error') check(false, `Console: ${p.entry.text} ${(p.entry.url || '').replace(url, '')}`);
+}
+async function ask(f, ...args) { // runs a function inside the page
+  const r = await send('Runtime.evaluate', {expression: `(${f})(...${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true});
+  if (r.exceptionDetails) throw Error(`In the page: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
+  return r.result.value;
+}
+const CODES = {Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, '/': 191, '-': 189, '+': 187, ' ': 32};
+async function press(...keys) {
+  for (const key of keys) {
+    const letter = /^[a-z0-9]$/i.test(key), text = key.length == 1 ? key : key == 'Enter' ? '\r' : undefined;
+    const e = {key, code: letter ? (/\d/.test(key) ? 'Digit' : 'Key') + key.toUpperCase() : key == ' ' ? 'Space' : key, windowsVirtualKeyCode: CODES[key] || key.toUpperCase().charCodeAt()};
+    await send('Input.dispatchKeyEvent', {type: text ? 'keyDown' : 'rawKeyDown', text, ...e});
+    await send('Input.dispatchKeyEvent', {type: 'keyUp', ...e});
+  }
+}
+
+// ---------- helpers that live in the page ----------
+function inPage() {
+  const T = globalThis.T = {}, $ = s => document.querySelector(s), has = c => document.body.classList.contains(c);
+  // Every piece of text in there, also while it is still fading in
+  const words = e => {if (!e) return '';const out = [];for (const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); w.nextNode();) out.push(w.currentNode.data.trim());return out.filter(Boolean).join(' ') || e.getAttribute('aria-label') || ''};
+  // Counts what is still loading, and can put another name in the server's answers
+  let busy = 0;const real = fetch;T.rename = null;
+  globalThis.fetch = (...a) => {busy++;return real(...a).then(async r => T.rename ? new Response((await r.text()).replaceAll(...T.rename)) : r).finally(() => setTimeout(() => busy--))};
+  // The layer in front, and the title it shows
+  T.layer = () => $('#app').classList.contains('full') ? 'app' : ['idle', 'panel', 'view', 'all'].find(has) || 'home';
+  const front = () => $({app: '#app', panel: '#panel', view: '#view', all: '#all'}[T.layer()] || '#home');
+  T.title = () => ({app: words($('#appIn h2')), view: words($('#view h2')), panel: 'Control panel', all: 'More apps', idle: 'Screensaver'})[T.layer()] || 'Home';
+  const seen = e => e.checkVisibility({visibilityProperty: true, opacityProperty: false}) && e.offsetWidth > 0;
+  T.buttons = () => [...(/home|all/.test(T.layer()) ? document.querySelectorAll('header button') : []), ...front().querySelectorAll('button')].filter(seen);
+  const chosen = () => [...document.querySelectorAll('.sel')];
+  T.now = () => {const s = chosen()[0];return {layer: T.layer(), title: T.title(), sel: words(s), id: s?.dataset.id || '', at: T.buttons().indexOf(s), count: T.buttons().length, text: words(front())}};
+  // Why the selection can't be seen or used right now, or nothing if it is fine
+  T.lost = () => {
+    const s = chosen(), e = s[0], layer = T.layer();
+    if (layer == 'idle') return '';
+    if (s.length != 1) return `${s.length} things are selected`;
+    if (!front().contains(e) && !(/home|all/.test(layer) && e.closest('header'))) return `the selection "${words(e)}" is behind the page in front`;
+    const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (!r.width || !e.checkVisibility({visibilityProperty: true, opacityProperty: true})) return `the selection "${words(e)}" is invisible`;
+    if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) return `the selection "${words(e)}" is partly off the screen`;
+    if (!e.contains(document.elementFromPoint(x, y))) return `the selection "${words(e)}" is covered`;
+    return '';
+  };
+  // A screen reader follows the browser's own focus, so that has to move along with the selection
+  T.focused = async () => {for (let i = 0; i < 5; i++) {if (T.layer() == 'idle' || document.activeElement == chosen()[0]) return true;await new Promise(r => setTimeout(r, 20))}return false};
+  // Which button to walk to. The page may gain, lose or redraw buttons on the way
+  let goal, name;
+  T.aim = n => {goal = T.buttons()[n];name = words(goal);return name};
+  // The arrow key to press next: the other direction after a press that did nothing, and none once we are there
+  T.next = stuck => {
+    if (!goal.isConnected) goal = T.buttons().find(b => words(b) == name) || goal;
+    if (chosen()[0] == goal) return 'there';
+    const a = chosen()[0]?.getBoundingClientRect(), b = goal.getBoundingClientRect();if (!a || !goal.isConnected) return;
+    const x = b.x + b.width / 2 - a.x - a.width / 2, y = b.y + b.height / 2 - a.y - a.height / 2;
+    const across = x > 0 ? 'ArrowRight' : 'ArrowLeft', down = y > 0 ? 'ArrowDown' : 'ArrowUp', apart = Math.abs(y) > Math.min(a.height, b.height) / 2;
+    return apart != stuck ? down : across;
+  };
+  T.find = (text, exact) => T.buttons().findIndex(b => exact ? words(b) == text || b.getAttribute('aria-label') == text : words(b).toLowerCase().includes(text.toLowerCase()));
+  // Text that is cut off, off the screen or on top of other text
+  T.layout = () => {
+    const out = [], found = [], layer = T.layer(), short = e => words(e).slice(0, 60);
+    const roots = {app: ['#app'], panel: ['#panel'], view: ['#view', 'header', '#hints'], all: ['#all', 'header', '#hints']}[layer] || ['#home', 'header', '#hints'];
+    if (layer == 'idle') return out;
+    const slides = '#home,#all,#view,.results,#panel'; // these scroll up and down, so what is above or below is only waiting its turn
+    for (const root of roots.map($)) for (const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); walk.nextNode();) {
+      const e = walk.currentNode.parentElement;
+      if (!walk.currentNode.data.trim() || e.closest('.typed') || !e.checkVisibility({visibilityProperty: true, opacityProperty: true})) continue;
+      const range = document.createRange(), slack = parseFloat(getComputedStyle(e).fontSize) * .3;range.selectNodeContents(walk.currentNode);
+      for (const r of range.getClientRects()) { // one for each line
+        let waiting = false, cut = false;
+        for (let p = e; p && p != document.body; p = p.parentElement) {
+          const c = p.getBoundingClientRect(), slider = p.matches(slides);
+          if (slider && (r.bottom > c.bottom + 1 || r.top < c.top - 1) && !e.closest('.sel')) waiting = true;
+          if (getComputedStyle(p).overflowX == 'visible') continue;
+          if (getComputedStyle(p).textOverflow == 'ellipsis' && p.scrollWidth > p.clientWidth + 1) cut = true;
+          if (r.right > c.right + 1.5 || r.left < c.left - 1.5 || (!slider && (r.bottom > c.bottom + slack || r.top < c.top - slack))) cut = true;
+        }
+        if (cut) out.push(`Text is cut off: "${short(e)}"`);
+        if (waiting) continue;
+        if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) out.push(`Text is off the screen: "${short(e)}"`);
+        for (const o of found) if (o.e != e && Math.min(r.right, o.r.right) - Math.max(r.left, o.r.left) > 3 && Math.min(r.bottom, o.r.bottom) - Math.max(r.top, o.r.top) > slack) out.push(`Text overlaps: "${short(o.e)}" and "${short(e)}"`);
+        found.push({e, r});
+      }
+    }
+    return out;
+  };
+  // Resolves when everything has loaded and stopped moving
+  T.still = async () => {
+    for (const end = Date.now() + 2500; Date.now() < end;) {
+      const at = [...document.querySelectorAll('#all,#view,#panel,.results')].map(e => e.scrollTop) + '';
+      await new Promise(r => setTimeout(r, 20));
+      if (!busy && at == [...document.querySelectorAll('#all,#view,#panel,.results')].map(e => e.scrollTop) + '' && !document.getAnimations().some(a => a.playState == 'running' && a.effect.getComputedTiming().endTime != Infinity)) return;
+    }
+  };
+}
+
+// ---------- small steps ----------
+const now = () => ask(() => T.now()), still = () => ask(() => T.still());
+// Waits until the page in front is the one with this title
+async function shows(title, ms = 4000) {
+  for (const end = Date.now() + ms; Date.now() < end; await pause(20)) {const n = await now();if (n.title == title && (n.at >= 0 || n.layer == 'idle')) return true}
+  return check(false, `"${title}" should be open, but "${(await now()).title}" is`);
+}
+const must = async (title, ms) => {if (!await shows(title, ms)) throw Error(`can't go on without "${title}"`)};
+// The selection may be on its way for a moment, but has to be somewhere sensible soon
+async function selected(after) {
+  let why;
+  for (const end = Date.now() + 1500; Date.now() < end; await pause(30)) if (!(why = await ask(() => T.lost()))) return check(true);
+  return check(false, `Selection lost ${after}: ${why}`);
+}
+async function look(what) {
+  await selected(`on ${what}`);await still();
+  check(await ask(() => T.focused()), 'The browser\'s own focus stays on the page behind', what);
+  for (const p of new Set(await ask(() => T.layout()))) check(false, p, what);
+  checks++;
+}
+// Walks to a button with the arrow keys: a number, or some of its text
+async function go(to, exact = false) {
+  const n = typeof to == 'number' ? to : await ask((t, x) => T.find(t, x), to, exact), {title} = await now();
+  if (n < 0) throw Error(`there is no "${to}" on "${title}"`);
+  const name = await ask(n => T.aim(n), n);let was, stuck = false;
+  for (let i = 0; i < 60; i++) {
+    const at = JSON.stringify(await ask(() => {const s = T.now();return [s.sel, s.id, s.at]}));
+    if (at == was) {if (stuck) break;stuck = true} else stuck = false;
+    was = at;const key = await ask(s => T.next(s), stuck);if (key == 'there') return true;if (!key) break;
+    await press(key);
+  }
+  return check(false, `The arrow keys can't reach "${name}" on "${title}"`);
+}
+const open = async (text, title = text, exact) => {await go(text, exact);await press('Enter');await must(title)};
+const goHome = async () => {for (let i = 0; i < 12 && (await now()).layer != 'home'; i++) {await press('Escape');await pause(30)}await must('Home')};
+async function settings() {await goHome();await press('m');await must('Control panel');await open('Settings', 'Duskbox settings', true)}
+async function load(query = '', calm = true) {
+  await send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: calm ? 'reduce' : 'no-preference'}]});
+  await send('Page.navigate', {url: url + query});
+  await wait(() => ask(() => !!document.querySelector('.tile.sel') || T.layer() == 'view'), 'The home screen did not load');
+}
+
+// ---------- the parts of the test ----------
+async function welcome() {
+  await must('Welcome to Duskbox');
+  await look('the welcome page');
+  await open('Pair a controller', 'Controllers and headphones');await still();await go('Done', true);await press('Enter');await must('Welcome to Duskbox');
+  for (const [press_, title] of [['Next', 'Your movies and shows'], ['Not now', 'Weather'], ['Not now', 'Phone remote'], ['Not now', 'All set']]) {await open(press_, title, true);await look(`the welcome page "${title}"`)}
+  await press('Escape');await must('Phone remote');await open('Not now', 'All set', true);
+  await press('Enter');await must('Home');await selected('after the welcome');
+}
+async function noWelcome() {
+  await load();await still();check((await now()).title == 'Home', 'The welcome comes back after it was finished');
+}
+async function everyTile(where) {
+  const ids = await ask(() => T.buttons().filter(b => b.classList.contains('tile')).map(b => b.dataset.id));
+  for (const id of ids) {await go(await ask(id => T.buttons().findIndex(b => b.dataset.id == id), id));await look(where)}
+  return ids.length;
+}
+async function home() {
+  await go('Jellyfin');
+  for (const [key, want] of [['ArrowRight', 'youtube'], ['ArrowRight', 'netflix'], ['ArrowLeft', 'youtube'], ['ArrowDown', 'browser'], ['ArrowUp', 'youtube'], ['ArrowUp', ''], ['ArrowDown', 'youtube']]) {
+    await press(key);const {id, sel} = await now();check(id == want, `${key} on the home screen went to "${sel}" instead of "${want || 'the round buttons'}"`)}
+  await press('ArrowLeft', 'ArrowUp');check(/Living Dead/.test((await now()).text) && (await now()).id.startsWith('demo'), 'Up from Jellyfin should go to what was being watched');
+  await press('Enter');await must('Night of the Living Dead');await look('a film being opened');await press('Escape');await must('Home');
+  await press('Escape');check((await now()).id == 'jellyfin', 'Back from the shelf should go to its app');
+  check(await everyTile('the home screen') > 9, 'Tiles are missing from the home screen');
+}
+async function moreApps() {
+  await go('More apps');await press('Enter');await must('More apps');
+  check(await everyTile('More apps') > 15, 'Tiles are missing from More apps');
+  await press('Escape');await must('Home');check((await now()).id == 'more', 'Back from More apps should return to its tile');
+}
+async function opening() {
+  await go('YouTube');await press('Enter', 'Enter');await must('YouTube');await look('an app being opened');
+  check((await now()).title == 'YouTube', 'A double press closes the app it just opened');
+  check(/This is a demo/.test((await now()).text), 'Opening an app does not say what happened');
+  await pause(500);await press('Enter');await must('Home');check((await now()).id == 'youtube', 'Coming home does not return to the app that was open');await still();
+}
+async function search() {
+  await press('/');await must('Search');await look('an empty search');
+  await press(...'net');await wait(async () => /Netflix/.test((await now()).text), 'Typing in the search finds nothing').catch(e => check(false, e.message.split('\n')[0]));
+  await look('search results');await press('Enter');await must('Netflix');await look('an app opened from the search');await press('Escape');await must('Home');
+  await press('/');await must('Search');for (const k of 'hbo') {await go(k, true);await press('Enter')} // now with the keys on the screen
+  await wait(async () => /HBO Max/.test((await now()).text), 'x').catch(() => check(false, 'The keys on the screen find nothing'));
+  await go('HBO Max');await press('Enter');await must('HBO Max');await press('Escape');await must('Home');await selected('after searching');
+}
+async function panel() {
+  await press('m');await must('Control panel');await still();
+  for (let i = 0; i < (await now()).count; i++) {await go(i);await look('the control panel')}
+  await go('Sleep timer');const timer = (await now()).sel;await press('Enter');await wait(async () => (await now()).sel != timer, 'x', 3000).catch(() => check(false, 'The sleep timer does not change'));
+  for (const name of ['Server', 'Restart', 'Shut down']) {
+    if ((await now()).title != 'Control panel') {await press('m');await must('Control panel')}
+    await go(name, true);await press('Enter');await must(name == 'Server' ? name : name + '?');await look(`"${name}"`);
+    check(!/Restart|Shut/.test((await now()).sel), `"${name}" should start on Cancel`);await press('Escape');await must('Home');await selected(`after leaving "${name}"`);
+  }
+  await press('m');await must('Control panel');await press('m');await must('Home');
+}
+// Opens everything in a list, and what those lists open in turn, checking that Back returns to the same place each time
+async function explore(name, deep) {
+  await look(`"${name}"`);
+  const {count, title} = await now(), items = await ask(() => T.buttons().map(b => b.classList.contains('item') ? b.querySelector('span')?.textContent : ''));
+  if (count <= 16) for (let i = 0; i < count && (await now()).title == title; i++) {await go(i);await look(`"${name}"`)}
+  if (deep) for (const item of items.filter(Boolean)) {
+    if (item == 'DualSense Wireless Controller') continue; // selecting this one pairs it straight away
+    await go(item);const before = (await now()).text;await press('Enter');
+    let after;for (const end = Date.now() + 1500; Date.now() < end; await pause(20)) {after = await now();if (after.title != title || after.text != before) break}
+    if (after.title == title) {check(after.text != before, `Nothing happens on "${item}" in "${name}"`);await press('Enter');continue} // a switch: put it back
+    await explore(after.title, deep - 1);await press('Escape');await must(title);
+    await still();await selected(`after going back to "${name}"`);
+    const back = (await now()).sel;check(back.startsWith(item), `Back from "${item}" in "${name}" lands on another entry, "${back}"`);
+  }
+  return items.length;
+}
+async function allSettings() {
+  await goHome();await go('Netflix');await settings();const n = await explore('Duskbox settings', 2);check(n > 9, `Only ${n} settings are left`);
+  await press('Escape');await must('Home');await selected('after the settings');check((await now()).id == 'netflix', 'Leaving the settings does not return to where you were');
+}
+async function longNames() {
+  const name = 'Headphones with a remarkably long name that somebody typed in on their phone';
+  await settings();await ask(n => {T.rename = ['Living room headphones', n]}, name);
+  await open('Controllers and headphones');await still();
+  const [item, list] = await ask(n => {const b = T.buttons()[T.find(n)];return [b.offsetWidth, parseFloat(getComputedStyle(document.documentElement).fontSize) * 64]}, name);
+  check(item <= list + 1, 'A long device name makes its list wider than the page allows');
+  await ask(() => {T.rename = null});await goHome();
+}
+async function editing() {
+  const ids = () => ask(() => [...document.querySelectorAll('#home .tile')].map(t => t.dataset.id));
+  await go('Netflix');await press('e');await must('Netflix');await look('the menu of a tile');await open('Move', 'Home', true);
+  await press('ArrowRight', 'ArrowDown', 'Enter');await still();const moved = await ids();
+  check(moved.indexOf('netflix') == 8, `Netflix moved to place ${moved.indexOf('netflix') + 1} instead of 9`);
+  check((await now()).id == 'netflix', 'The moved tile should stay selected');await selected('after moving a tile');
+  await press('e');await must('Netflix');await open('Hide', 'Home', true);await still();
+  check(!(await ids()).includes('netflix'), 'The hidden tile is still there');await selected('after hiding a tile');
+  await load();await still();check(!(await ids()).includes('netflix'), 'The hidden tile comes back by itself');
+  await settings();await open('Home screen layout', 'Reset the home screen?');await look('resetting the layout');
+  await open('Reset', 'Duskbox settings', true);await goHome();await still();
+  check((await ids()).indexOf('netflix') == 2, 'Resetting the layout does not bring the tile back to its place');
+}
+// Everything that knows what the Get apps pages look like is in here
+async function getApps(all) {
+  const app = 'VLC', finished = async word => {await wait(async () => new RegExp(word).test((await now()).text), 'x', 8000).catch(() => check(false, `Get apps never says "${word}"`))};
+  const reach = async () => {await goHome();await open('More apps');await open('Get apps', 'Apps');await wait(async () => (await now()).text.includes(app), `${app} isn't offered`);await look('the app library');await open(app)};
+  await reach();await look('an app that can be installed');
+  await press('Escape');await must('Apps');await wait(async () => (await now()).sel.includes(app), 'x', 4000).catch(() => {});check((await now()).sel.includes(app), 'Back from an app in Get apps lands somewhere else');
+  if (!all) return goHome();
+  await open(app);
+  await open('Install', app, true);await look('installing');await finished('Installed\\.');await look('an installed app');
+  await goHome();await open('More apps');check(await ask(t => T.find(t), app) >= 0, 'The installed app has no tile under More apps');
+  await go(app);await look('the new tile');await press('Enter');await must(app);await press('Escape');await must('More apps');check((await now()).sel == app, 'Coming home should return to the new tile');
+  await reach();await open('Remove', `Remove ${app}?`, true);await look('removing');await open('Remove', app, true);await finished('Removed\\.');
+  await goHome();await open('More apps');check(await ask(t => T.find(t), app) < 0, 'The removed app still has a tile');
+  await open('Get apps', 'Apps');await go('For the server');await wait(async () => (await now()).text.includes('Home Assistant'), 'The server apps are missing');await look('server apps');await open('Home Assistant');await look('a server app');await goHome();
+}
+async function screensaver() {
+  const idle = async () => (await now()).layer == 'idle', was = (await now()).sel;
+  await press('m');await must('Control panel');await go('Screen off', true);await press('Enter');await must('Screensaver');
+  await press('ArrowRight');check(!await idle(), 'A key does not end the screensaver');check((await now()).sel == 'Screen off', 'The key that ends the screensaver should do nothing else');
+  await goHome();await selected('after the screensaver');check((await now()).sel == was, 'After the screensaver, Back should return to where you were');
+}
+async function random() {
+  let seed = SEED;const next = n => {seed = seed * 48271 % 2147483647;return seed % n}; // the same presses every time
+  const keys = [...Array(5).fill(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter']).flat(), 'Escape', 'Escape', 'Escape', 'Tab', 'm', 'm', 'e', 'e', '/', 'Delete', 'Backspace', '+', '-'], done = [];
+  for (let i = 0; i < PRESSES; i++) {
+    const key = keys[next(keys.length)];done.push(key);await press(key);await pause(next(4) ? next(15) : next(120));
+    if (i % 5 == 4 && !await selected(`after random presses (seed ${SEED}, press ${i + 1} on "${(await now()).title}", last ones ${done.slice(-8).join(' ')})`)) {await goHome();await press('ArrowDown')}
+  }
+  await press('Escape');if ((await now()).layer == 'idle') await press('Escape');await goHome();await selected('after the random presses');
+  const {sel} = await now();await press('ArrowRight');if ((await now()).sel == sel) await press('ArrowLeft');check((await now()).sel != sel, 'The arrow keys stop working after random presses');
+}
+
+// ---------- the run ----------
+const began = Date.now(), run = async (name, f) => {
+  const t = Date.now(), before = failed;part = name;
+  try {await f()} catch (e) {check(false, `Stopped: ${e.message.split('\n')[0]}`);await load().catch(() => {});await goHome().catch(() => {})}
+  console.log(`${failed > before ? '-' : '✓'} ${name}${size && ' ' + size} (${((Date.now() - t) / 1000).toFixed(1)} s)`);
+};
+let code = 1;
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => stop().then(() => process.exit(1)));
+try {
+  if (!CHROME) throw Error('Google Chrome not found');
+  const port = await freePort(), away = 'http://127.0.0.1:9';url = `http://127.0.0.1:${port}/`;
+  // Its own empty home folder, and no way out to the internet, so every run sees the same things
+  start('python3', ['-B', '-c', SERVER], {DUSKBOX_PORT: port, HOME: TEMP, XDG_CONFIG_HOME: join(TEMP, 'config'), XDG_DATA_HOME: join(TEMP, 'data'), http_proxy: away, https_proxy: away, no_proxy: '127.0.0.1'});
+  await wait(() => fetch(url + 'api/state').then(r => r.ok), 'The demo server did not start');
+  let debug;
+  for (let n = 1; !debug; n++) { // Chrome now and then hangs while starting, so it gets a second chance
+    const profile = join(TEMP, 'chrome' + n);
+    start(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--use-mock-keychain',
+      '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...(process.platform == 'linux' ? ['--no-sandbox', '--disable-dev-shm-usage'] : []), 'about:blank']);
+    debug = await wait(async () => readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0], 'Chrome did not start', 15000).catch(e => {if (n > 1) throw e});
+  }
+  const page = await wait(async () => (await (await fetch(`http://127.0.0.1:${debug}/json/list`)).json()).find(t => t.type == 'page'), 'Chrome has no page');
+  socket = new WebSocket(page.webSocketDebuggerUrl);socket.onmessage = heard;await new Promise((ok, no) => {socket.onopen = ok;socket.onerror = no});
+  for (const d of ['Page', 'Runtime', 'Log']) await send(d + '.enable');
+  await send('Emulation.setFocusEmulationEnabled', {enabled: true});
+  await send('Page.addScriptToEvaluateOnNewDocument', {source: `(${inPage})()`});
+  const resize = ([width, height]) => {size = `${width}x${height}`;return send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false})};
+
+  for (const s of SIZES) {
+    await resize(s);await load('?welcome');await run('first start', welcome);
+    if (s == SIZES[0]) await run('second start', noWelcome);
+    await run('home screen', home);await run('More apps', moreApps);await run('control panel', panel);await run('settings', allSettings);await run('Get apps', () => getApps(s == SIZES[1]));
+  }
+  await resize(SIZES[1]);await load('', false); // from here on with every animation, as on the TV
+  await run('opening an app', opening);await run('search', search);await run('long names', longNames);await run('moving and hiding', editing);await run('screensaver', screensaver);await run('random presses', random);
+
+  const bad = [];
+  for (const [text, where] of problems) {
+    const id = known(text), all = [...where], line = `${text}\n    seen in: ${all.slice(0, 4).join('; ')}${all.length > 4 ? `; and ${all.length - 4} more` : ''}`;
+    if (id) {used.add(id);console.log(`\nKNOWN BUG  ${KNOWN[id]}\n    ${line}`)} else bad.push(line);
+  }
+  for (const k in KNOWN) if (!used.has(k)) console.log(`\nLooks fixed, so take it out of KNOWN: ${KNOWN[k]}`);
+  for (const b of bad) console.log(`\nPROBLEM  ${b}`);
+  console.log(`\n${checks} checks in ${Math.round((Date.now() - began) / 1000)} s: ${bad.length} new problems, ${used.size} known bugs`);
+  code = bad.length ? 1 : 0;
+} catch (e) {console.error(`The test could not run: ${e.stack}`)}
+await stop();process.exit(code);
