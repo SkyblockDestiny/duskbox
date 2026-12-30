@@ -20,12 +20,18 @@ drives="$HOME/Drives"
 
 ask_password() {   # what it is for. Leaves it in $password
   local again
+  echo "  Nothing shows while you type a password, not even dots. That's normal."
   while :; do
-    read -rsp "Choose a password for ${1:-shared files} (8 characters or more): " password; echo
-    [ "${#password}" -ge 8 ] || { echo "That's too short."; continue; }
-    read -rsp "Type it again: " again; echo
+    printf '  Choose a password for %s (8 characters or more): ' "${1:-the shared folders}"
+    IFS= read -rs password || { echo; echo "  No password came in." >&2; return 1; }
+    echo
+    [ "${#password}" -ge 8 ] || { echo "  That's too short. Use at least 8 characters."; continue; }
+    [[ "$password" =~ [^[:space:]] ]] || { echo "  Only spaces won't work. Use letters or numbers too."; continue; }
+    printf '  Type the same password again: '
+    IFS= read -rs again || { echo; echo "  No password came in." >&2; return 1; }
+    echo
     [ "$password" = "$again" ] && return
-    echo "Those didn't match."
+    echo "  Those two weren't the same. Start over with the first one."
   done
 }
 

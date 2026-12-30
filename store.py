@@ -126,9 +126,22 @@ class Store:
     def server_apps(self):
         if self.hub.demo:
             up = self.settings.get("demo_server") or ["homeassistant"]
-            return [{"id": i, "name": n, "sub": s, "port": p, "installed": i in up, **({"password": "demo1234", "address": "192.168.1.20"} if i == "adguard" else {})} for i, n, s, p in (
-                ("adguard", "AdGuard Home", "Blocks ads and trackers for every device on your Wi-Fi", 3053), ("homeassistant", "Home Assistant", "Controls smart home things", 8123), ("navidrome", "Navidrome", "Streams your own music", 4533),
-                ("audiobookshelf", "Audiobookshelf", "Audiobooks and podcasts", 13378), ("uptimekuma", "Uptime Kuma", "Tells you when a website is down", 3001))]
+            users = {"immich": "duskbox@home.local", "mealie": "admin", **dict.fromkeys(("paperless", "kavita", "stirlingpdf", "freshrss", "linkding"), "duskbox")}
+            tips = {"immich": "Get the Immich app on your phone and give it this address. Photos are kept in Media > Phone photos: look, but don’t move or delete them there. "
+                              "Uses about 1 GB of memory. Finding people and things in photos is off, to leave room for games.",
+                    "paperless": "Files you put in Shared > Paperless inbox are taken in and leave that folder. Uses about 1 GB of memory.",
+                    "mealie": "Give it a web address, and it saves the recipe on that page.",
+                    "kavita": "Put books in Media > Books and comics in Media > Comics, with a folder for each book or series.",
+                    "stirlingpdf": "Uses 1 to 3 GB of memory, so remove it if games need the room."}
+            return [{"id": i, "name": n, "sub": s, "port": p, "installed": i in up, **({"password": "demo1234", "address": "192.168.1.20"} if i == "adguard" else {}),
+                     **({"user": users[i], "tip": tips.get(i, ""), **({"password": "demo1234"} if i in up else {})} if i in users else {}), **({"local": True} if i == "syncthing" else {})} for i, n, s, p in (
+                ("adguard", "AdGuard Home", "Blocks ads and trackers for every device on your Wi-Fi", 3053), ("immich", "Immich", "Backs up the photos on your phones", 2283),
+                ("homeassistant", "Home Assistant", "Controls smart home things", 8123), ("paperless", "Paperless-ngx", "Scans and letters you can search", 8010),
+                ("mealie", "Mealie", "Recipes, meal plans and shopping lists", 9925), ("kavita", "Kavita", "Reads books and comics on any device", 5050),
+                ("navidrome", "Navidrome", "Streams your own music", 4533), ("audiobookshelf", "Audiobookshelf", "Audiobooks and podcasts", 13378),
+                ("stirlingpdf", "Stirling PDF", "Merges, splits, signs and converts PDFs", 8085), ("freshrss", "FreshRSS", "News from the sites you choose", 8086),
+                ("linkding", "linkding", "Keeps your bookmarks in one place", 9091), ("syncthing", "Syncthing", "Keeps folders the same on your devices", 8384),
+                ("uptimekuma", "Uptime Kuma", "Tells you when a website is down", 3001))]
         try:
             r = subprocess.run(["sudo", "-n", TOOL, "json"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
             return json.loads(r.stdout)
