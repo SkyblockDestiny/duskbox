@@ -315,7 +315,12 @@ add() {
     freshrss) hidden data extensions ;;
   esac
   [ -f "$dir/compose.yaml" ] || definition "$1" > "$dir/compose.yaml"   # never undoes changes you made to it
-  compose "$1" up -d
+  local try
+  for try in 1 2 3; do   # downloads sometimes break off
+    if compose "$1" up -d; then break; fi
+    [ "$try" -lt 3 ] || die "$title couldn't be downloaded or started. Check the internet connection and try again."
+    sleep 10
+  done
   case "$1" in adguard) lock_adguard ;; immich|mealie|kavita) claim "$1" ;; esac
   printf '{"name": "%s", "port": %s}\n' "$title" "$port" > "$dir/duskbox.json"   # lets the TV's Server page show it
   echo
