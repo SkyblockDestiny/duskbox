@@ -17,10 +17,11 @@ for _ in 1 2 3 4 5; do bash vm.sh backup tiny; sleep 1; done
 [ "$(sudo ls "$HOME/duskbox-machines/tiny" | wc -l)" -eq 3 ]
 echo "ok   the last 3 backups are kept"
 # Disks from a storage pool, and snapshots, which is how the control panel does it
-sudo virsh pool-info default >/dev/null 2>&1 || { sudo virsh pool-define-as default dir --target /var/lib/libvirt/images; sudo virsh pool-start default; }
-sudo virsh pool-refresh default >/dev/null
-sudo virsh vol-create-as default second.qcow2 8M --format qcow2 >/dev/null
-printf '<disk type="volume" device="disk"><driver name="qemu" type="qcow2"/><source pool="default" volume="second.qcow2"/><target dev="vdb" bus="virtio"/></disk>' > /tmp/second.xml
+pool=$(sudo virsh pool-list --all --name | grep -m1 . || true)   # virt-install made one for its own disks
+if [ -z "$pool" ]; then pool=images; sudo virsh pool-define-as images dir --target /var/lib/libvirt/images; sudo virsh pool-start images; fi
+sudo virsh pool-refresh "$pool" >/dev/null
+sudo virsh vol-create-as "$pool" second.qcow2 8M --format qcow2 >/dev/null
+printf '<disk type="volume" device="disk"><driver name="qemu" type="qcow2"/><source pool="%s" volume="second.qcow2"/><target dev="vdb" bus="virtio"/></disk>' "$pool" > /tmp/second.xml
 sudo virsh attach-device tiny /tmp/second.xml --config
 sudo virsh snapshot-create-as tiny before --disk-only --no-metadata >/dev/null
 bash vm.sh backup tiny

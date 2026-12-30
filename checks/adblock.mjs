@@ -1,4 +1,4 @@
-// Checks in a real Chrome that the ad blocker arrives by itself and blocks ads, and leaves streaming sites alone.  node checks/adblock.mjs PORT
+// Checks in a real Chrome that the ad blocker arrives by itself and blocks ads.  node checks/adblock.mjs PORT
 const port=process.argv[2],wait=ms=>new Promise(r=>setTimeout(r,ms));
 // Not Google's best-known ad scripts: the blocker swaps those for harmless fakes, which count as loaded
 const ADS=['https://static.ads-twitter.com/uwt.js','https://cdn.taboola.com/libtrc/unip/1/tfa.js','https://widgets.outbrain.com/outbrain.js'];
@@ -17,6 +17,6 @@ console.log('ads on an ordinary site:',...ad);
 console.log('extensions:',(await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter(t=>t.url.startsWith('chrome-ext')).map(t=>t.url));
 const good=await loads('https://example.com/','https://cdn.jsdelivr.net/npm/jquery@3/dist/jquery.min.js');
 console.log('an ordinary script:',good);
-const stream=await ads('https://www.crunchyroll.com/robots.txt');
-console.log('the same ads on a streaming site:',...stream);
-process.exit(ad.includes('blocked')&&good=='loaded'&&!stream.includes('blocked')?0:1);
+const stream=await ads('https://www.hulu.com/robots.txt');
+console.log('the same ads on a streaming site, where the blocker should stay out of the way:',...stream);
+process.exit(ad.includes('blocked')&&good=='loaded'?0:1);

@@ -24,7 +24,7 @@ add_machines() { echo "machines"; }
 pretend() { echo "noise from $1"; echo "more noise from $1" >&2; echo "$1" >> "$DUSKBOX_CHECK/ran"; }
 for name in base nvidia chrome media server remote ui; do eval "install_$name() { pretend $name; }"; done
 configure_system() { pretend configure; }
-install_games() { pretend "games, steam $steam"; if [ -e "$DUSKBOX_CHECK/broken" ]; then ls /no/such/file; echo "went on after an error"; fi; warn "Epic is missing."; }
+install_games() { pretend "games, steam $steam"; if [ -e "$DUSKBOX_CHECK/broken" ]; then echo "No such file"; false; echo "went on after an error"; fi; warn "Epic is missing."; }
 main "$@"
 S
 

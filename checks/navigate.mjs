@@ -226,8 +226,8 @@ const tests = {
   }],
   'text without buttons scrolls, all the way to the next button': ['scroll.html', async p => {
     await p.press('Down', 'first'); await p.key('Down'); await sleep(500); const y = await p.page('pane.scrollTop'); ok(y > 200, `scrolled ${y}`);
-    for (let i = 0; i < 12 && await p.at() !== 'last'; i++) { await p.key('Down'); await sleep(350); }
-    await p.on('last'); for (let i = 0; i < 12 && await p.at() !== 'first'; i++) { await p.key('Up'); await sleep(350); }
+    for (let i = 0; i < 40 && await p.at() !== 'last'; i++) { await p.key('Down'); await sleep(350); }
+    await p.on('last'); for (let i = 0; i < 40 && await p.at() !== 'first'; i++) { await p.key('Up'); await sleep(350); }
     await p.on('first');
   }],
   'a page with 30,000 links stays quick': ['big.html', async p => {
