@@ -80,9 +80,8 @@ install_apps() {
   fi
   say "Steam"
   apt_install steam-installer
-  say "AirPlay"
+  say "AirPlay"   # avahi is how iPhones and Macs find it
   apt_install uxplay gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl avahi-daemon
-  sudo systemctl enable avahi-daemon   # how iPhones and Macs find it
   say "Jellyfin, YouTube, RetroArch and FCast apps"
   sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
   sudo flatpak install -y --noninteractive flathub org.jellyfin.JellyfinDesktop rocks.shy.VacuumTube org.libretro.RetroArch org.fcast.Receiver
