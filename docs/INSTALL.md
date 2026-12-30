@@ -87,6 +87,29 @@ Settings > File sharing on the TV shows the exact address.
 
 This is not a backup. Keep a second copy of anything you can't lose.
 
+### Add server apps
+
+`bash apps.sh list` shows what there is, and `bash apps.sh add homeassistant` installs one. Open each new app soon after adding it, because whoever opens it first chooses its password.
+
+| Name | What it does |
+|---|---|
+| `homeassistant` | Lights, plugs, sensors and other smart home things |
+| `navidrome` | Your own music, streamed to your phone |
+| `audiobookshelf` | Audiobooks and podcasts |
+| `syncthing` | Keeps folders the same on your devices |
+| `uptimekuma` | Tells you when a website or device is down |
+
+Control panel > Server on the TV shows whether they're running.
+
+### Cast from your phone
+
+- **iPhone, iPad, Mac:** open **AirPlay** on the TV, then choose Duskbox under Screen Mirroring and enter the code.
+- **YouTube:** open it on the TV, then use the cast button in the phone's YouTube app. If the TV isn't listed, turn on Device Discoverability in the TV app's settings.
+- **Spotify and Jellyfin:** open them on the TV, then choose it from the devices list in the phone's app.
+- **Android:** open **FCast** on the TV, and use the FCast or Grayjay app on the phone.
+
+Netflix, Disney+ and similar only cast to devices Google has approved, which a home-built PC can't be.
+
 ## 7. Virtual machines and containers
 
 If you know Proxmox, this covers the same everyday jobs, but beside the TV interface instead of in place of it. If you skipped it during the install:
@@ -143,6 +166,12 @@ cd ~/duskbox && git pull && bash install.sh --ui-only
 Restart afterwards. Or open the control panel, then Settings > Updates. For everything else: `sudo apt update && sudo apt full-upgrade && sudo flatpak update`.
 
 ## If something goes wrong
+
+Start with this, on the PC or over SSH. It checks everything and says what to do:
+
+```bash
+duskbox doctor
+```
 
 | Problem | Try |
 |---|---|
