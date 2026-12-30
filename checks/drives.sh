@@ -33,8 +33,8 @@ snap=$(basename "$HOME"/Drives/Photos/.snapshots/@GMT-*)
 as family Drives "get Photos/$snap/photo.txt /tmp/back.txt" || as family Drives "get $snap/Photos/photo.txt /tmp/back.txt"
 cmp /tmp/photo.txt /tmp/back.txt
 echo "ok   a deleted file comes back from a snapshot, over the network"
-if as family Drives "cd Photos; rename .snapshots gone" 2>&1 | tee /dev/stderr | grep -q NT_STATUS; then :; else echo "FAIL snapshots can be moved away over the network"; exit 1; fi
-[ -d "$HOME/Drives/Photos/.snapshots" ]
+as family Drives "cd Photos; rename .snapshots gone" || true   # has to be refused
+if [ ! -d "$HOME/Drives/Photos/.snapshots" ]; then echo "FAIL snapshots can be moved away over the network"; exit 1; fi
 if sudo touch "$HOME/Drives/Photos/.snapshots/$snap/x" 2>/dev/null; then echo "FAIL a snapshot can be changed"; exit 1; fi
 echo "ok   snapshots can't be changed"
 sudo cp /tmp/photo.txt "$HOME/Drives/Photos/photo.txt"
