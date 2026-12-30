@@ -155,7 +155,8 @@ function storeItem(a,kind,up){
   if(kind=='server'){
     if(a.id=='adguard'){facts.innerHTML=a.installed?`In your router’s settings, set the DNS server to <b>${esc(a.address)}</b>, and have the router always give this PC that address.<br><br>To see what it blocks, open port ${a.port} on a computer or phone. Sign in as <b>duskbox</b> with <b>${esc(a.password)}</b>.<br><br>`:'';
       facts.append('While this PC is off, devices that use it have no internet. Setting the router’s DNS back to automatic undoes it. Ads inside YouTube and streaming apps mostly get through.');return}
-    if(a.installed)facts.textContent=`Open it on a computer or phone, at port ${a.port} of this PC’s address. Whoever opens it first chooses its password.`;
+    if(a.installed&&a.local)facts.textContent=`Only this PC can open its settings: go to 127.0.0.1:${a.port} in the Browser app.`;
+    else if(a.installed)facts.textContent=`Open it on a computer or phone, at port ${a.port} of this PC’s address. Whoever opens it first chooses its password.`;
     return}
   const by=a.installed||a.official?'':'packaged by volunteers, not by its makers';facts.textContent=by?by[0].toUpperCase()+by.slice(1)+'.':'';
   api('store-details?q='+encodeURIComponent(a.id)).then(d=>{
@@ -171,6 +172,7 @@ function storeWait(a,kind,action,up){
   const timer=setInterval(async()=>{const j=await api('store-status');if(!text.isConnected||j.id!=a.id||j.state=='working'||j.error)return;
     clearInterval(timer);if(kind=='app')await rebuild();
     const good=action=='remove'?'Removed.':action=='update'?'Everything is up to date.':kind=='app'?'Installed. You’ll find it under More apps.':a.id=='adguard'?'Installed. One step is left, in your router. Choose OK to see it.':`Installed. Give it a minute, then open port ${a.port} of this PC’s address on a computer or phone.`;
+    if(a.local&&action=='install'&&j.state=='done')return tellView(a.name,`Installed. To set it up, go to 127.0.0.1:${a.port} in the Browser app.`,done);
     const t=j.state=='done'&&action=='install'&&kind=='app'&&tileOf('flat-'+a.id);
     if(t)view(a.name,[say(good),row(button('pill','Open',()=>{closeView();launch(appList.find(x=>x.id==t.dataset.id),t)}),button('pill','Done',done))],{up:done});
     else tellView(a.name,j.state=='done'?good:j.message,done)},1500);
@@ -352,7 +354,7 @@ async function sharing(done=()=>prefs('files')){
   view('File sharing',[el('p','say',`Sign in as <b>${esc(s.login)}</b> with the password you chose during setup.`),
     el('div','ways',ways.map(([a,b,c])=>`<b>${a}</b><span>${b}</span><span>${esc(c)}</span>`).join('')),
     el('p','say small',s.folders.map(f=>`${esc(f.name)}: ${f.free>=1000?(f.free/1000).toFixed(1)+' TB':f.free+' GB'} free`).join(' &nbsp;·&nbsp; ')),
-    ...(s.drives||[]).map(d=>el('p','say small',`<b>${esc(d.name)}</b>: `+[d.missing?'one of its two drives is missing':d.errors?'reporting errors':d.mirror?'mirrored on two drives':'',
+    ...(s.drives||[]).map(d=>el('p','say small',`<b>${esc(d.name)}</b>: `+[d.closed?'can’t be opened. A drive is missing or broken':d.missing?'one of its two drives is missing':d.errors?'reporting errors':d.mirror?'mirrored on two drives':'',
       d.snapshots?`${d.snapshots} snapshots, newest ${ago(d.newest)}`:''].filter(Boolean).join(' &nbsp;·&nbsp; '))),
     row(button('pill','Done',done))],{up:done});
 }

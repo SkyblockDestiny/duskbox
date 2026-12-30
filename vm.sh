@@ -29,6 +29,7 @@ setup() {
   sudo usermod -aG libvirt "$USER"
   # Owned by root, because the nightly backup runs as root and must not run a file that others can change
   sudo install -m755 "$here/vm-backup.sh" "$tool"
+  echo "Good to know: from now on, programs running as $USER can control this whole PC through its machines."
   echo "Restart the PC, or sign out and in, before managing machines from the TV."
 }
 

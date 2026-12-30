@@ -187,14 +187,15 @@ pick_empty() {   # question. Leaves the drive in $dev. Only ever offers drives w
 }
 
 attach() {   # uuid, filesystem, options, name: mounts it now and at every start
-  mkdir -p "$drives/$4"
+  mkdir -p "$drives"
+  sudo install -d -m755 "$drives/$4"   # root's own, so nothing lands on the system drive while this one is missing
   sudo cp /etc/fstab /etc/fstab.before-duskbox
   echo "UUID=$1 ${drives// /\\040}/$4 $2 $3 0 0" | sudo tee -a /etc/fstab >/dev/null
   sudo systemctl daemon-reload
   if ! sudo mount "$drives/$4"; then
     sudo cp /etc/fstab.before-duskbox /etc/fstab
     sudo systemctl daemon-reload
-    rmdir "${drives:?}/${4:?}"
+    sudo rmdir "${drives:?}/${4:?}"
     die "The drive couldn't be opened, so the settings were put back as they were."
   fi
 }
@@ -283,7 +284,8 @@ time_machine() {
   read -rp "Which one? [1-$n] " pick
   if ! [[ "$pick" =~ ^[0-9]{1,2}$ ]] || [ "$pick" -lt 1 ] || [ "$pick" -gt "$n" ]; then die "Nothing was changed."; fi
   d="${spots[$((pick - 1))]}/TimeMachine"
-  mkdir -p "$d"
+  # Its own subvolume where possible, so snapshots don't hold on to old backups and fill the drive
+  [ -e "$d" ] || btrfs subvolume create "$d" >/dev/null 2>&1 || mkdir -p "$d"
   echo "$d" | sudo tee "$timemachine" >/dev/null
   apply_config
   sudo systemctl restart smbd avahi-daemon

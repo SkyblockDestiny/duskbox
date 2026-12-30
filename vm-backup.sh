@@ -9,14 +9,39 @@ export LC_ALL=C
 [ "$(id -u)" -eq 0 ] || { echo "This needs root. Use vm.sh." >&2; exit 1; }
 v() { virsh -c qemu:///system "$@"; }
 off() { [ "$(v domstate "$1")" = "shut off" ]; }
-disks() { v domblklist "$1" --details | awk '$1 == "file" && $2 == "disk" { $1 = $2 = $3 = ""; sub(/^ +/, ""); print }'; }
+disks() {   # every file a machine's disks are made of, with the ones its snapshots build on. Fails if there is any it can't copy
+  v dumpxml --inactive "$1" | python3 -I -c '
+import json, os, subprocess, sys, xml.etree.ElementTree as xml
+seen = []
+for disk in xml.parse(sys.stdin).iter("disk"):
+    source = disk.find("source")
+    if disk.get("device", "disk") != "disk":
+        continue
+    kind = disk.get("type")
+    if kind == "file" and source is not None:
+        path = source.get("file")
+    elif kind == "volume" and source is not None:
+        path = subprocess.run(["virsh", "-c", "qemu:///system", "vol-path", "--pool", source.get("pool"), source.get("volume")], check=True, capture_output=True, text=True).stdout.strip()
+    else:
+        sys.exit(f"it has a {kind} disk, which this cannot copy")
+    if not os.path.isfile(path):
+        sys.exit(f"{path} is not a plain file, so this cannot copy it")
+    chain = json.loads(subprocess.run(["qemu-img", "info", "-U", "--backing-chain", "--output=json", path], check=True, capture_output=True).stdout)
+    for part in [path] + [os.path.join(os.path.dirname(path), c["filename"]) for c in chain]:
+        if part not in seen:
+            seen.append(part)
+if not seen:
+    sys.exit("it has no disks")
+print("\n".join(seen))'
+}
 nvram() { v dumpxml --inactive "$1" | sed -nE "s#.*<nvram[^>]*>([^<]+)</nvram>.*#\1#p"; }
 
 tpm() { echo "/var/lib/libvirt/swtpm/$(v domuuid "$1" | head -n1)"; }   # Windows 11 needs its security chip to match
 
 # These run inside "if", where bash doesn't stop at errors by itself, so every step says what to do when it fails
 save() {   # name, folder
-  local f i=0
+  local f i=0 list
+  list=$(disks "$1") || return 1
   mkdir -p "$2" && v dumpxml --inactive --security-info "$1" > "$2/machine.xml" || return 1
   f=$(nvram "$1")
   if [ -n "$f" ] && [ -f "$f" ]; then cp "$f" "$2/nvram" || return 1; fi
@@ -27,7 +52,7 @@ save() {   # name, folder
     i=$((i + 1))
     cp --sparse=always "$f" "$2/disk$i" || return 1
     printf '%s\n' "$f" >> "$2/disks" || return 1
-  done < <(disks "$1")
+  done <<<"$list"
   sync "$2"
 }
 
@@ -46,7 +71,8 @@ backup() {   # folder, name
     good=1
     echo "$2: backed up to $dir/$stamp"
   else
-    echo "$2: FAILED, perhaps the drive is full. Earlier backups are untouched."
+    echo "$2: FAILED. If it says nothing above, the drive may be full. Earlier backups are untouched."
+    rm -rf -- "${new:?}"
   fi
   if [ "$was" = on ]; then
     if v start "$2" >/dev/null; then echo "$2: running again"; else echo "$2: DIDN'T START AGAIN"; good=""; fi
@@ -87,6 +113,8 @@ case "$1" in
     for name in "${all[@]}"; do
       if [ -n "${3:-}" ] && [ "$3" != "$name" ]; then continue; fi
       if [[ ! "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then echo "$name: SKIPPED, rename it to letters, numbers, - _ and ."; failed=1; continue; fi
+      # Its own subvolume where possible, so snapshots don't hold on to old backups and fill the drive
+      [ -e "$folder" ] || btrfs subvolume create "$folder" >/dev/null 2>&1 || true
       backup "$folder" "$name" || failed=1
     done ;;
   restore)
