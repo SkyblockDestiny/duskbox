@@ -30,7 +30,7 @@ document.head.append(el('style','',`
 `));
 
 // ---------- what each person has chosen, kept in this browser like the wallpaper ----------
-const SIZES={normal:['Normal',1],large:['Large',1.15],extra:['Extra large',1.3]},SOFT={little:['A little','#e0cab0'],medium:['Medium','#c7a380'],lot:['A lot','#af845e']};
+const SIZES={normal:['Normal',1],large:['Large',1.15],extra:['Extra large',1.3]},SOFT={little:['A little','#e0cab0'],medium:['Medium','#c7a380'],lot:['A lot','#b68c66']};
 const comfortOf=()=>me.who=='first'?'comfort':'comfort-'+me.who,slow=matchMedia('(prefers-reduced-motion:reduce)');
 let liking={},shownSoft=0;
 const oclock=h=>new Date(2026,0,1,h).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
