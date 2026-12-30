@@ -49,7 +49,10 @@ doctor() {
   fi
 
   echo "Controllers and sound"
-  local pads; pads=$(grep -B4 -E 'Handlers=.*js[0-9]' /proc/bus/input/devices 2>/dev/null | sed -n 's/^N: Name="\(.*\)"/\1/p' | sort -u | paste -sd, | sed 's/,/, /g')
+  local pads="" dev
+  for dev in /sys/class/input/event*; do   # udev knows real controllers from tablets and the like
+    if udevadm info -q property -p "$dev" 2>/dev/null | grep -qx ID_INPUT_JOYSTICK=1; then pads+="${pads:+, }$(cat "$dev/device/name")"; fi
+  done
   if [ -n "$pads" ]; then ok "Controller found: $pads"; else note "No controller is connected"; fi
   if [ -w /dev/uinput ]; then ok "The controller can work as a keyboard and mouse"
   elif systemctl --user is-active -q graphical-session.target; then bad "The controller can't work as a keyboard and mouse" "Restart the PC. If it stays like this: sudo apt install --reinstall steam-devices"; fi
