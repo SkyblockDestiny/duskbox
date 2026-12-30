@@ -2,6 +2,7 @@
 import json, os, re, shutil, socket, threading, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
+from machines import Machines
 from bluetooth import Bluetooth
 from steam import Games
 from system import Health, Updates, quiet
@@ -306,6 +307,7 @@ class Extras:
         self.jellyfin, self.sound, self.weather = Jellyfin(self.settings), Sound(), Weather(self.settings)
         self.photos = Path.home() / "Pictures" / "Duskbox"
         self.timer, self.timer_ends = None, 0
+        self.machines = Machines()
         self.steam, self.bt = Games(), Bluetooth()
         self.updates = Updates(Path(__file__).resolve().parent, busy=lambda: bool(hub.running))
         has_server = lambda: bool(self.jellyfin.login) or (Path.home() / "server/jellyfin/compose.yaml").exists()
@@ -319,11 +321,11 @@ class Extras:
         out, placed = [], set()
         for page in ("home", "more"):
             for i in layout.get(page, []):
-                if i in apps and i not in placed:
+                if i in apps and i not in placed and not apps[i].get("internal"):
                     placed.add(i)
                     out.append({**apps[i], "more": page == "more"})
         hidden = set(layout.get("hidden", []))
-        return out + [a for i, a in apps.items() if i not in placed | hidden]
+        return out + [a for i, a in apps.items() if i not in placed | hidden and not a.get("internal")]
 
     def set_layout(self, layout):
         clean = {k: [str(i) for i in (layout or {}).get(k, []) if i in self.hub.apps] for k in ("home", "more", "hidden")}
@@ -396,6 +398,14 @@ class Extras:
             return {"on": True, "scanning": self.demo_state.get("scanning", False), "devices": devices}
         return self.bt.status()
 
+    def machines_now(self):
+        """Virtual machines, which vm.sh sets up"""
+        if self.hub.demo:
+            state = self.demo_state.setdefault("machines", {"Home Assistant": "on", "Windows 11": "off", "Test lab": "off"})
+            return {"installed": True, "panel": "https://192.168.1.20:9090", "machines": [{"name": n, "state": state[n], "memory": m, "cores": c}
+                    for n, m, c in (("Home Assistant", 2.0, 2), ("Windows 11", 8.0, 6), ("Test lab", 2.0, 2))]}
+        return {**self.machines.status(), "panel": f"https://{socket.gethostname()}.local:9090"}
+
     def sharing(self):
         """File sharing, which nas.sh sets up"""
         on = self.hub.demo or quiet("systemctl", "is-active", "smbd") == "active"
@@ -445,6 +455,8 @@ class Extras:
             return self.update()
         if path == "sharing":
             return self.sharing()
+        if path == "machines":
+            return self.machines_now()
         if path == "photos":
             return len(self.photo_list())
         if path == "options":
@@ -518,6 +530,15 @@ class Extras:
             if not re.fullmatch(r"[0-9]{1,10}", game):
                 return {"error": "That game isn't installed."}
             return self.hub.open("steam", f"steam://rungameid/{game}")
+        if path == "machines":  # start, stop, restart, force, resume, open
+            name = body.get("id")
+            if self.hub.demo:
+                if act in ("start", "resume", "stop", "force") and name in self.demo_state.get("machines", {}):
+                    self.demo_state["machines"][name] = "on" if act in ("start", "resume") else "off"
+                return {"demo": True} if act == "open" else {"ok": True}
+            if act == "open":
+                return self.hub.open("machine", name) if self.machines.known(name) else {"error": "That machine isn't there any more."}
+            return self.machines.act(act, name)
         if path == "bluetooth":  # scan, stop, pair, connect, disconnect, forget
             if self.hub.demo:
                 self.demo_state["scanning"] = act == "scan"

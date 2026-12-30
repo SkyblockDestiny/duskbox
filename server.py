@@ -295,7 +295,7 @@ class Hub:
                         self.started[app_id] = now
                         self.seen.pop(app_id, None)
                     elif link:  # it passes the link to the copy that is already running
-                        self.helper([a for a in app_command(app) if not a.startswith("-")] + [link])
+                        self.helper([a for a in app_command(app) if app.get("internal") or not a.startswith("-")] + [link])
                     elif own == [] and "url" not in app and now - self.started.get(app_id, now) > 20:
                         self.helper(app_command(app))  # running without a window, like Steam in the tray: this makes it open one
                         self.started[app_id] = now

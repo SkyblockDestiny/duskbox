@@ -197,6 +197,7 @@ async function prefs(at){
   const devices=add('devices','bluetooth','Controllers and headphones','',()=>bluetooth());
   add('phone','phone','Phone remote',o.remote?'On':'Off',()=>phoneRemote());
   const files=add('files','files','File sharing','',()=>sharing());
+  const boxes=add('machines','server','Virtual machines','',()=>machines());
   add('weather','sun','Weather',o.weather||'Off',()=>o.weather?confirmView('Weather',`Showing the weather for ${o.weather}.`,'Turn off',()=>api('weather',{town:null}).then(()=>{glance();prefs('weather')}),()=>prefs('weather'),['Change town',()=>pickTown()]):pickTown());
   add('wall','picture','Wallpaper',wall,()=>wallpapers());
   const mute=add('sounds','bell','Menu sounds',sounds?'On':'Off',()=>{const now=store('sounds')=='off';store('sounds',now?'on':'off');mute.value_(now?'On':'Off');snd('open')});
@@ -205,6 +206,7 @@ async function prefs(at){
   view('Duskbox settings',[list],{first:[...list.children].find(b=>b.dataset.id==at)});
   // These two can take a moment, so the page doesn't wait for them
   api('bluetooth').then(r=>{const d=(r.devices||[]).filter(d=>d.connected);devices.value_(d.length>1?`${d.length} connected`:d[0]?.name||'')});
+  api('machines').then(m=>{const n=(m.machines||[]).filter(x=>x.state=='on').length;boxes.value_(!m.installed?'Not set up':n?`${n} running`:'None running')});
   api('sharing').then(s=>files.value_(s.on?'On':'Off'));
   api('update').then(u=>update.value_(u.state=='working'?'Installing…':u.state=='done'?'Restart to finish':u.available?'New version':u.current?'Up to date':''));
 }
@@ -231,6 +233,32 @@ function pickTown(done=()=>prefs('weather')){
   },()=>out.querySelector('.hit')?.click());
   split.append(t.wrap,out);view('Weather',[split],{first:t.first,up:done});typing=t;hints();
 }
+// ---------- virtual machines ----------
+const STATE={on:'Running',off:'Off',paused:'Paused',stopping:'Shutting down…',crashed:'Crashed',asleep:'Asleep'};
+async function machines(at,done=()=>prefs('machines')){
+  const ok=still(),r=await api('machines');if(!ok())return;
+  if(r.error)return tellView('Virtual machines',r.error,done);
+  if(!r.installed)return tellView('Virtual machines','Not set up yet. Open a terminal in the duskbox folder and run: bash vm.sh setup',done);
+  const list=el('div','list');
+  list.append(...r.machines.map(m=>{const b=setting('server',m.name,STATE[m.state]||'',()=>machine(m.name));b.dataset.id=m.name;return b}));
+  const timer=setInterval(async()=>{const n=await api('machines');if(!list.isConnected||!n.machines)return;
+    for(const b of list.children)b.value_(STATE[n.machines.find(m=>m.name==b.dataset.id)?.state]||'')},3000);
+  view('Virtual machines',[...(r.machines.length?[list]:[say('There are none yet.')]),
+    el('p','say small',`To make one, add containers or take snapshots, open <b>${esc(r.panel)}</b> on a computer.`),row(button('pill','Done',done))],
+    {up:done,first:[...list.children].find(b=>b.dataset.id==at),onclose:()=>clearInterval(timer)});
+}
+async function machine(name){
+  const ok=still(),up=()=>machines(name),r=await api('machines'),m=(r.machines||[]).find(m=>m.name==name);if(!ok())return;
+  if(!m)return tellView(name,r.error||'That machine isn’t there any more.',up);
+  const go=action=>async()=>{const x=await api('machines',{action,id:name});if(x.error)return tellView(name,x.error,()=>machine(name));up()};
+  const force=()=>confirmView(`Force ${name} off?`,'Like pulling the plug: anything unsaved in it is lost.','Force off',go('force'),()=>machine(name));
+  const screen=async()=>{const x=await api('machines',{action:'open',id:name});if(x.error||x.demo)tellView(name,x.error||'This is a demo. On the TV PC, its screen opens here.',()=>machine(name))};
+  const acts=m.state=='on'?[button('pill','Open its screen',screen),button('pill','Shut down',go('stop')),button('pill','Restart',go('restart')),button('pill','Force off',force)]
+    :m.state=='paused'?[button('pill','Continue',go('resume')),button('pill','Force off',force)]
+    :m.state=='stopping'?[button('pill','Back',up),button('pill','Force off',force)]:[button('pill','Start',go('start')),button('pill','Back',up)];
+  view(name,[say(`${STATE[m.state]||''} · ${m.memory} GB memory · ${m.cores} ${m.cores==1?'core':'cores'}`),row(...acts)],{up});
+}
+
 async function sharing(done=()=>prefs('files')){
   const ok=still(),s=await api('sharing');if(!ok())return;
   if(s.error)return tellView('File sharing',s.error,done);
