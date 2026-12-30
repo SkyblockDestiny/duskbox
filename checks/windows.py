@@ -1,6 +1,6 @@
 """Runs the real KDE window manager without a screen and checks that server.py can switch windows.
 Usage: dbus-run-session -- python3 checks/windows.py"""
-import os, re, subprocess, sys, tempfile, time
+import os, re, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -52,9 +52,14 @@ front = "workspace.activeWindow ? workspace.activeWindow.pid : 0"
 home = window("home")
 time.sleep(2)
 hub = server.Hub(server.load_apps())
-hub.home_pid = home.pid
+threading.Thread(target=server.bus.listen, args=(hub.news, hub.no_news, print), daemon=True).start()
+time.sleep(1)
+hub.home_opened(home.pid)
+time.sleep(1)
 check("home window is found", ask(front), str(home.pid))
 hub.apps = {"a": {"id": "a", "name": "A", "cmd": ["foot", "--app-id", "a", "sleep", "300"], "fullscreen": True},
+            "h": {"id": "h", "name": "H", "cmd": ["true"], "match": "^late$"},
+            "s": {"id": "s", "name": "S", "cmd": ["sh", "-c", "sleep 3; exec foot --app-id s sleep 300"]},
             "d": {"id": "d", "name": "D", "action": "desktop"}}
 hub.open("a")
 time.sleep(3)
@@ -70,6 +75,31 @@ check("reopening resumes the same window", ask(front), str(app))
 late = window("late")
 time.sleep(2)
 check("a second window, like a game, comes forward", ask(front), str(late.pid))
+check("KWin tells us about the windows", sorted(c for _, c in hub.windows or []), ["a", "late"])
+hub.home()
+time.sleep(1)
+hub.open("h")
+for _ in range(4):
+    time.sleep(1)
+    hub.check()
+check("an app that hands over to a copy that was already open stays", (hub.front, ask(front)), ("h", str(late.pid)))
+hub.close("h")
+time.sleep(2)
+hub.check()
+time.sleep(1)
+check("and can be closed", (hub.front, late.poll() is not None, ask(front)), (None, True, str(home.pid)))
+hub.open("s")
+time.sleep(1)
+hub.home()
+time.sleep(4)
+check("an app that was still starting doesn't cover the home screen", (len(hub.own("s")), ask(front)), (1, str(home.pid)))
+hub.open("a")
+time.sleep(1)
+home.kill()
+home = window("home")
+hub.home_opened(home.pid)
+time.sleep(2)
+check("a home screen that crashed comes back behind the app", (hub.front, ask(front)), ("a", str(app)))
 hub.open("d")
 time.sleep(1)
 check("the desktop is clear", ask("workspace.stackingOrder.filter(w => w.normalWindow && !w.minimized).length"), "0")
@@ -84,6 +114,7 @@ time.sleep(1)
 check("closing an app goes home", (hub.front, ask(front)), (None, str(home.pid)))
 if failed:
     print(Path(log.name).read_text()[-3000:])
+hub.signal("s", 9)
 for p in (home, late, kwin):
     p.kill()
 sys.exit(bool(failed))
