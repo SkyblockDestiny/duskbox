@@ -144,6 +144,7 @@ It asks where the copies go and what to include, then shows a **key**. Write it 
 
 - **Get files back:** `bash backup.sh restore`. Pick a day, then everything or one folder. It all goes into a new folder, so nothing you have is overwritten. Try it once, so you know how.
 - **Back up now:** `bash backup.sh now`
+- **Game saves:** those from Steam, Epic Games and RetroArch are included unless you say no; the games themselves never are. Games that save in their own install folder, and Linux games that save elsewhere, are not covered. If you set up backups before this was added, game saves are now included too. To leave them out, run `bash backup.sh setup` again.
 - **See how it's going:** `bash backup.sh status`, or Settings > File sharing on the TV
 - **Stop:** `bash backup.sh off`. The backups you have stay.
 - **On a new PC:** install Duskbox, add the backup drive with `bash nas.sh add-drive`, run `bash backup.sh setup`, choose that drive and type your key. Then restore.
@@ -245,6 +246,10 @@ Not included from Proxmox: clusters of several PCs, moving running machines betw
 - **Anywhere:** run `sudo tailscale up`, sign in, and install [Tailscale](https://tailscale.com/download) on your other devices. Don't open ports on your router.
 - **Terminal:** `ssh you@<pc address>`
 - **Full desktop and games:** open `https://localhost:47990` in the PC's browser, create a Sunshine login, then pair the [Moonlight](https://moonlight-stream.org) app on the other device.
+
+### All your games on one page
+
+Open **More apps > All games**, or the last card above the Steam tile. **A** starts a game and **Y** shows its details. RetroArch games show up once you have scanned your own files there. If one doesn't start, open it once in RetroArch and choose a core.
 
 ### Rocket League and other Epic games
 
