@@ -10,9 +10,9 @@
 [![MIT licence](https://img.shields.io/badge/licence-MIT-8d4f66)](LICENSE)
 ![Controller ready](https://img.shields.io/badge/controller-ready-1b2550)
 
-**One quiet box under the TV: streaming, games, a desktop and a home server.**
+### One quiet box under the TV: streaming, games, a desktop and a home server.
 
-[Install](docs/INSTALL.md) · [Controls](#controls) · [Change the apps](#change-the-apps) · [How it works](#how-it-works)
+**[Download](https://github.com/SkyblockDestiny/duskbox/releases/tag/usb-image)** · **[Install guide](docs/INSTALL.md)** · [Features](#features) · [Controls](#controls) · [Status](#status) · [Questions](#questions)
 
 <br>
 
@@ -20,60 +20,75 @@
 
 </div>
 
-## What it does
+## What is Duskbox?
 
-- 🎬 **Streaming:** Jellyfin, YouTube, Netflix, Disney+, Prime Video, Spotify and more
-- ⏯️ **Continue watching:** pick up any Jellyfin movie or episode from the home screen
-- 🔎 **Search:** apps and your whole library at once
-- 🎮 **Games:** your recent Steam games on the home screen, Epic Games with a Rocket League tile, and RetroArch
-- 📡 **Cast to it:** AirPlay from iPhone, iPad and Mac, the cast button in the YouTube, Spotify and Jellyfin apps, and FCast on Android
-- 🌄 **A living screensaver:** drifting hills under a changing sky, or your own photos
-- 🛍️ **Get apps from the couch:** search Flathub and install with the controller; each app gets its own tile
-- 🏠 **Server apps:** add Home Assistant, Navidrome, Audiobookshelf, Syncthing or Uptime Kuma from the TV
-- 🗂️ **A home NAS:** shared folders for Windows, Mac, iPhone and Android, private folders for each person, and Time Machine backups for Macs
-- 🛟 **Files that survive:** mirror two drives, repair the mirror when one breaks, and get deleted files back from hourly snapshots
-- 🧪 **Virtual machines and containers:** run Windows, Home Assistant or anything else beside it, with a web control panel, snapshots and nightly backups
-- 🎧 **Pair from the couch:** Bluetooth controllers and headphones, with battery levels
-- 🔔 **Quiet warnings:** when a disk fills up, something overheats or a restart is due
-- ⬆️ **Updates from the couch:** the old version comes back by itself if something goes wrong
-- 🕹️ **A controller for everything:** streaming sites get TV-style navigation and an on-screen keyboard
-- 📱 **Phone remote:** D-pad, touchpad, live typing, apps, volume and sleep timer, with no app to install
-- 🎨 **Make it yours:** move or hide tiles, six wallpaper modes, or your own photos
-- 🖥️ **Work mode:** a full Linux desktop, one tile away
-- 🖧 **Home server:** Jellyfin keeps serving your other devices in the background
-- 🔐 **Remote access:** SSH, Tailscale and game streaming with Sunshine
+Duskbox turns an ordinary PC into a TV box you control from the couch, and a server for the whole home. It installs on Debian 13, starts straight into its own home screen, and keeps serving your files, films and apps in the background, day and night. It is free, open source, and has no account, ads or tracking.
+
+## Features
+
+| On the TV | |
+|---|---|
+| **Streaming** | Jellyfin, YouTube, Netflix, Disney+, Prime Video, Spotify and more, with TV-style controller navigation and an on-screen keyboard |
+| **Games** | Your recent Steam games on the home screen, Epic Games with a Rocket League tile, and RetroArch |
+| **App library** | Thousands of apps from Flathub, with icons, categories and search |
+| **Continue watching and search** | Pick up any Jellyfin film or episode, and search apps and your library at once |
+| **Casting** | AirPlay from Apple devices, the cast button in the YouTube, Spotify and Jellyfin apps, and FCast on Android |
+| **Phone remote** | D-pad, touchpad, live typing and volume, with no app to install |
+| **Work mode** | A full Linux desktop, one tile away |
+| **Your style** | Move or hide tiles, wallpapers that follow the day, a living screensaver, or your own photos |
+
+| For the home | |
+|---|---|
+| **File sharing** | Shared and private folders for Windows, Mac, iPhone and Android, and Time Machine for Macs |
+| **Safe storage** | Mirrored drives, repair when one breaks, and hourly snapshots to get deleted files back |
+| **Server apps** | Immich for phone photos, Home Assistant, AdGuard Home, Paperless-ngx, Kavita, Mealie and more, installed from the TV |
+| **Ad blocking** | In the browser, and for every device on your Wi-Fi |
+| **Virtual machines** | Run Windows or another Linux beside it, with a web control panel and nightly backups |
+| **Remote access** | SSH, Tailscale, and game streaming with Sunshine and Moonlight |
+| **Looks after itself** | Security updates, warnings about heat and failing drives, and updates that undo themselves if something goes wrong |
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/continue.png" alt="Continue watching"></td>
-    <td width="50%"><img src="docs/search.png" alt="Search"></td>
+    <td width="50%"><img src="docs/continue.png" alt="Continue watching"><br><sub>Continue watching</sub></td>
+    <td width="50%"><img src="docs/store.png" alt="App library"><br><sub>App library</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/panel.png" alt="Control panel"></td>
-    <td><img src="docs/apps.png" alt="More apps"></td>
+    <td><img src="docs/games.png" alt="Recent Steam games"><br><sub>Steam games</sub></td>
+    <td><img src="docs/panel.png" alt="Control panel"><br><sub>Control panel</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/games.png" alt="Recent Steam games"></td>
-    <td><img src="docs/sharing.png" alt="File sharing"></td>
+    <td><img src="docs/sharing.png" alt="File sharing"><br><sub>File sharing</sub></td>
+    <td><img src="docs/machines.png" alt="Virtual machines"><br><sub>Virtual machines</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screensaver.png" alt="Screensaver"></td>
-    <td><img src="docs/airplay.png" alt="AirPlay"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/store.png" alt="Get apps"></td>
-    <td><img src="docs/machines.png" alt="Virtual machines"></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><img src="docs/settings.png" alt="Settings" width="50%"></td>
+    <td><img src="docs/screensaver.png" alt="Screensaver"><br><sub>Screensaver</sub></td>
+    <td><img src="docs/settings.png" alt="Settings"><br><sub>Settings</sub></td>
   </tr>
 </table>
 
-<div align="center"><img src="docs/remote.png" alt="Phone remote" width="260"></div>
+<div align="center"><img src="docs/remote.png" alt="Phone remote" width="240"><br><sub>Phone remote</sub></div>
+
+## What you need
+
+| | |
+|---|---|
+| **PC** | 64-bit Intel or AMD. Built for a Ryzen 7 7700X with an RTX 2080 Ti |
+| **Memory** | 8 GB, or 16 GB for games and virtual machines |
+| **Drive** | 64 GB or more, which will be erased. Games and films need far more |
+| **Graphics** | NVIDIA GTX 16, RTX 20 or newer. AMD and Intel graphics should work, but are less tested |
+| **Controls** | A keyboard for the install. After that, an Xbox, PlayStation or similar controller |
+| **Internet** | Needed for the install |
 
 ## Install
 
-On a fresh, minimal Debian 13 PC:
+**1.** Download [duskbox.iso](https://github.com/SkyblockDestiny/duskbox/releases/tag/usb-image) and put it on a USB stick with [balenaEtcher](https://etcher.balena.io).
+**2.** Start the PC from the stick and choose **Install Duskbox**.
+**3.** Follow the questions on the screen.
+
+The **[step-by-step guide](docs/INSTALL.md)** explains every step for a first-timer.
+
+<details>
+<summary>Already have a fresh Debian 13?</summary>
 
 ```bash
 sudo apt update && sudo apt install -y git
@@ -81,10 +96,31 @@ git clone https://github.com/SkyblockDestiny/duskbox.git
 cd duskbox && bash install.sh
 ```
 
-First time? The **[step-by-step guide](docs/INSTALL.md)** starts from an empty PC and a USB stick.
+</details>
 
-> [!NOTE]
-> The interface and its logic are tested, and GitHub checks the installer's packages, a simulated controller, KDE window switching, file sharing, drive mirrors and server apps on real Linux, but the whole setup has not yet run on a real PC. Use a fresh install with nothing to lose.
+<details>
+<summary>Just want a look? Try the demo on any computer with Python 3</summary>
+
+```bash
+git clone https://github.com/SkyblockDestiny/duskbox.git
+cd duskbox && python3 server.py --demo
+```
+
+Then open http://127.0.0.1:8484. Nothing is installed or changed.
+
+</details>
+
+## Status
+
+Duskbox is young. This is what is tested, and what isn't yet:
+
+| | |
+|---|---|
+| ✅ **Tested automatically** | A complete install from the USB image on a virtual PC, up to the home screen. File sharing, mirrors with a broken drive, snapshots, server apps, Jellyfin's setup, virtual machine backups, window switching and a simulated controller, all on real Linux |
+| 🧪 **Built, but not yet tried on real hardware** | A physical PC and TV, 4K and HDR, the NVIDIA driver, real controllers, Bluetooth, casting, games, and signed-in streaming services |
+| ❌ **Can't work** | Fortnite, whose anti-cheat refuses this kind of system, and casting from the Netflix or Disney+ app, which needs a device certified by Google |
+
+Until it has run on more PCs, use one with nothing to lose, and [report what you find](https://github.com/SkyblockDestiny/duskbox/issues).
 
 ## Controls
 
@@ -101,19 +137,20 @@ First time? The **[step-by-step guide](docs/INSTALL.md)** starts from an empty P
 | **Home, from any app** | Hold B (not in games), hold View + Menu, or Guide | Windows key + H |
 | Close the app you're in | Keep holding View + Menu | |
 
-**In streaming apps:** A plays and pauses, left and right skip, up and down show the player's buttons, **Y opens the on-screen keyboard**, and LB / RB page up and down. If a site has something the D-pad can't reach, the right stick moves a pointer and pressing it clicks.
+**In streaming apps:** A plays and pauses, left and right skip, up and down show the player's buttons, **Y opens the on-screen keyboard** in a text field and elsewhere shows buttons that normally need a mouse, and LB / RB page up and down. If a site has something the D-pad can't reach, the right stick moves a pointer and pressing it clicks.
 
 Games get the controller untouched. In the browser and on the desktop, the left stick is the mouse, A clicks, X right-clicks, B goes back and the right stick scrolls. When typing on the home screen, X deletes and Y adds a space.
 
-## Set up the extras
+## Settings
 
 Open the control panel, then **Settings**:
 
 - **Jellyfin account:** shows a code to enter under Quick Connect in Jellyfin, so you never type a password on the TV.
 - **Phone remote:** scan the QR code with your phone. It is off until you turn it on, works only on your home network, and each phone pairs with a one-time code. What you press and type is encrypted, but the page itself comes over plain HTTP, so use it on a network you trust. A paired phone can do whatever a keyboard and mouse on the TV could.
+- **Ad blocker:** on by default in the browser, and off on streaming sites, because several refuse to play with one.
 - **Weather:** pick your town. Only its coordinates are sent, to [Open-Meteo](https://open-meteo.com).
 - **Controllers and headphones:** pair and connect Bluetooth devices.
-- **File sharing:** shows how to open the shared folders from your other devices. `bash nas.sh` also adds drives, mirrors, people and Time Machine: see the [guide](docs/INSTALL.md#6-share-files-at-home).
+- **File sharing:** shows how to open the shared folders from your other devices. `bash nas.sh` also adds drives, mirrors, people and Time Machine: see the [guide](docs/INSTALL.md#5-share-files-at-home).
 - **Cast to this TV:** how to send things here from each kind of phone.
 - **Virtual machines:** start, stop and open them on the TV. Set them up with `bash vm.sh setup`.
 - **Updates:** see what's new and install it. Duskbox looks for updates on GitHub twice a day.
@@ -138,6 +175,18 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `fullscreen` | Make its first window full screen |
 | `match` | Part of the window's class name, for programs that hand over to another process |
 
+## Questions
+
+**Is it an operating system?** It is Debian 13 with its own installer, interface and server tools on top. Everything underneath is standard Debian, and gets Debian's security updates.
+
+**Is it safe to leave on?** The home screen can only be reached from the PC itself, shared files only from your home network and Tailscale, and the phone remote is off until you turn it on. The PC does sign in by itself, so anyone holding the controller is using your account.
+
+**What does it send out?** Nothing about you to this project. It asks GitHub for updates, Flathub for apps, and [Open-Meteo](https://open-meteo.com) for the weather if you turn that on.
+
+**Why isn't Netflix in 4K?** Netflix, Disney+ and similar services often limit Linux to 720p or 1080p. Jellyfin and YouTube have no such limit.
+
+**How do I remove it?** Reinstall the PC. It is meant to have a PC to itself.
+
 ## How it works
 
 | File | Job |
@@ -150,16 +199,20 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `system.py`, `steam.py`, `bluetooth.py`, `bus.py` | Health, updates, your games, pairing, and news from KDE about open windows |
 | `ambient.js` | The screensaver |
 | `store.py`, `apps.sh` | Installing apps from the TV, and server apps |
+| `adblock.sh` | The browser's ad blocker, uBlock Origin Lite |
 | `duskbox` | The terminal command: `duskbox doctor` checks your setup and explains what to fix |
 | `nas.sh`, `nas-care` | File sharing, drives, mirrors and people; hourly snapshots and drive checks |
 | `vm.sh`, `vm-backup.sh`, `machines.py` | Virtual machines, containers and their backups |
 | `controller/` | Chrome extension that adds TV navigation to streaming sites. It sends nothing anywhere |
 | `install.sh` | Sets up Debian |
+| `iso/` | Builds the USB image, and tests a complete install |
 
-Try it on any computer with `python3 server.py --demo`, then open http://127.0.0.1:8484. Run the tests with `python3 -m unittest`.
+Run the tests with `python3 -m unittest`.
 
-## Licence
+## Licence and names
 
-[MIT](LICENSE). Service names and logos belong to their owners; Duskbox isn't connected to any of them.
+Duskbox is free software under the [MIT licence](LICENSE).
+
+It is an independent project. It is not made, sponsored or endorsed by Debian, Netflix, Google, Valve, Epic Games, Apple or any other company or project named here. Their names and logos belong to them, and streaming services need your own subscription.
 
 <div align="center"><br><img src="logo.svg" width="56" alt=""></div>

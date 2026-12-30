@@ -1,25 +1,188 @@
 #!/usr/bin/env bash
 # Turns a minimal Debian 13 install into the Duskbox PC. Safe to run again, for example to update.
-#   ./install.sh            everything
-#   ./install.sh --yes      everything, without asking anything
+#   ./install.sh            everything. Asks a few questions first, then works by itself
+#   ./install.sh --yes      everything, without asking anything, and with all output on the screen
 #   ./install.sh --ui-only  only update the TV interface (add --no-root to do it without sudo, as the in-app updater does)
 set -Eeuo pipefail
-trap 'echo; echo "Stopped at line $LINENO. Fix the problem above and run this again; finished steps are safe to repeat." >&2' ERR
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 app="$HOME/.local/share/duskbox"
+log="$HOME/duskbox-install.log"
+# shellcheck disable=SC2088  # the ~ is only shown
+if [ "$here" = "$HOME/duskbox" ]; then folder="~/duskbox"; else folder="\"$here\""; fi   # short, because people type it over
+unfinished="$HOME/.config/duskbox-unfinished"   # there while a setup hasn't reached its end, so the first sign-in offers it again
+quiet="" screen=1 level=0 changing="" doing="" notes="" spinner="" awake=""
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { trap - ERR; echo "$*" >&2; exit 1; }
-apt_install() { sudo DEBIAN_FRONTEND="${DEBIAN_FRONTEND:-readline}" apt-get install -y --no-install-recommends ${SIMULATE:+--simulate} "$@"; }
+warn() { echo "WARNING: $*"; notes+="  - $*"$'\n'; }   # goes by in the log, and is shown again at the end
+fetch() { curl -fsSL --connect-timeout 20 --retry 3 --speed-limit 500 --speed-time 90 "$@"; }   # gives up instead of hanging
+# Never asks anything: settings files that were changed by hand stay as they are, and it waits if Debian is updating itself
+apt_get() {
+  sudo DEBIAN_FRONTEND="${DEBIAN_FRONTEND:-readline}" APT_LISTCHANGES_FRONTEND=none apt-get -o DPkg::Lock::Timeout=600 \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
+}
+apt_install() { apt_get install -y --no-install-recommends ${SIMULATE:+--simulate} "$@"; }
 
-check_system() {
-  [ "$(id -u)" -ne 0 ] || die "Run this as your normal user, not root. It asks for your password when needed."
-  command -v sudo >/dev/null || die "sudo is missing. As root run: apt install sudo && adduser $USER sudo   then log in again."
-  . /etc/os-release
-  [ "${ID:-}" = debian ] && [ "${VERSION_ID:-}" = 13 ] || die "This is made for Debian 13. This system is ${PRETTY_NAME:-unknown}."
-  [ "$(dpkg --print-architecture)" = amd64 ] || die "This needs a 64-bit Intel or AMD PC."
+# ---------- what a person sees ----------
+tidy() {   # on every way out
+  trap - ERR
+  stop_spinner
+  if [ -n "$awake" ]; then kill "$awake" 2>/dev/null || true; fi
+  if [ -t 0 ]; then stty echo || true; fi   # in case it stopped while a password was typed
+}
+trouble() {   # exit code, line. Something failed: say what, and what to do about it
+  trap - ERR
+  [ "$BASH_SUBSHELL" -le "$level" ] || exit "$1"   # the main script tells it, once
+  if [ -z "$quiet" ]; then
+    printf '\nStopped at line %s. Fix the problem above and run this again; finished steps are safe to repeat.\n' "$2" >&2
+    exit "$1"
+  fi
+  local why="Something on the way didn't work. Often it's a download that broke off, and
+  trying once more is enough."
+  echo "Stopped at line $2 with code $1, during: $doing"
+  stop_spinner
+  if ! online; then why="The internet connection isn't working. Check the cable or Wi-Fi first."
+  elif [ "$(free_gb /var)" -lt 2 ]; then why="The drive is full. Remove something big first."; fi
+  cat >&"$screen" <<S
+
+  PROBLEM: "$doing" didn't finish.
+
+  $why
+
+  What to do: type this and press Enter. It continues safely, and what is
+  already installed isn't downloaded again.
+
+    bash $folder/install.sh
+
+  If it stops at the same place again, the reason is at the end of this file:
+
+    tail -n 30 ~/duskbox-install.log
+S
+  exit "$1"
+}
+interrupted() {
+  trap - ERR INT
+  if [ -n "$changing" ]; then printf '\n\n  Stopped. To continue later, type: bash %s/install.sh\n' "$folder" >&"$screen"
+  else printf '\n\n  Stopped. Nothing was changed.\n' >&"$screen"; fi
+  exit 130
+}
+trap 'trouble $? $LINENO' ERR
+
+clock() { if [ "$1" -lt 60 ]; then echo "$1 s"; else echo "$(($1 / 60)) min $(($1 % 60)) s"; fi; }
+stop_spinner() {
+  [ -n "$spinner" ] || return 0
+  kill "$spinner" 2>/dev/null || true
+  wait "$spinner" 2>/dev/null || true
+  spinner=""
+  printf '\r\033[K' >&"$screen"
+}
+start_spinner() {   # moves once a second, to show that the PC is still busy
+  [ -t "$screen" ] || return 0
+  ( trap - ERR EXIT INT; set +e
+    marks='|/-\' at=0
+    while kill -0 $$ 2>/dev/null; do
+      printf '\r  %s  Working, %s so far ' "${marks:$((at % 4)):1}" "$(clock "$at")" >&"$screen"
+      at=$((at + 1)); sleep 1
+    done ) 2>/dev/null &
+  spinner=$!
+}
+step() {   # title, a note or nothing, then what to run
+  local began=$SECONDS note=$2
+  now=$((now + 1)) doing=$1
+  shift 2
+  if [ -z "$quiet" ]; then say "Step $now of $steps: $doing"; "$@"; return; fi
+  printf '\n%sStep %s of %s: %s%s\n' "$bold" "$now" "$steps" "$doing" "$plain" >&"$screen"
+  if [ -n "$note" ]; then printf '  %s\n' "$note" >&"$screen"; fi
+  printf '\n===== Step %s: %s, %s\n' "$now" "$doing" "$(date)" >> "$log"
+  start_spinner
+  "$@" >> "$log" 2>&1 </dev/null
+  stop_spinner
+  printf '  Done in %s.\n' "$(clock $((SECONDS - began)))" >&"$screen"
 }
 
+hear() { IFS= read -r reply || die "
+  No answer came in, so the setup stopped. Run it again and answer
+  with the keyboard."; }
+ask_yes() {   # question, yes or no for just Enter. Leaves yes or no in $answer
+  while :; do
+    printf '  %s Type y or n (Enter = %s): ' "$1" "$2"
+    hear
+    case "$(printf %s "$reply" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+      "") answer=$2; return ;;
+      y | yes) answer=yes; return ;;
+      n | no) answer=no; return ;;
+    esac
+    echo "  That wasn't clear. Type the letter y for yes or n for no, then press Enter."
+  done
+}
+question() { asked=$((asked + 1)); printf '\n%sQuestion %s of %s: %s%s\n' "$bold" "$asked" "$questions" "$1" "$plain"; }
+
+# ---------- checks before anything else ----------
+check_system() {
+  [ "$(id -u)" -ne 0 ] || die "Run this as your normal user, not as root and without sudo.
+It asks for your password when needed."
+  command -v sudo >/dev/null || die "$(no_sudo)"
+  . /etc/os-release
+  [ "${ID:-}" = debian ] && [ "${VERSION_ID:-}" = 13 ] || die "Duskbox needs Debian 13. This PC has ${PRETTY_NAME:-something else}.
+Nothing was changed."
+  [ "$(dpkg --print-architecture)" = amd64 ] || die "Duskbox needs a normal 64-bit PC with an Intel or AMD processor.
+Nothing was changed."
+}
+no_sudo() {
+  cat <<S
+Your user "$USER" may not install things yet. To allow it, type these lines
+one at a time. The first asks for the root password from installing Debian.
+
+  su -
+  apt install sudo && adduser $USER sudo
+  reboot
+
+Then sign in and start the setup again.
+S
+}
+free_gb() { df -Pk "$1" | awk 'NR == 2 { print int($4 / 1048576) }'; }
+check_space() {
+  local need=20 have
+  if [ -f "$unfinished" ] || [ -f "$app/server.py" ]; then need=5; fi   # most of it is there already
+  have=$(free_gb /var)
+  [ "$have" -ge "$need" ] || die "
+  There isn't enough free space: Duskbox needs about $need GB and this PC has $have GB
+  left. Free some space or use a bigger drive, then run this again.
+  Nothing was changed."
+}
+online() { timeout 8 bash -c ': </dev/tcp/deb.debian.org/80' 2>/dev/null; }
+wait_for_internet() {   # also used by iso/firstrun.sh. Explains how to connect until it works
+  local try reply
+  for try in 1 2 3; do if online; then return; fi; [ "$try" = 3 ] || sleep 3; done   # it may still be connecting
+  [ -z "${unattended:-}" ] || die "There is no internet connection."
+  while :; do
+    printf '\n  This PC has no internet yet, and the setup needs it.\n\n'
+    printf '  With a cable (easiest): plug it into the PC and your router, wait 10 seconds,\n  then press Enter.\n\n'
+    if command -v nmtui >/dev/null; then
+      printf '  With Wi-Fi: type w and press Enter. In the list, use the arrow keys to choose\n  your network, press Enter and type its password. Then choose Back.\n\n'
+    else printf "  Wi-Fi can't be set up from here on this PC, so use a cable for now.\n\n"; fi
+    printf '  To stop for now, type q and press Enter.\n\n  Your choice (Enter = try again): '
+    hear
+    case "$reply" in
+      [Ww]*) if command -v nmtui >/dev/null; then sudo -p "  The password you sign in with (nothing shows while you type): " nmtui connect || true; fi ;;
+      [Qq]*) die "  Stopped. Nothing was changed." ;;
+    esac
+    echo "  Checking the connection..."
+    for try in 1 2 3; do if online; then echo "  Connected."; return; fi; [ "$try" = 3 ] || sleep 3; done
+  done
+}
+get_permission() {   # once, and kept until the end, so it can't stop halfway to ask for a password nobody sees
+  sudo -p "  The password you sign in with (nothing shows while you type): " true || {
+    if id -nG | grep -qw sudo; then die "
+  That password wasn't accepted. It's the one you sign in to this PC with.
+  Nothing was changed. Run this again to retry."
+    else die "$(no_sudo)"; fi; }
+  ( trap - ERR EXIT INT; while kill -0 $$ && sudo -n true; do sleep 50; done ) >/dev/null 2>&1 3>&- </dev/null &
+  awake=$!
+  disown "$awake"   # or bash mentions its end
+}
+
+# ---------- the installation itself ----------
 install_base() {
   say "Desktop, sound and Bluetooth (minimal set)"
   # apt refuses two entries for one server with different Signed-By values, so copy what Debian's own entry has
@@ -34,12 +197,15 @@ Components: contrib non-free non-free-firmware
 $signed
 S
   sudo dpkg --add-architecture i386
-  sudo apt-get update
-  sudo apt-get full-upgrade -y
+  # In case an earlier try was cut off halfway through a package
+  sudo DEBIAN_FRONTEND="${DEBIAN_FRONTEND:-readline}" dpkg --force-confdef --force-confold --configure -a
+  apt_get update
+  apt_install --fix-broken
+  apt_get full-upgrade -y
   apt_install ca-certificates curl git iw udisks2 openssh-server unattended-upgrades pciutils mokutil \
     linux-headers-amd64 amd64-microcode firmware-amd-graphics firmware-misc-nonfree mesa-va-drivers mesa-vulkan-drivers \
     plasma-desktop plasma-workspace kwin-wayland xwayland sddm sddm-theme-breeze kde-config-sddm systemsettings kscreen \
-    libkscreen-bin libkf6config-bin powerdevil plasma-pa bluedevil bluez pipewire-audio wireplumber xdg-desktop-portal-kde \
+    libkscreen-bin libkf6config-bin powerdevil plasma-pa plasma-nm bluedevil bluez pipewire-audio wireplumber xdg-desktop-portal-kde \
     konsole dolphin kio-extras fonts-inter fonts-noto-core fonts-noto-color-emoji \
     openssl python3 python3-evdev playerctl pulseaudio-utils qrencode steam-devices flatpak mpv
 }
@@ -49,38 +215,44 @@ install_nvidia() {
   say "NVIDIA driver, from NVIDIA's Debian repository"
   if [ ! -f /usr/share/keyrings/cuda-archive-keyring.gpg ]; then
     local tmp; tmp=$(mktemp -d)
-    curl -fsSL -o "$tmp/keyring.deb" https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/cuda-keyring_1.1-1_all.deb
+    fetch -o "$tmp/keyring.deb" https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/cuda-keyring_1.1-1_all.deb
     sudo dpkg -i "$tmp/keyring.deb"
     rm -r "$tmp"
   fi
-  sudo apt-get update
+  apt_get update
   apt_install nvidia-driver-pinning-595   # stay on one driver series, so updates bring no surprises
   apt_install nvidia-open nvidia-driver-libs:i386
   if mokutil --sb-state 2>/dev/null | grep -qi enabled; then
-    echo "WARNING: Secure Boot is on, so the NVIDIA driver won't load. Turn Secure Boot off in the BIOS."
+    warn "Secure Boot is on, so the graphics driver won't load and the TV may stay black. Turn Secure Boot off in the PC's BIOS."
   fi
 }
 
-install_apps() {
+install_apps() { install_chrome; install_games; install_media; }
+install_chrome() {
   say "Google Chrome (needed for Netflix and the home screen)"
   if ! command -v google-chrome-stable >/dev/null; then
     local tmp; tmp=$(mktemp -d); chmod 755 "$tmp"
-    curl -fL -o "$tmp/chrome.deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+    fetch -o "$tmp/chrome.deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
     apt_install "$tmp/chrome.deb"
     rm -r "$tmp"
   fi
+}
+install_games() {
   say "Epic Games Launcher (Epic's own Linux version, still a preview)"
   if ! command -v EpicGamesLauncher >/dev/null; then   # it updates itself after this
     local tmp; tmp=$(mktemp -d); chmod 755 "$tmp"
-    if curl -fL -o "$tmp/epic.deb" https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.deb; then
-      apt_install "$tmp/epic.deb" || echo "WARNING: the Epic Games Launcher didn't install. Everything else still works."
+    if fetch -o "$tmp/epic.deb" https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.deb; then
+      apt_install "$tmp/epic.deb" || warn "The Epic Games Launcher didn't install. Everything else still works."
     else
-      echo "WARNING: couldn't download the Epic Games Launcher. Run this script again later to retry."
+      warn "The Epic Games Launcher couldn't be downloaded. Run this setup again later to retry."
     fi
     rm -r "$tmp"
   fi
-  say "Steam"
+  if [ "${steam:-yes}" = no ]; then return; fi
+  say "Steam"   # Debian's package asks nothing. Steam itself shows Valve's agreement when you make an account
   apt_install steam-installer
+}
+install_media() {
   say "AirPlay"   # avahi is how iPhones and Macs find it
   apt_install uxplay gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl avahi-daemon
   say "Jellyfin, YouTube, RetroArch and FCast apps"
@@ -112,7 +284,7 @@ services:
 S
   fi
   sudo docker compose -f "$dir/compose.yaml" up -d ||
-    echo "WARNING: Jellyfin didn't start. Restart the PC and run this script again."
+    warn "Jellyfin didn't start. Restart the PC and run this setup again."
 }
 # Two small root-owned tools the TV may run without a password: server apps from apps.sh's list, and the browser's ad blocker
 tv_tools() {
@@ -129,22 +301,25 @@ tv_tools() {
 
 install_remote() {
   say "Remote access: Tailscale and Sunshine"
-  sudo curl -fsSL -o /usr/share/keyrings/tailscale-archive-keyring.gpg https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg
+  local url tmp
+  tmp=$(mktemp)
+  fetch -o "$tmp" https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg
+  sudo install -m644 "$tmp" /usr/share/keyrings/tailscale-archive-keyring.gpg
+  rm "$tmp"
   echo "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/debian trixie main" |
     sudo tee /etc/apt/sources.list.d/tailscale.list >/dev/null
-  sudo apt-get update
+  apt_get update
   apt_install tailscale
-  local url tmp
-  url=$(curl -fsSL https://api.github.com/repos/LizardByte/Sunshine/releases/latest |
+  url=$(fetch https://api.github.com/repos/LizardByte/Sunshine/releases/latest |
     grep -o 'https://[^"]*debiantrixie_amd64\.deb' | head -n1) || true
   if [ -n "$url" ]; then
     tmp=$(mktemp -d); chmod 755 "$tmp"
-    curl -fL -o "$tmp/sunshine.deb" "$url"
+    fetch -o "$tmp/sunshine.deb" "$url"
     apt_install "$tmp/sunshine.deb"
     rm -r "$tmp"
-    systemctl --user enable app-dev.lizardbyte.app.Sunshine.service || echo "WARNING: couldn't set Sunshine to start on its own."
+    systemctl --user enable app-dev.lizardbyte.app.Sunshine.service || warn "Sunshine, for playing on other devices, couldn't be set to start on its own."
   else
-    echo "WARNING: no Sunshine download found for Debian 13, skipped. SSH and Tailscale still work."
+    warn "Sunshine, for playing on other devices, couldn't be found and was skipped. Everything else still works."
   fi
 }
 
@@ -231,6 +406,111 @@ configure_system() {
     sudo tee /etc/apt/apt.conf.d/20auto-upgrades >/dev/null
 }
 
+jellyfin_ready() { curl -s -m 5 http://127.0.0.1:8096/System/Info/Public 2>/dev/null | grep -q '"StartupWizardCompleted":true'; }
+films_server() {
+  install_server
+  [ -n "$films" ] || return 0
+  # Straight away, before anyone else at home can open it and become its admin
+  if printf '%s\n' "$films" | python3 "$here/jellyfin-setup.py" "$USER"; then films_state=new
+  else warn "The Jellyfin account wasn't made. See the list below for how to finish it."; fi
+}
+share_files() { printf '%s\n' "$files" | bash "$here/nas.sh" setup --password-stdin; }
+add_machines() {
+  [ -e /dev/kvm ] || warn "Virtual machines will be very slow until you turn on SVM (AMD) or VT-x (Intel) in the PC's BIOS."
+  bash "$here/vm.sh" setup
+}
+address() { ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1; }
+
+ask_everything() {
+  local password=""
+  cat <<S
+
+${bold}Welcome to Duskbox${plain}
+
+  This turns this PC into a TV box and home server. It is meant for a PC with a
+  fresh Debian 13, not one you already use for something else.
+
+  First come $questions short questions. For each one, type your answer and press Enter.
+  Pressing only Enter picks the suggested answer. Nothing changes until you
+  say so at the end. To stop, hold Ctrl and press C.
+S
+  question "Shared folders"
+  printf "  Lets phones and computers at home open and save files on this PC. It gets a\n  password, so only people you tell it to can get in.\n\n"
+  ask_yes "Share folders at home?" yes
+  if [ "$answer" = yes ]; then echo; ask_password "the shared folders" || exit 1; files=$password; fi
+
+  if [ "$films_state" != old ]; then
+    question "Films and shows"
+    printf '  Jellyfin plays your own films on the TV and your other devices. It gets an\n  account named "%s", which needs a password. Family who only open the shared\n  folders do not need to know this one.\n\n' "$USER"
+    answer=no
+    if [ -n "$files" ]; then ask_yes "Use the same password as for the shared folders?" no; fi
+    if [ "$answer" = yes ]; then films=$files; else echo; ask_password "Jellyfin" || exit 1; films=$password; fi
+  fi
+
+  question "Steam"
+  printf "  Steam is a shop and player for PC games. To use it, you have to accept the\n  agreement of its maker, Valve. Steam shows it when you make an account.\n  To read it now, open this on your phone:\n  store.steampowered.com/subscriber_agreement\n\n"
+  ask_yes "Install Steam?" yes
+  steam=$answer
+
+  question "Virtual machines"
+  printf "  These let this PC run other systems, such as Windows, in a window. Most people\n  don't need them, and you can add them later.\n\n"
+  ask_yes "Add virtual machines?" no
+  machines=$answer
+}
+
+summary() {
+  local shared='no' account="already set up, stays as it is" same="with its own password"
+  if [ -n "$files" ]; then shared='yes. Name to sign in with: family'; fi
+  if [ "$films" = "$files" ]; then same="same password as the shared folders"; fi
+  if [ "$films_state" != old ]; then account="name $USER, $same"; fi
+  cat <<S
+
+${bold}Your choices${plain}
+  Shared folders:     $shared
+  Jellyfin account:   $account
+  Steam:              $steam
+  Virtual machines:   $machines
+
+${bold}Also good to know${plain}
+  - You also get a desktop, Chrome, Epic Games, YouTube, RetroArch, a Jellyfin
+    server and tools to reach this PC from elsewhere.
+  - When this PC turns on, it signs in as "$USER" by itself, with no password and
+    no lock screen. Anyone who can use the TV can use your account.
+  - It no longer goes to sleep by itself, so it can always serve your files.
+  - It downloads a lot. On a slow connection this can take more than an hour.
+
+S
+}
+
+ending() {
+  local at; at=$(address) || true
+  at=${at:-$(hostname -I | cut -d' ' -f1)}
+  if [ -n "$notes" ]; then printf '\n%sPlease check%s\n%s' "$bold" "$plain" "$notes"; fi
+  cat <<S
+
+${bold}It worked: Duskbox is installed.${plain}
+
+  This PC's address is $at   Write it down, you need it below.
+
+${bold}What to do next, in this order${plain}
+  1. Restart the PC. The home screen then opens on the TV by itself.
+S
+  if [ -n "$films_state" ]; then
+    printf '  2. For films: on a phone or computer at home, open http://%s:8096\n     and sign in as %s with ' "$at" "$USER"
+    if [ "$films_state" = new ]; then echo "the Jellyfin password you chose."; else echo "the Jellyfin password you already had."; fi
+  else
+    printf '  2. For films: right after the restart, on a phone or computer at home, open\n     http://%s:8096 and make an account. Do this soon, because\n     whoever opens it first is in charge of it.\n' "$at"
+  fi
+  if [ -n "$files" ]; then
+    printf '  3. For your files, sign in as family with the password for the shared folders.\n     Windows: type \\\\%s in File Explorer, at the top\n     Mac: Finder > Go > Connect to Server > smb://%s\n' "$at" "$at"
+  else echo "  3. To share folders later, type: bash $folder/nas.sh setup"; fi
+  cat <<S
+  4. Only if you want to reach this PC when you're away: sudo tailscale up
+
+  If anything seems off, type: duskbox doctor
+S
+}
+
 main() {
   check_system
   local arg only="" no_root="" unattended=""
@@ -244,51 +524,58 @@ main() {
   done
   if [ -n "$only" ]; then install_ui; exit; fi
   [ -z "$no_root" ] || die "--no-root only works together with --ui-only."
-  cat <<S
-This sets up Duskbox for the user "$USER":
-  - a minimal KDE desktop, the NVIDIA driver, Chrome, Steam, Epic Games, Jellyfin, YouTube and RetroArch
-  - Jellyfin server, SSH, Tailscale and Sunshine for remote access
-  - signs in to "$USER" automatically at boot, with no password and no lock screen
-  - turns off sleep
 
-It is meant for a fresh Debian 13 install.
-S
-  local yes password="" machines="" files="" films=""
-  if [ -n "$unattended" ]; then
-    export DEBIAN_FRONTEND=noninteractive
-    yes=n
-  else
-    read -rp "Continue? [y/N] " yes
-    [[ "$yes" =~ ^[Yy] ]] || exit 0
-    # Asked now, so the rest can run by itself
-    read -rp "Share folders with your other devices at home? [Y/n] " yes
-    read -rp "Add virtual machines and a web control panel, like Proxmox? You can also do this later. [y/N] " machines
-  fi
-  source "$here/nas.sh"
-  if [[ ! "$yes" =~ ^[Nn] ]]; then ask_password; files=$password; fi
+  local files="" films="" films_state="" steam=yes machines=no answer="" reply="" asked=0 questions=4 now=0 steps=9 bold="" plain="" run
+  exec 3>&1
+  screen=3 level=$BASH_SUBSHELL
+  if [ -t 1 ]; then bold=$'\033[1m' plain=$'\033[0m'; fi
+  trap tidy EXIT
+  trap interrupted INT
+  check_space
+  wait_for_internet
+  if jellyfin_ready; then films_state=old questions=3; fi   # a second run. Its password can't be chosen again here
   if [ -z "$unattended" ]; then
-    yes=n
-    if [ -n "$files" ]; then read -rp "Use that password for your Jellyfin account too? Your name there will be $USER. [y/N] " yes; fi
-    if [[ "$yes" =~ ^[Yy] ]]; then films=$files; else ask_password "your Jellyfin account, named $USER"; films=$password; fi
+    source "$here/nas.sh"   # for ask_password
+    ask_everything
+    summary
+    ask_yes "Start the setup now?" yes
+    [ "$answer" = yes ] || die "
+  Nothing was changed. To start later, type: bash $folder/install.sh"
+    printf '\n  This PC now needs your password once, to be allowed to install things. The\n  first time, Linux may show a short standard warning. That is normal.\n\n'
   fi
-  password=$files
-  install_base; install_nvidia; install_apps; install_server; install_remote; install_ui; configure_system
-  # Before anyone else at home can open it and become its admin
-  if [ -n "$films" ] && printf '%s\n' "$films" | python3 "$here/jellyfin-setup.py" "$USER"; then films=ready; else films=""; fi
-  if [ -n "$password" ]; then printf '%s\n' "$password" | bash "$here/nas.sh" setup --password-stdin; fi
-  if [[ "$machines" =~ ^[Yy] ]]; then bash "$here/vm.sh" setup; fi
-  local address; address="http://$(hostname -I | cut -d' ' -f1):8096"
-  if [ -n "$films" ]; then films="Jellyfin is ready:       $address   (sign in as $USER)"
-  else films="Finish Jellyfin's setup: $address   (do this first: whoever opens it first becomes its admin)"; fi
-  cat <<S
+  get_permission
+  export DEBIAN_FRONTEND=noninteractive   # packages use their standard answers instead of waiting for one
+  changing=1
+  mkdir -p "$(dirname "$unfinished")"; touch "$unfinished"
+  if [ -z "$unattended" ]; then
+    quiet=1
+    (umask 077; touch "$log"); chmod 600 "$log"
+    printf '\n  Thank you, that was everything. You can leave it alone now. If a step takes\n  long but the counter moves, it is still working. Keep the PC turned on.\n'
+  fi
+  if [ -n "$files" ]; then steps=$((steps + 1)); fi
+  if [ "$machines" = yes ]; then steps=$((steps + 1)); fi
 
-Done. Next:
-  1. Restart:                 sudo reboot
-  2. $films
-  3. Remote access:           sudo tailscale up
-If anything seems off, run: duskbox doctor
-See README.md for HDR, controllers and remote desktop.
-S
+  local big="This is a big download, so it can take a while."
+  step "Desktop, sound and Bluetooth" "$big" install_base
+  step "Graphics driver" "With an NVIDIA card this is a big download." install_nvidia
+  step "Chrome, for streaming sites" "" install_chrome
+  run="Steam and games"; if [ "$steam" = no ]; then run="Games"; fi
+  step "$run" "$big" install_games
+  step "Jellyfin, YouTube, retro games and casting" "$big" install_media
+  step "Film server" "$big" films_server
+  step "Reaching this PC from elsewhere" "" install_remote
+  if [ -n "$files" ]; then step "Shared folders" "" share_files; fi
+  if [ "$machines" = yes ]; then step "Virtual machines" "$big" add_machines; fi
+  step "The TV home screen" "" install_ui
+  step "Starting by itself" "" configure_system   # last, so the PC only signs in by itself once everything is there
+  rm -f "$unfinished"
+  quiet="" changing=""
+  ending
+  if [ -n "$unattended" ]; then return; fi
+  echo
+  ask_yes "Restart now?" yes
+  if [ "$answer" = yes ]; then sudo systemctl reboot
+  else printf '\n  When you are ready, type: sudo reboot\n'; fi
 }
 # Sourcing this file (as the GitHub check does) only loads the functions
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi
