@@ -39,6 +39,7 @@
       case'glance':{const g=structuredClone(R[q.has('full')?'glance?full=1':'glance']);if(limited())g.notices=[];if(g.playing)g.playing.on=sound.on;if(g.volume)g.volume={...g.volume,level:sound.level,muted:sound.muted};g.sleep=sleepEnds>Date.now()?Math.ceil((sleepEnds-Date.now())/6e4):0;return g}
       case'options':return{...R.options,alerts:alerts.on,overlay:show,weather:town,layout:!!layout,hidden:layout?.hidden?.length||0};
       case'hidden':return(layout?.hidden||[]).map(id=>[...R.apps,...[...have].map(tile)].find(a=>a.id==id)).filter(Boolean);
+      case'all-games':return limited()?{...R[path],games:R[path].games.filter(g=>!P.locked&&cur().apps.includes(g.from))}:R[path];
       case'photos':return 0;
       case'recover':if(q.has('place'))return{more:false,items:q.get('path')?[{name:'Beach.jpg',dir:false,size:34e5,gone:true}]:[{name:'Holiday 2026',dir:true,size:0,gone:true},{name:'Wedding.mp4',dir:false,size:42e8,gone:true},{name:'Home videos',dir:true,size:0,gone:false}]};
         {const n=Math.floor(Date.now()/1e3);return[{id:'drive:Films',name:'Films',times:[1,2,3,26,50,170].map(h=>n-h*3600)},{id:'bin:Shared',name:'Shared',times:[]}]}
