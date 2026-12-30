@@ -5,33 +5,32 @@
   server.py home     go to the home screen (for a keyboard shortcut)
   server.py --demo   run on any computer without opening anything
 """
-import json, os, re, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
+import json, os, re, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import bus
 from extras import Extras, quiet
 from remote import Remote
+from system import DATA, disks, log, temps
 
 HERE = Path(__file__).resolve().parent
 PORT = int(os.environ.get("DUSKBOX_PORT", 8484))
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "duskbox" / "apps.json"
-DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "duskbox-data"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
 CHROME = "google-chrome-stable"
-
-
-def log(*a):
-    print(*a, file=sys.stderr, flush=True)
 
 
 def load_apps():
     for path in (CONFIG, HERE / "apps.json"):
         try:
             apps = json.loads(path.read_text())
+            for a in apps:
+                re.compile(a.get("match", ""))
             return {a["id"]: a for a in apps if a["name"]}
         except FileNotFoundError:
             continue
-        except (ValueError, KeyError, TypeError) as err:
+        except (ValueError, KeyError, TypeError, AttributeError, re.error) as err:
             log(f"{path} has a mistake, using the default apps: {err!r}")
     raise SystemExit("apps.json not found")
 
@@ -44,7 +43,8 @@ def process_table():
     for d in os.listdir("/proc"):
         if d.isdigit():
             try:
-                state, ppid, _, sid = Path("/proc", d, "stat").read_text().rsplit(")", 1)[1].split()[:4]
+                with open(f"/proc/{d}/stat", errors="replace") as f:
+                    state, ppid, _, sid = f.read().rsplit(")", 1)[1].split()[:4]
                 if state != "Z":
                     table[int(d)] = (int(ppid), int(sid))
             except (OSError, ValueError):
@@ -62,22 +62,33 @@ def family(root, table):
         pids |= more
 
 
+def chrome(profile, *args):
+    """Chrome with a profile of its own. Only for when no Chrome of ours is using that profile."""
+    # Left behind by a power cut, these can make Chrome think the profile is in use, above all after the PC was renamed
+    for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+        try:
+            (profile / name).unlink(missing_ok=True)
+        except OSError:
+            pass
+    return [CHROME, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--password-store=basic",
+            "--hide-crash-restore-bubble", "--ozone-platform=wayland", *args]
+
+
 def app_command(app):
     if "url" not in app:
         return app["cmd"]
     # Each web app gets its own browser profile, so it can be tracked and closed on its own
-    cmd = [CHROME, f"--user-data-dir={DATA / 'web' / app['id']}", "--no-first-run", "--no-default-browser-check",
-           "--password-store=basic", "--ozone-platform=wayland"]
-    cmd.append("--start-maximized" if app.get("windowed") else "--kiosk")
-    return cmd + ([app["url"]] if app["url"] else [])
+    return chrome(DATA / "web" / app["id"], "--start-maximized" if app.get("windowed") else "--kiosk", *([app["url"]] if app["url"] else []))
 
 
 # ---------- windows ----------
 
 KWIN_JS = """
 const HOME = %(home)d, PIDS = %(pids)s, MATCH = %(match)s, FULL = %(full)s, MODE = %(mode)s;
-const isHome = w => w.pid === HOME;
+const isHome = w => HOME > 0 && w.pid === HOME;
 const isApp = w => !isHome(w) && (PIDS.includes(w.pid) || (MATCH && new RegExp(MATCH, "i").test(String(w.resourceClass))));
+// Games and Steam also make tiny helper windows, which must not take the screen
+const isReal = w => w.normalWindow && !w.skipTaskbar && !(w.width < 100) && !(w.height < 100);
 let first = true;
 function show(w) {
   w.minimized = false;
@@ -85,30 +96,54 @@ function show(w) {
   if (!isHome(w)) first = false;
   workspace.activeWindow = w;
 }
-const all = workspace.stackingOrder.filter(w => w.normalWindow);
+const all = () => workspace.stackingOrder.filter(w => w.normalWindow && !w.deleted);
+const top = list => { if (list.length) show(list[list.length - 1]); };
 if (MODE === "home") {
-  all.filter(isHome).forEach(show);
-  workspace.windowAdded.connect(w => { if (isHome(w)) show(w); });
+  const home = () => all().filter(isHome).forEach(show);
+  home();
+  // KWin puts every new window in front, but an app that was still starting must not cover the home screen
+  workspace.windowAdded.connect(w => { if (isHome(w) || (w.normalWindow && isApp(w))) home(); });
 } else if (MODE === "desktop") {
-  all.forEach(w => { w.minimized = true; });
+  all().forEach(w => { w.minimized = true; });
+  workspace.windowAdded.connect(w => { if (isHome(w)) w.minimized = true; });
+} else if (MODE === "close") {
+  all().filter(isApp).forEach(w => w.closeWindow());
 } else {
-  const open = all.filter(isApp);
-  if (open.length) show(open[open.length - 1]);
-  // Bring new windows to the front, or they would open hidden behind the home screen
-  workspace.windowAdded.connect(w => { if (w.normalWindow && !isHome(w)) show(w); });
+  top(all().filter(isApp));
+  // Bring new windows to the front, or they would open hidden behind the home screen.
+  // The home screen itself only opens now if it crashed, and must not cover the app
+  workspace.windowAdded.connect(w => { if (isHome(w)) top(all().filter(isApp)); else if (isReal(w)) show(w); });
 }
 """
+# What Windows games look like to KWin when a launcher runs them through Proton
+GAME = re.compile(r"\.exe$|^steam_app_", re.I)
+# Tells Duskbox which windows there are, so that it notices apps that close, or never open, their window
+REPORT_JS = """
+function report(gone) {
+  const a = workspace.activeWindow;
+  callDBus("%s", "/", "%s", "Windows", JSON.stringify({active: a ? a.pid : 0,
+    windows: workspace.stackingOrder.filter(w => w.normalWindow && !w.deleted && w !== gone).map(w => [w.pid, String(w.resourceClass)])}));
+}
+workspace.windowAdded.connect(() => report());
+workspace.windowRemoved.connect(report);
+workspace.windowActivated.connect(() => report());
+report();
+""" % (bus.NAME, bus.NAME)
 
 
 def kwin(mode, home=0, pids=(), match="", full=False):
     js = KWIN_JS % {"home": home, "pids": json.dumps(sorted(pids)), "match": json.dumps(match),
                     "full": json.dumps(bool(full)), "mode": json.dumps(mode)}
-    path = RUNTIME / "duskbox-kwin.js"
-    path.write_text(js)
-    bus = ["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting"]
-    quiet(*bus, "unloadScript", "s", "duskbox")
+    name = "duskbox-close" if mode == "close" else "duskbox"
+    path = RUNTIME / f"{name}-kwin.js"
+    try:
+        path.write_text(js + ("" if mode == "close" else REPORT_JS))
+    except OSError as err:
+        return log(f"can't write the window script: {err}")
+    call = ["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting"]
+    quiet(*call, "unloadScript", "s", name)
     for _ in range(5):
-        out = quiet(*bus, "loadScript", "ss", str(path), "duskbox")
+        out = quiet(*call, "loadScript", "ss", str(path), name)
         if out != "i -1":
             break
         time.sleep(.05)  # -1: the old one is still being unloaded
@@ -116,7 +151,7 @@ def kwin(mode, home=0, pids=(), match="", full=False):
         log(f"KWin did not load the window script (it said {out!r})")
         return
     # Not /Scripting/Script<n>: KWin reuses those numbers, so with other scripts loaded it can name the wrong one
-    quiet(*bus, "start")
+    quiet(*call, "start")
 
 
 def pause_media(keep):
@@ -130,84 +165,201 @@ def pause_media(keep):
 # ---------- state ----------
 
 class Hub:
+    """lock guards the state and is only ever held briefly. Anything slow, above all talking to KWin, happens outside it."""
+
     def __init__(self, apps, demo=False):
         self.apps, self.demo = apps, demo
         self.lock = threading.RLock()
         self.running = {}  # id -> Popen
+        self.started, self.seen = {}, {}  # id -> when it was started, and when it last had a window
+        self.closing = {}  # id -> whether to open it again once it has closed
         self.front = self.last = None
         self.home_pid = 0
         self.error = ""
         self.screen_off = False
+        self.turn, self.wanted = threading.Lock(), None
+        self.windows, self.home_at = None, None  # [(pid, class)], or None if KWin isn't telling us; when home became the active window
+        self.gaming = False  # a game that an app such as the Epic launcher started is the active window
+        self.nudge = threading.Event()
+        self.changed = lambda: None  # tells the controller thread to look at pad_mode again
 
     def pad_mode(self):
-        return self.apps[self.front].get("pad", "native") if self.front else "native"
+        front = self.front  # it can change between two looks
+        if front:
+            return "native" if self.gaming and self.apps[front].get("games") else self.apps[front].get("pad", "native")
+        return "off" if self.screen_off else "native"
 
     def pids(self, app_id, table=None):
         proc = self.running.get(app_id)
         return family(proc.pid, table if table is not None else process_table()) if proc else set()
 
+    def own(self, app_id, pids=None):
+        """The app's windows, or None if we don't know"""
+        if self.windows is None:
+            return None
+        match, proc = self.apps[app_id].get("match"), self.running.get(app_id)
+        mine = lambda pids: [w for w in self.windows if w[0] in pids or match and re.search(match, w[1], re.I)]
+        return mine(pids if pids is not None else {proc.pid} if proc else ()) or (mine(self.pids(app_id)) if pids is None else [])
+
     def spawn(self, cmd):
         DATA.mkdir(parents=True, exist_ok=True)
         with open(DATA / "apps.log", "ab") as out:
+            if out.tell() > 10_000_000:  # programs keep appending to it, which still works after this
+                out.truncate(0)
             return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
                                     start_new_session=True, cwd=Path.home())
 
-    def open(self, app_id):
+    def helper(self, cmd):
+        """Run something short, such as "steam -shutdown", and forget about it"""
+        proc = self.spawn(cmd)
+        threading.Thread(target=proc.wait, daemon=True).start()
+
+    # ---------- windows ----------
+    def plan(self, *args):
+        self.wanted = args
+        return args
+
+    def arrange(self, plan):
+        """Tell KWin, without holding the lock. If several requests pile up, only the newest still matters"""
+        with self.turn:
+            if self.wanted is plan:
+                kwin(*plan)
+
+    def plan_front(self):
+        app = self.apps[self.front]
+        if app.get("action") == "desktop":
+            return self.plan("desktop", self.home_pid)
+        return self.plan("app", self.home_pid, self.pids(self.front), app.get("match", ""), app.get("fullscreen"))
+
+    def news(self, text):
+        """What the window script reports"""
+        try:
+            got = json.loads(text)
+            windows, active = [(int(p), str(c)) for p, c in got["windows"]], int(got["active"])
+        except (ValueError, KeyError, TypeError):
+            return
+        with self.lock:
+            gaming, self.gaming = self.gaming, any(p == active and GAME.search(c) for p, c in windows)
+            windows, before = [w for w in windows if w[0] != self.home_pid], self.windows
+            self.windows = windows
+            if not active or active != self.home_pid:
+                self.home_at = None
+            elif self.home_at is None or windows != before:  # a new window may still be about to come to the front
+                self.home_at = time.monotonic()
+        if gaming != self.gaming:
+            self.changed()
+        self.nudge.set()
+
+    def no_news(self):
+        with self.lock:
+            self.windows = self.home_at = None
+            self.gaming = False
+
+    def home_opened(self, pid):
+        """The home screen window (re)started. If an app is in front it has to stay there"""
+        with self.lock:
+            self.home_pid = pid
+            plan = self.plan_front() if self.front else None
+        self.arrange(plan) if plan else self.home()
+
+    # ---------- opening and closing ----------
+    def open(self, app_id, link=""):
+        """link: something to hand to the program, such as steam://rungameid/220"""
         with self.lock:
             app = self.apps.get(app_id)
             if not app:
                 return {"error": "That app isn't set up."}
             if self.demo:
                 return {"demo": True}
-            self.error = ""
+            if "via" in app:  # a game that belongs to another app, which is what then opens
+                app_id, link = app["via"], app["link"]
+                app = self.apps.get(app_id)
+                if not app:
+                    return {"error": "That app isn't set up."}
+            self.error, self.home_at = "", None
             if app.get("action") == "desktop":
-                self.front = self.last = app_id
-                kwin("desktop", self.home_pid)
-                return {"ok": True}
-            pids = self.pids(app_id)
-            if not pids:
+                self.front = app_id
+            else:
+                if self.closing.get(app_id) is not None:  # check() opens it as soon as it has gone
+                    self.closing[app_id], self.front = True, app_id
+                    self.changed()
+                    return {"ok": True}
+                now, proc, pids = time.monotonic(), self.running.get(app_id), self.pids(app_id)
+                if proc and "url" in app and proc.poll() is not None:  # Chrome has gone but left something behind
+                    self.signal(app_id, signal.SIGKILL)
+                    pids = set()
+                own = self.own(app_id, pids) if proc else []
                 try:
-                    self.running[app_id] = self.spawn(app_command(app))
+                    if not pids and not own:
+                        self.running[app_id] = self.spawn(app_command(app) + ([link] if link else []))
+                        self.started[app_id] = now
+                        self.seen.pop(app_id, None)
+                    elif link:  # it passes the link to the copy that is already running
+                        self.helper([a for a in app_command(app) if not a.startswith("-")] + [link])
+                    elif own == [] and "url" not in app and now - self.started.get(app_id, now) > 20:
+                        self.helper(app_command(app))  # running without a window, like Steam in the tray: this makes it open one
+                        self.started[app_id] = now
+                        self.seen.pop(app_id, None)
                 except (OSError, KeyError) as err:
                     log(f"{app_id}: {err!r}")
                     return {"error": f"{app['name']} isn't installed."}
-                pids = {self.running[app_id].pid}
-            self.front = self.last = app_id
-            kwin("app", self.home_pid, pids, app.get("match", ""), app.get("fullscreen"))
-            return {"ok": True}
+                self.front = app_id
+            plan = self.plan_front()
+        self.changed()
+        self.nudge.set()
+        self.arrange(plan)
+        return {"ok": True}
 
     def home(self):
         with self.lock:
-            was, self.front = self.front, None
-            if not self.demo:
-                kwin("home", self.home_pid)
-                if was:
-                    table = process_table()
-                    keep = set()
-                    for i in self.running:
-                        if self.apps[i].get("background"):
-                            keep |= self.pids(i, table)
-                    threading.Thread(target=pause_media, args=(keep,), daemon=True).start()
+            # last: what holding View + Menu closes. Nothing, if the home screen was already in front
+            self.last, self.front = self.front, None
+            if self.demo:
+                return {"ok": True}
+            table = process_table() if self.running else {}
+            pids = {i: self.pids(i, table) for i in self.running}
+            keep = set().union(*(p for i, p in pids.items() if self.apps[i].get("background")))
+            match = "|".join(f"(?:{self.apps[i]['match']})" for i in pids if self.apps[i].get("match"))
+            plan = self.plan("home", self.home_pid, set().union(*pids.values()), match)
+        self.changed()
+        if self.last:
+            threading.Thread(target=pause_media, args=(keep,), daemon=True).start()
+        self.arrange(plan)
         return {"ok": True}
 
     def close(self, app_id):
         with self.lock:
             if self.demo or app_id not in self.running:
                 return {"ok": True}
-            if self.apps[app_id].get("quit"):
+            if app_id in self.closing:
+                self.closing[app_id] = False
+                return {"ok": True}
+            app, proc, steps = self.apps[app_id], self.running[app_id], [(6, signal.SIGKILL)]
+            if app.get("quit"):
                 try:
-                    self.spawn(self.apps[app_id]["quit"])
-                    return {"ok": True}
+                    self.helper(app["quit"])
+                    steps = [(30, signal.SIGTERM), (10, signal.SIGKILL)]  # it may be saving a game to the cloud
                 except OSError:
-                    pass
-            self.signal(app_id, signal.SIGTERM)
-            proc = self.running[app_id]
+                    self.signal(app_id, signal.SIGTERM)
+            elif self.pids(app_id):
+                self.signal(app_id, signal.SIGTERM)
+            else:  # the window belongs to a copy that we didn't start
+                threading.Thread(target=kwin, args=("close", self.home_pid, (), app.get("match", "")), daemon=True).start()
+                return {"ok": True}
+            self.closing[app_id] = False
 
-        def force():
+        def push():
             with self.lock:
                 if self.running.get(app_id) is proc:
-                    self.signal(app_id, signal.SIGKILL)
-        threading.Timer(6, force).start()
+                    self.signal(app_id, steps.pop(0)[1])
+                    if steps:
+                        later()
+
+        def later():
+            t = threading.Timer(steps[0][0], push)
+            t.daemon = True
+            t.start()
+        later()
         return {"ok": True}
 
     def signal(self, app_id, sig):
@@ -217,32 +369,100 @@ class Hub:
             except OSError:
                 pass
 
+    # ---------- noticing what happened ----------
+    def alive(self, app_id, proc, now):
+        if proc.poll() is None:  # the usual case, and it costs nothing
+            return True
+        app = self.apps[app_id]
+        if "url" in app:
+            self.signal(app_id, signal.SIGKILL)  # Chrome has closed; whatever it left behind is of no use
+            return False
+        pids = self.pids(app_id)
+        own = self.own(app_id, pids)
+        if own is None:
+            return bool(pids)
+        if own:  # possibly of a copy that was already open, which ours handed over to
+            self.seen[app_id] = now
+            return True
+        if app_id in self.seen:
+            return bool(pids) and now - self.seen[app_id] < 3
+        return bool(pids or (app.get("match") and not proc.returncode)) and now - self.started.get(app_id, now) < 10
+
+    def strayed(self, now):
+        """Whether the app that should be in front has no window, or the person switched to the home screen some other way"""
+        i = self.front
+        if self.windows is None or i in self.closing:
+            return False
+        away = now - self.home_at if self.home_at else 0
+        if self.apps[i].get("action") == "desktop":
+            return away > 2
+        if i not in self.running:
+            return False
+        if self.own(i):
+            self.seen[i] = now
+            return away > 3
+        if i in self.seen:  # not at once: Steam and some games close one window before they open the next
+            return now - self.seen[i] > 8
+        if now - self.started.get(i, now) > 60:
+            self.error = f"{self.apps[i]['name']} is taking very long to open. Try again in a moment."
+            return True
+        return False
+
     def check(self):
         """Notice apps that closed, and return home if one was in front"""
+        now, leave, again = time.monotonic(), False, None
         with self.lock:
-            table, gone_home = process_table(), False
             for app_id, proc in list(self.running.items()):
-                code = proc.poll()
-                if not self.pids(app_id, table):
-                    del self.running[app_id]
-                    if self.front == app_id:
-                        gone_home = True
-                        if code and code > 0:
-                            self.error = f"{self.apps[app_id]['name']} stopped unexpectedly."
-            if gone_home:
-                self.home()
+                if self.alive(app_id, proc, now):
+                    continue
+                code, reopen = proc.poll(), self.closing.pop(app_id, None)
+                del self.running[app_id]
+                self.seen.pop(app_id, None)
+                if self.front != app_id:
+                    continue
+                if reopen:
+                    again = app_id
+                    continue
+                leave = True
+                if code and code > 0 and reopen is None:
+                    self.error = f"{self.apps[app_id]['name']} stopped unexpectedly."
+            if self.front and not again:
+                leave = leave or self.strayed(now)
+        if again:
+            self.open(again)
+        elif leave:
+            self.home()
+
+    def watch(self):
+        while True:
+            self.nudge.wait(1 if self.running or self.front else 60)
+            self.nudge.clear()
+            try:
+                self.check()
+            except Exception as err:
+                log(f"check failed: {err!r}")
+                time.sleep(1)
+
+    # ---------- power and controller ----------
+    def screen(self, on):
+        self.screen_off = not on
+        self.changed()
+        threading.Thread(target=quiet, args=("kscreen-doctor", "--dpms", "on" if on else "off"), daemon=True).start()
 
     def power(self, action):
         if self.demo:
             return {"demo": True}
         if action == "screen-off":
-            self.screen_off = True
-            subprocess.Popen(["kscreen-doctor", "--dpms", "off"])
+            self.screen(False)
             return {"ok": True}
         cmd = {"restart": "reboot", "shutdown": "poweroff"}.get(action)
         if not cmd:
             return {"error": "Unknown action."}
-        r = subprocess.run(["systemctl", "--no-ask-password", cmd], capture_output=True, text=True)
+        try:
+            r = subprocess.run(["systemctl", "--no-ask-password", cmd], capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired) as err:
+            log(f"{cmd}: {err}")
+            return {"error": "Linux didn't respond. Try again."}
         if r.returncode:
             log(r.stderr)
             return {"error": "Linux refused, usually because someone is connected over SSH. Disconnect them and try again."}
@@ -250,8 +470,7 @@ class Hub:
 
     def wake(self):
         if self.screen_off:
-            self.screen_off = False
-            subprocess.Popen(["kscreen-doctor", "--dpms", "on"])
+            self.screen(True)
 
     def pad_action(self, name):
         if name == "wake":
@@ -285,39 +504,13 @@ class Stats:
             self.prev = now
             mem = {k: int(v.split()[0]) for k, v in (l.split(":") for l in Path("/proc/meminfo").read_text().splitlines())}
             return {"cpu": self.cpu, "mem_used": round((mem["MemTotal"] - mem["MemAvailable"]) / 2**20, 1),
-                    "mem_total": round(mem["MemTotal"] / 2**20, 1), "disks": self.disks(), "temps": self.temps(),
+                    "mem_total": round(mem["MemTotal"] / 2**20, 1), "disks": self.disks(), "temps": temps(),
                     "uptime": int(float(Path("/proc/uptime").read_text().split()[0])), "address": self.address(),
                     "jellyfin": self.jellyfin()}
 
     @staticmethod
     def disks():
-        out, seen = [], set()
-        for line in Path("/proc/mounts").read_text().splitlines():
-            dev, mount = line.split()[:2]
-            mount = mount.replace("\\040", " ")
-            if not dev.startswith("/dev/") or dev.startswith("/dev/loop") or dev in seen or mount.startswith("/boot"):
-                continue
-            seen.add(dev)
-            try:
-                u = shutil.disk_usage(mount)
-            except OSError:
-                continue
-            out.append({"name": "System" if mount == "/" else Path(mount).name, "used": u.used // 10**9, "total": u.total // 10**9})
-        return out[:5]
-
-    @staticmethod
-    def temps():
-        t = {}
-        for h in Path("/sys/class/hwmon").glob("hwmon*"):
-            try:
-                if (h / "name").read_text().strip() in ("k10temp", "coretemp"):
-                    t["CPU"] = int((h / "temp1_input").read_text()) // 1000
-            except (OSError, ValueError):
-                pass
-        gpu = quiet("nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader", timeout=3)
-        if gpu.isdigit():
-            t["GPU"] = int(gpu)
-        return t
+        return [{"name": d["name"], "used": d["used"] // 10**9, "total": d["total"] // 10**9} for d in disks()][:5]
 
     @staticmethod
     def address():
@@ -344,6 +537,9 @@ FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/features.js": ("feat
 
 
 def make_handler(hub, stats, port, extras, remote):
+    ready = {}  # installing an update replaces the files, but this process stays the old version until it restarts
+    if not hub.demo:
+        ready = {path: (HERE / name).read_bytes() for path, (name, _) in FILES.items()}
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
@@ -369,9 +565,10 @@ def make_handler(hub, stats, port, extras, remote):
         def do_GET(self):
             if not self.allowed():
                 return self.reply({"error": "forbidden"}, 403)
-            if self.path in FILES:
-                name, kind = FILES[self.path]
-                return self.reply((HERE / name).read_bytes(), kind=kind)
+            page = self.path.split("?")[0]
+            if page in FILES:
+                name, kind = FILES[page]
+                return self.reply(ready.get(page) or (HERE / name).read_bytes(), kind=kind)
             name = self.path.split("?")[0].removeprefix("/controller/")
             if name in ("update.xml", "duskbox.crx") and (DATA / "controller" / name).exists():
                 return self.reply((DATA / "controller" / name).read_bytes(),
@@ -396,8 +593,8 @@ def make_handler(hub, stats, port, extras, remote):
             if not self.allowed():
                 return self.reply({"error": "forbidden"}, 403)
             try:
-                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)) or "{}")
-                arg = body.get("id") or body.get("action")
+                body = json.loads(self.rfile.read(max(0, min(int(self.headers.get("Content-Length") or 0), 4096))) or "{}")
+                arg = str(body.get("id") or body.get("action") or "")
                 if self.path == "/api/remote":
                     return self.reply(remote.control(arg))
                 got = extras.post(self.path.removeprefix("/api/"), body)
@@ -414,21 +611,23 @@ def make_handler(hub, stats, port, extras, remote):
 
 def keep_home_open(hub):
     """Run the home screen window, and reopen it if it ever closes"""
-    cmd = [CHROME, f"--user-data-dir={DATA / 'home'}", "--no-first-run", "--no-default-browser-check", "--password-store=basic",
-           "--ozone-platform=wayland", "--autoplay-policy=no-user-gesture-required", "--kiosk", f"--app=http://127.0.0.1:{PORT}/"]
+    wait = 2
     while True:
+        started = time.monotonic()
         try:
-            proc = hub.spawn(cmd)
+            proc = hub.spawn(chrome(DATA / "home", "--autoplay-policy=no-user-gesture-required", "--kiosk", f"--app=http://127.0.0.1:{PORT}/"))
         except OSError as err:
             log(f"can't start {CHROME}: {err}")
             time.sleep(30)
             continue
-        hub.home_pid = proc.pid
-        if not hub.front:
-            hub.home()
+        try:
+            hub.home_opened(proc.pid)
+        except Exception as err:
+            log(f"can't show the home screen: {err!r}")
         proc.wait()
-        log("home screen closed, reopening")
-        time.sleep(2)
+        wait = 2 if time.monotonic() - started > 60 else min(wait * 2, 60)  # don't keep the PC busy if it crashes every time
+        log(f"home screen closed, reopening in {wait} s")
+        time.sleep(wait)
 
 
 def main():
@@ -449,15 +648,11 @@ def main():
         log(f"Duskbox demo: http://127.0.0.1:{PORT}/")
     else:
         import pad
-
-        def watch():
-            while True:
-                time.sleep(1)
-                try:
-                    hub.check()
-                except Exception as err:
-                    log(f"check failed: {err!r}")
-        for target, args in ((watch, ()), (keep_home_open, (hub,)), (pad.run, (hub.pad_mode, hub.pad_action, log))):
+        if "/usr/games" not in os.environ.get("PATH", "").split(":"):  # where Debian puts Steam
+            os.environ["PATH"] = os.environ.get("PATH", "/usr/bin:/bin") + ":/usr/games"
+        hub.changed = lambda: pad.inject([])
+        for target, args in ((bus.listen, (hub.news, hub.no_news, log)), (hub.watch, ()), (keep_home_open, (hub,)),
+                             (extras.health.run, ()), (pad.run, (hub.pad_mode, hub.pad_action, log))):
             threading.Thread(target=target, args=args, daemon=True).start()
     web.serve_forever()
 

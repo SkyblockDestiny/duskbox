@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Turns a minimal Debian 13 install into the Duskbox PC. Safe to run again, for example to update.
 #   ./install.sh            everything
-#   ./install.sh --ui-only  only update the TV interface
+#   ./install.sh --ui-only  only update the TV interface (add --no-root to do it without sudo, as the in-app updater does)
 set -Eeuo pipefail
 trap 'echo; echo "Stopped at line $LINENO. Fix the problem above and run this again; finished steps are safe to repeat." >&2' ERR
 
@@ -35,7 +35,7 @@ S
   sudo dpkg --add-architecture i386
   sudo apt-get update
   sudo apt-get full-upgrade -y
-  apt_install ca-certificates curl openssh-server unattended-upgrades pciutils mokutil \
+  apt_install ca-certificates curl git iw udisks2 openssh-server unattended-upgrades pciutils mokutil \
     linux-headers-amd64 amd64-microcode firmware-amd-graphics firmware-misc-nonfree mesa-va-drivers mesa-vulkan-drivers \
     plasma-desktop plasma-workspace kwin-wayland xwayland sddm sddm-theme-breeze kde-config-sddm systemsettings kscreen \
     libkscreen-bin libkf6config-bin powerdevil plasma-pa bluedevil bluez pipewire-audio wireplumber xdg-desktop-portal-kde \
@@ -68,6 +68,16 @@ install_apps() {
     apt_install "$tmp/chrome.deb"
     rm -r "$tmp"
   fi
+  say "Epic Games Launcher (Epic's own Linux version, still a preview)"
+  if ! command -v EpicGamesLauncher >/dev/null; then   # it updates itself after this
+    local tmp; tmp=$(mktemp -d); chmod 755 "$tmp"
+    if curl -fL -o "$tmp/epic.deb" https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.deb; then
+      apt_install "$tmp/epic.deb" || echo "WARNING: the Epic Games Launcher didn't install. Everything else still works."
+    else
+      echo "WARNING: couldn't download the Epic Games Launcher. Run this script again later to retry."
+    fi
+    rm -r "$tmp"
+  fi
   say "Steam"
   apt_install steam-installer
   say "Jellyfin, YouTube and RetroArch apps"
@@ -79,7 +89,7 @@ install_server() {
   say "Jellyfin server"
   apt_install docker.io docker-cli docker-compose
   local dir="$HOME/server/jellyfin"
-  mkdir -p "$dir/config" "$dir/cache" "$HOME/Media/Movies" "$HOME/Media/Shows" "$HOME/Media/Music"
+  mkdir -p "$dir/config" "$dir/cache" "$HOME/Media/Movies" "$HOME/Media/Shows" "$HOME/Media/Music" "$HOME/Drives"
   if [ ! -f "$dir/compose.yaml" ]; then
     cat > "$dir/compose.yaml" <<S
 services:
@@ -92,8 +102,8 @@ services:
     volumes:
       - ./config:/config
       - ./cache:/cache
-      # Add one line like this for each extra drive:
       - $HOME/Media:/media:ro
+      - $HOME/Drives:/drives:ro,rslave   # drives added with nas.sh
     devices: ["/dev/dri:/dev/dri"]
     restart: unless-stopped
 S
@@ -126,11 +136,28 @@ install_remote() {
 install_ui() {
   say "TV interface"
   mkdir -p "$app" "$HOME/.config/duskbox" "$HOME/.config/systemd/user" "$HOME/.local/share/applications" "$HOME/Desktop" "$HOME/Pictures/Duskbox"
-  install -m644 "$here"/{server.py,pad.py,extras.py,remote.py,index.html,features.js,remote.html,apps.json,logo.svg} "$app/"
+  local f name keep=" source version "
+  for f in "$here"/*.{py,html,js,json,svg}; do
+    name=$(basename "$f")
+    case "$name" in test_*) continue ;; esac
+    install -m644 "$f" "$app/$name"
+    keep+="$name "
+  done
+  if [ -d "$here/icons" ]; then
+    mkdir -p "$app/icons"
+    install -m644 "$here"/icons/* "$app/icons/"
+  fi
+  for f in "$app"/*; do   # files that this version no longer has
+    if [ -f "$f" ] && [[ "$keep" != *" $(basename "$f") "* ]]; then rm -- "$f"; fi
+  done
+  # The in-app updater needs to know where this copy came from, and which version it is
+  echo "$here" > "$app/source"
+  git -C "$here" rev-parse HEAD > "$app/version" 2>/dev/null || rm -f "$app/version"
   # The controller extension for streaming sites, installed through Chrome's own policy system
   local ext="$HOME/.local/share/duskbox-data/controller"
   python3 "$here/controller/build.py" "$ext" >/dev/null
-  sudo install -Dm644 "$ext/policy.json" /etc/opt/chrome/policies/managed/duskbox.json
+  # The policy only names the extension, which keeps its id, so updates without sudo can leave it alone
+  if [ -z "${no_root:-}" ]; then sudo install -Dm644 "$ext/policy.json" /etc/opt/chrome/policies/managed/duskbox.json; fi
   cat > "$HOME/.config/systemd/user/duskbox.service" <<S
 [Unit]
 Description=Duskbox
@@ -169,6 +196,9 @@ configure_system() {
   printf '[Autologin]\nUser=%s\nSession=plasma\n' "$USER" | sudo tee /etc/sddm.conf.d/duskbox.conf >/dev/null
   sudo systemctl set-default graphical.target
   sudo systemctl enable sddm
+  # Wi-Fi power saving adds stutter to game streaming, and this PC isn't on a battery
+  echo 'ACTION=="add", SUBSYSTEM=="net", KERNEL=="wl*", RUN+="/usr/sbin/iw dev $name set power_save off"' |
+    sudo tee /etc/udev/rules.d/70-duskbox-wifi.rules >/dev/null
   sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
   kwriteconfig6 --file kscreenlockerrc --group Daemon --key Autolock false
   kwriteconfig6 --file kscreenlockerrc --group Daemon --key LockOnResume false
@@ -183,10 +213,19 @@ configure_system() {
 
 main() {
   check_system
-  if [ "${1:-}" = --ui-only ]; then install_ui; exit; fi
+  local arg only="" no_root=""
+  for arg in "$@"; do
+    case "$arg" in
+      --ui-only) only=1 ;;
+      --no-root) no_root=1 ;;
+      *) die "Unknown option: $arg" ;;
+    esac
+  done
+  if [ -n "$only" ]; then install_ui; exit; fi
+  [ -z "$no_root" ] || die "--no-root only works together with --ui-only."
   cat <<S
 This sets up Duskbox for the user "$USER":
-  - a minimal KDE desktop, the NVIDIA driver, Chrome, Steam, Jellyfin, YouTube and RetroArch
+  - a minimal KDE desktop, the NVIDIA driver, Chrome, Steam, Epic Games, Jellyfin, YouTube and RetroArch
   - Jellyfin server, SSH, Tailscale and Sunshine for remote access
   - signs in to "$USER" automatically at boot, with no password and no lock screen
   - turns off sleep
@@ -195,7 +234,15 @@ It is meant for a fresh Debian 13 install.
 S
   read -rp "Continue? [y/N] " yes
   [[ "$yes" =~ ^[Yy] ]] || exit 0
+  # Asked now, so the rest can run by itself
+  local password=""
+  read -rp "Share folders with your other devices at home? [Y/n] " yes
+  if [[ ! "$yes" =~ ^[Nn] ]]; then
+    source "$here/nas.sh"
+    ask_password
+  fi
   install_base; install_nvidia; install_apps; install_server; install_remote; install_ui; configure_system
+  if [ -n "$password" ]; then printf '%s\n' "$password" | bash "$here/nas.sh" setup --password-stdin; fi
   cat <<S
 
 Done. Next:

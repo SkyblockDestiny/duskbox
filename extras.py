@@ -1,14 +1,10 @@
 """Everything beyond opening apps: Jellyfin, sound, weather, photos, the sleep timer and home screen layout."""
-import json, os, re, socket, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
+import json, os, re, shutil, socket, threading, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
-
-def quiet(*cmd, timeout=5):
-    """Run a helper and return its output, or '' if it is missing or fails."""
-    try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
+from bluetooth import Bluetooth
+from steam import Games
+from system import Health, Updates, quiet
 
 
 def fetch(url, body=None, headers=None, timeout=8, raw=False):
@@ -25,7 +21,8 @@ class Settings:
     def __init__(self, path=None):
         self.path, self.lock, self.data = path, threading.RLock(), {}
         try:
-            self.data = json.loads(path.read_text()) if path else {}
+            data = json.loads(path.read_text()) if path else {}
+            self.data = data if isinstance(data, dict) else {}
         except (OSError, ValueError):
             pass
 
@@ -56,6 +53,7 @@ class Jellyfin:
         self.settings = settings
         self.url = (url or os.environ.get("DUSKBOX_JELLYFIN") or "http://127.0.0.1:8096").rstrip("/")
         self.secret, self.images, self.cache, self.shelf_at, self.shelf_was = None, {}, {}, 0, []
+        self.lock = threading.Lock()  # for images and cache
 
     @property
     def login(self):
@@ -63,13 +61,14 @@ class Jellyfin:
 
     def call(self, path, body=None, post=False, raw=False, **query):
         auth = f'MediaBrowser Client="Duskbox", Device="{re.sub(r"[^ -~]|\"", "", socket.gethostname())}", DeviceId="duskbox", Version="1.0"'
-        if self.login:
-            auth += f', Token="{self.login["token"]}"'
+        login = self.login
+        if login:
+            auth += f', Token="{login["token"]}"'
         url = f"{self.url}/{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
         try:
             return fetch(url, {} if post and body is None else body, {"Authorization": auth}, raw=raw)
         except urllib.error.HTTPError as err:
-            if err.code == 401 and self.login:  # signed out from Jellyfin's side
+            if err.code == 401 and login and self.login == login:  # signed out from Jellyfin's side
                 self.settings.set("jellyfin", None)
             raise
 
@@ -114,7 +113,11 @@ class Jellyfin:
             img = (i["Id"], "Primary") if "Primary" in tags else None
         back = (i["Id"], "Backdrop") if i.get("BackdropImageTags") else \
             (i["ParentBackdropItemId"], "Backdrop") if i.get("ParentBackdropImageTags") else None
-        self.images[i["Id"]] = {"card": img, "back": back or img}
+        with self.lock:
+            self.images.pop(i["Id"], None)
+            self.images[i["Id"]] = {"card": img, "back": back or img}
+            while len(self.images) > 500:
+                self.images.pop(next(iter(self.images)))
         seen, left = i.get("UserData") or {}, 0
         if seen.get("PlaybackPositionTicks") and i.get("RunTimeTicks"):
             left = round((i["RunTimeTicks"] - seen["PlaybackPositionTicks"]) / 6e8)
@@ -161,17 +164,20 @@ class Jellyfin:
         if not img:
             return None
         key = (*img, which)
-        if key not in self.cache:
+        with self.lock:
+            data = self.cache.get(key)
+        if not data:
             try:
                 data = self.call(f"Items/{img[0]}/Images/{img[1]}", raw=True, maxWidth=1920 if which == "back" else 640, quality=88)
             except OSError:
                 return None
             if not data[1].startswith("image/") or data[1] == "image/svg+xml":
                 return None
-            while len(self.cache) > 40:
-                self.cache.pop(next(iter(self.cache)))
-            self.cache[key] = data
-        return self.cache[key]
+            with self.lock:
+                while len(self.cache) > 40:
+                    self.cache.pop(next(iter(self.cache)))
+                self.cache[key] = data
+        return data
 
     def find_player(self):
         """The Jellyfin app on this PC. Never guess: another match could be someone else's screen."""
@@ -199,7 +205,18 @@ class Jellyfin:
 
 
 class Sound:
-    def playing(self):
+    def __init__(self):
+        self.was, self.at = None, None
+
+    def playing(self, keep=None):
+        """keep: how old, in seconds, the answer may be"""
+        keep = keep if keep is not None else 4 if self.was else 10
+        if self.at is None or time.monotonic() - self.at > keep:
+            self.at = time.monotonic()
+            self.was = self.find()
+        return self.was
+
+    def find(self):
         best = None
         for line in quiet("playerctl", "-a", "metadata", "--format", "{{playerInstance}}\t{{status}}\t{{title}}\t{{artist}}").splitlines():
             player, status, title, artist = (line.split("\t") + [""] * 4)[:4]
@@ -208,9 +225,10 @@ class Sound:
         return best
 
     def media(self, action):
-        now = self.playing()
+        now = self.playing(0)
         if now and action in ("play-pause", "next", "previous"):
             quiet("playerctl", "-p", now["player"], action)
+            self.at = None
 
     def volume(self, change=None):
         sink = "@DEFAULT_AUDIO_SINK@"
@@ -270,7 +288,7 @@ class Weather:
                 c = fetch(f"https://api.open-meteo.com/v1/forecast?{q}")["current"]
                 self.was = {"town": town["name"], "temp": round(c["temperature_2m"]), "sky": self.sky(c["weather_code"], c["is_day"])}
             except (OSError, ValueError, KeyError):
-                pass
+                self.at -= 1080  # try again in two minutes, for example when the network came up late
         return self.was
 
     @staticmethod
@@ -288,6 +306,10 @@ class Extras:
         self.jellyfin, self.sound, self.weather = Jellyfin(self.settings), Sound(), Weather(self.settings)
         self.photos = Path.home() / "Pictures" / "Duskbox"
         self.timer, self.timer_ends = None, 0
+        self.steam, self.bt = Games(), Bluetooth()
+        self.updates = Updates(Path(__file__).resolve().parent, busy=lambda: bool(hub.running))
+        has_server = lambda: bool(self.jellyfin.login) or (Path.home() / "server/jellyfin/compose.yaml").exists()
+        self.health = Health(self.jellyfin.url, has_server, self.updates)
         self.demo_state = {"on": True, "level": 45, "muted": False, "out": 0}
 
     # ---------- home screen layout ----------
@@ -315,7 +337,7 @@ class Extras:
         self.timer, self.timer_ends = None, 0
         minutes = max(0, min(int(minutes), 600))
         if minutes:
-            self.timer_ends = time.time() + minutes * 60
+            self.timer_ends = time.monotonic() + minutes * 60
             self.timer = threading.Timer(minutes * 60, self.sleep_now)
             self.timer.daemon = True
             self.timer.start()
@@ -331,14 +353,17 @@ class Extras:
     # ---------- what the screen asks for ----------
     def glance(self, full):
         """The small things around the home screen. full adds what only the control panel shows."""
-        left = max(0, round((self.timer_ends - time.time()) / 60)) if self.timer_ends else 0
+        left = max(0, round((self.timer_ends - time.monotonic()) / 60)) if self.timer_ends else 0
         out = {"sleep": left, "weather": self.weather.now()}
         if self.hub.demo:
             d = self.demo_state
             return {**out, "weather": out["weather"] or {"town": "Denver", "temp": 64, "sky": "sun"},
                     "playing": {"on": d["on"], "title": "Clair de Lune", "artist": "Claude Debussy"},
+                    "pads": [{"name": "Xbox Wireless Controller", "battery": 80, "charging": False}],
+                    "notices": [{"id": "disk-System", "title": "Storage is almost full", "text": "System has 41 GB left of 1000 GB."}],
                     "volume": {"level": d["level"], "muted": d["muted"]}, "output": ("TV", "Headphones")[d["out"]]}
-        out["playing"] = self.sound.playing()
+        out["playing"] = self.sound.playing(60 if self.hub.screen_off else None)
+        out["pads"], out["notices"] = self.health.look()
         if full:
             outputs = self.sound.outputs()
             out["volume"] = self.sound.volume()
@@ -351,6 +376,53 @@ class Extras:
                 ("Night of the Living Dead", "1968 · 38 min left", 60), ("Metropolis", "1927 · 95 min left", 36),
                 ("His Girl Friday", "1940 · 12 min left", 87), ("The General", "1926", 0), ("Charade", "1963", 0)))]
         return self.jellyfin.shelf()
+
+    # ---------- games, Bluetooth and updates ----------
+    def games(self):
+        if self.hub.demo:
+            return [{"id": str(n), "title": t, "sub": s, "image": False} for n, (t, s) in enumerate((
+                ("Hollow Knight", "Played today"), ("Stardew Valley", "Played yesterday"), ("Portal 2", "Played 3 days ago"),
+                ("Hades", "Installed"), ("Celeste", "Installed")), 1)]
+        return self.steam.list()
+
+    def bluetooth(self):
+        if self.hub.demo:
+            devices = [
+                {"id": "AA:BB:CC:00:00:01", "name": "Xbox Wireless Controller", "kind": "gamepad", "paired": True, "connected": True, "battery": 80},
+                {"id": "AA:BB:CC:00:00:02", "name": "Living room headphones", "kind": "audio", "paired": True, "connected": False, "battery": None},
+                {"id": "AA:BB:CC:00:00:03", "name": "DualSense Wireless Controller", "kind": "gamepad", "paired": False, "connected": False, "battery": None}]
+            for d in devices:
+                d["paired"], d["connected"] = self.demo_state.get("bluetooth", {}).get(d["id"], (d["paired"], d["connected"]))
+            return {"on": True, "scanning": self.demo_state.get("scanning", False), "devices": devices}
+        return self.bt.status()
+
+    def sharing(self):
+        """File sharing, which nas.sh sets up"""
+        on = self.hub.demo or quiet("systemctl", "is-active", "smbd") == "active"
+        folders = [("Shared", 420), ("Media", 420), ("Drives/Films", 3100)] if self.hub.demo else self.folders() if on else []
+        return {"on": on, "host": "duskbox" if self.hub.demo else socket.gethostname(), "login": "family",
+                "folders": [{"name": n, "free": f} for n, f in folders]}
+
+    @staticmethod
+    def folders(home=None):
+        """Shared folders and how many GB are free in each"""
+        home, out = home or Path.home(), []
+        try:
+            extra = [d for d in sorted((home / "Drives").iterdir()) if d.is_mount()]
+        except OSError:
+            extra = []
+        for d in (home / "Shared", home / "Media", *extra):
+            try:
+                out.append((str(d.relative_to(home)), shutil.disk_usage(d).free // 10**9))
+            except OSError:
+                pass
+        return out
+
+    def update(self):
+        if self.hub.demo:
+            return {"current": "29 Dec 2026", "latest": "2 Jan 2027", "available": True, "notes": ["Steam games on the home screen", "Pair controllers from the couch"],
+                    "state": self.demo_state.get("update", "idle"), "message": ""}
+        return self.updates.status()
 
     def get(self, path, query):
         """Returns a JSON-able answer, (bytes, type), or None if the path isn't ours"""
@@ -365,15 +437,26 @@ class Extras:
             return self.weather.towns(q)
         if path == "hidden":
             return (self.settings.get("layout") or {}).get("hidden", [])
+        if path == "games":
+            return self.games()
+        if path == "bluetooth":
+            return self.bluetooth()
+        if path == "update":
+            return self.update()
+        if path == "sharing":
+            return self.sharing()
         if path == "photos":
             return len(self.photo_list())
         if path == "options":
             town, login = self.settings.get("weather"), self.jellyfin.login
-            return {"weather": town and town["name"], "jellyfin": login and login["name"], "remote": bool(self.settings.get("remote")),
+            return {"welcomed": bool(self.settings.get("welcomed")), "weather": town and town["name"], "jellyfin": login and login["name"], "remote": bool(self.settings.get("remote")),
                     "hidden": len((self.settings.get("layout") or {}).get("hidden", [])), "layout": bool(self.settings.get("layout"))}
         m = re.fullmatch(r"image/([0-9a-f]{32})/(card|back)", path)
         if m:
             return self.jellyfin.image(m[1], m[2]) or (b"", "image/png")
+        m = re.fullmatch(r"game-image/(\d{1,10})", path)
+        if m:
+            return self.steam.image(m[1]) or (b"", "image/png")
         m = re.fullmatch(r"photo/(\d+)", path)
         if m:
             files = self.photo_list()
@@ -425,6 +508,29 @@ class Extras:
             if act == "disconnect":
                 self.settings.set("jellyfin", None)
                 return {"ok": True}
+        if path == "welcome":
+            self.settings.set("welcomed", True)
+            return {"ok": True}
+        if path == "game":
+            if self.hub.demo:
+                return {"demo": True}
+            game = str(body.get("id"))
+            if not re.fullmatch(r"[0-9]{1,10}", game):
+                return {"error": "That game isn't installed."}
+            return self.hub.open("steam", f"steam://rungameid/{game}")
+        if path == "bluetooth":  # scan, stop, pair, connect, disconnect, forget
+            if self.hub.demo:
+                self.demo_state["scanning"] = act == "scan"
+                changes = {"pair": (True, True), "connect": (True, True), "disconnect": (True, False), "forget": (False, False)}
+                if act in changes:
+                    self.demo_state.setdefault("bluetooth", {})[body.get("id")] = changes[act]
+                return {"ok": True}
+            return self.bt.act(act, body.get("id"))
+        if path == "update":  # install, restart
+            if self.hub.demo:
+                self.demo_state["update"] = "done" if act == "install" else "idle"
+                return {"ok": True}
+            return self.updates.act(act)
         if path == "play":
             if self.hub.demo:
                 return {"demo": True}
