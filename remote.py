@@ -106,6 +106,8 @@ class Remote:
 
     def control(self, action):
         """What the TV's own settings page asks for"""
+        if self.extras.profiles.limited and action != "close":
+            return {"error": "That isn't part of this profile."}
         if action == "pair":  # the pairing screen is open
             try:
                 self.start()

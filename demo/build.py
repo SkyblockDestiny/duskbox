@@ -46,7 +46,7 @@ def main(out):
                     break
                 except OSError:
                     time.sleep(.25)
-            data = {p: ask(p) for p in ("state", "apps", "stats", "options", "shelf", "games", "glance", "glance?full=1", "bluetooth", "update", "sharing", "machines", "adblock", "store-server")}
+            data = {p: ask(p) for p in ("state", "apps", "stats", "options", "shelf", "games", "glance", "glance?full=1", "bluetooth", "update", "sharing", "machines", "adblock", "store-server", "profiles", "storage")}
         finally:
             demo.terminate()
             demo.wait()
@@ -62,7 +62,7 @@ def main(out):
 <meta property="og:url" content="{PAGE}"><meta property="og:image" content="{PAGE}social-preview.png"><meta name="twitter:card" content="summary_large_image">
 <script src="recorded.js"></script><script src="site.js"></script>
 </head>"""
-    for old, new in (("</head>", head), ('"/features.js"', '"features.js"'), ('"/ambient.js"', '"ambient.js"'), ('"/logo.svg"', '"logo.svg"')):
+    for old, new in (("</head>", head), ('"/features.js"', '"features.js"'), ('"/alerts.js"', '"alerts.js"'), ('"/profiles.js"', '"profiles.js"'), ('"/storage.js"', '"storage.js"'), ('"/ambient.js"', '"ambient.js"'), ('"/logo.svg"', '"logo.svg"')):
         assert page.count(old) == 1, old
         page = page.replace(old, new)
     (out / "index.html").write_text(page)
@@ -72,7 +72,7 @@ def main(out):
         features = features.replace(old, new)
     (out / "features.js").write_text(features)
     (out / "recorded.js").write_text(f"const RECORDED={recorded};\n")
-    for f in ("ambient.js", "logo.svg", "demo/site.js", "docs/social-preview.png"):
+    for f in ("storage.js", "ambient.js", "alerts.js", "profiles.js", "logo.svg", "demo/site.js", "docs/social-preview.png"):
         shutil.copy(ROOT / f, out)
 
 

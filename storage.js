@@ -1,0 +1,125 @@
+// Drives, mirrors, people and turning file sharing on. Opened from the File sharing page in features.js, whose helpers it uses.
+Object.assign(ICONS,{
+ drive:S('<rect x="3" y="6" width="18" height="12" rx="2.500"/><path d="M7 14.500h5M17 14.500h.01"/>'),
+ people:S('<circle cx="9" cy="8.500" r="3.500"/><path d="M2.500 19.500a6.500 6.500 0 0 1 13 0M15.500 5.300a3.500 3.500 0 0 1 0 6.400M18 14.200a6.500 6.500 0 0 1 3.500 5.300"/>')
+});
+const STORAGE='Drives and people';
+const room=n=>n>=1e12?(n/1e12).toFixed(1).replace('.0','')+' TB':Math.round(n/1e9)+' GB';
+const driveName=d=>d.model||'Drive without a name';
+const driveFacts=d=>[room(d.size),d.link].filter(Boolean).join(', ');
+const driveFull=d=>`${driveName(d)} (${driveFacts(d)})`;
+
+// Asks for the newest state. A sleeping drive can take a while to answer, so after a moment the page says so
+async function storageNow(title,up){
+  let ok=still();const slow=setTimeout(()=>{if(ok()){view(title,[say('Looking at the drives…'),row(button('pill','Back',up))],{up});ok=still()}},400);
+  const s=await api('storage',0,95);clearTimeout(slow);if(!ok())return;
+  if(s.error)return void tellView(title,s.error,up);
+  return s;
+}
+const driveState=(d,s)=>s.copy?.state=='working'&&s.copy.name==d.name?`Copying, ${Math.round(s.copy.percent)}%`:!d.open?(d.mirror?'A drive is missing':'Not connected'):d.missing?'A drive is missing':
+  d.errors||d.failing?'Reporting errors':`${room(d.free)} free${d.mirror?' · Mirrored':''}`;
+
+async function storage(up,at){
+  const s=await storageNow(STORAGE,up);if(!s)return;
+  const list=el('div','list'),here=id=>()=>storage(up,id),add=(id,...a)=>{const b=setting(...a);b.dataset.id=id;list.append(b)};
+  if(!s.on)add('share','files','Turn on file sharing','',()=>choosePassword('Turn on file sharing','for the shared folders',here('share'),password=>
+    storageDo('Turn on file sharing',{action:'share',password},'Turning it on. This can take a few minutes, and you can leave this page.','It’s on. On other devices, sign in as “family” with the password you just chose.',up,here('share'))));
+  for(const d of s.mine)add('d-'+d.name,'drive',d.name,driveState(d,s),()=>drivePage(d.name,here('d-'+d.name)));
+  add('new','drive','Add a drive',s.found.length?`${s.found.length} found`:'',()=>addDrive(here('new')));
+  if(s.on)add('people','people','People',s.people.length?`family and ${s.people.length} more`:'family',()=>logins(here('people')));
+  view(STORAGE,[list,row(button('pill','Done',up))],{up,first:[...list.children].find(b=>b.dataset.id==at)});
+}
+
+// Starts a change, waits for it and says how it went. again: where to go when it was refused
+async function storageDo(title,body,doing,good,done,again=done){
+  const ok=still(),r=await api('storage',body);if(!ok())return;
+  if(r.error)return tellView(title,r.error,again);
+  const text=say(doing),timer=setInterval(async()=>{const j=await api('storage-status');if(!text.isConnected||j.error||j.state=='working')return;clearInterval(timer);
+    j.state=='failed'?tellView(title,j.message,again):typeof good=='string'?tellView(title,good,done):good()},1000);
+  view(title,[text,el('div','wait','<i></i>'),row(button('pill','Back',done))],{up:done,onclose:()=>clearInterval(timer)});
+}
+// A page to type one thing on. fit: turns what was typed into what gets used, or nothing if it isn't right yet
+function typePage(title,{text,placeholder,wrong,yes='Next'},fit,up,next){
+  const split=el('div','split'),side=el('div'),told=say('','bad'),go=()=>{const v=fit(t.value());v?next(v):told.textContent=wrong};told.setAttribute('role','status');
+  const t=typer(placeholder,()=>{told.textContent=''},go);
+  side.append(say(text),told,row(button('pill',yes,go),button('pill','Cancel',up)));split.append(t.wrap,side);view(title,[split],{first:t.first,up});typing=t;hints();
+}
+const chooseName=(title,up,next)=>typePage(title,{text:'Give it a short name, such as Films. It shows up under that name in Drives.',placeholder:'Name',wrong:'Use 1 to 16 letters and numbers.'},
+  v=>{v=v.replace(/\s+/g,'-');return/^[a-z0-9_][a-z0-9_-]{0,15}$/i.test(v)&&v[0].toUpperCase()+v.slice(1)},up,next);
+const choosePassword=(title,what,up,next)=>typePage(title,{text:`Choose a password ${what}. It shows while you type, so you can check it. Remember it: it can’t be looked up later, only changed.`,placeholder:'8 letters or numbers, or more',
+  wrong:'That’s too short. Use at least 8 letters or numbers.',yes:'Use this password'},v=>v.length>=8&&v,up,next);
+
+// ---------- one drive ----------
+async function drivePage(name,up){
+  const s=await storageNow(name,up);if(!s)return;
+  const d=s.mine.find(d=>d.name==name);if(!d)return tellView(name,'It isn’t there any more.',up);
+  const again=()=>drivePage(name,up),busy=s.copy?.state=='working'&&s.copy.name==name,broken=d.mirror&&(d.missing||!d.open);
+  const text=busy?'Everything is being copied to its new drive.':broken?`One of its two drives is missing or broken. Your files are still on the other one${d.open?'':', but can’t be opened until you replace it'}. Put a new, empty drive in the PC, then replace the broken one here.`:
+    !d.open?'It isn’t connected, or can’t be opened. Check its cable and power, then restart the PC.':
+    d.errors||d.failing?'It’s reporting errors, so it may break soon. Copy anything important to another drive.':
+    d.mirror?'Everything is on both of its drives, so your files survive if one breaks.':'It’s one drive. If it breaks, its files are gone, unless you have a backup.';
+  view(name,[say(text),...(d.open?[say(`${room(d.free)} free of ${room(d.size)}`,'small')]:[]),...(d.models.length?[say(`Connected: ${d.models.join(' and ')}`,'small')]:[]),
+    row(...(busy?[button('pill','See how far it is',()=>copying(name,again))]:s.unfinished==name?[button('pill','Continue copying',()=>storageDo(name,{action:'continue'},'Continuing…',()=>copying(name,again),again))]:
+      broken?[button('pill','Replace the broken drive',()=>newMirrorDrive(name,again))]:[]),button('pill','Back',up))],{up});
+}
+async function newMirrorDrive(name,up){
+  const title=`New drive for ${name}`,s=await storageNow(title,up);if(!s)return;
+  const free=s.found.filter(d=>d.use=='empty'),again=()=>newMirrorDrive(name,up);
+  if(!free.length)return tellView(title,'No empty drive found. Put one in the PC that is completely empty, and at least as big as the old one.',up);
+  pickDrive(title,'Choose the new one. It has to be at least as big as the old one.',free,up,d=>confirmView(`Use it for ${name}?`,`${driveFull(d)} becomes part of ${name}. It is prepared first, and that can’t be undone.`,'Replace',
+    ()=>storageDo(title,{action:'replace',name,drive:d.id},'Getting ready…',()=>copying(name,up),up),again));
+}
+function copying(name,up){
+  const text=say('Copying everything to the new drive.'),bar=el('div','stat');bar.style.cssText='width:48rem;font-size:1.6rem;margin-top:2rem';
+  const look=async()=>{
+    const {copy:c}=await api('storage-status');if(!text.isConnected||!c)return;
+    if(c.state=='done')return tellView(name,'Done. Everything is on two drives again.',up);
+    if(c.state=='failed')return tellView(name,c.message,up);
+    const n=Math.round(c.percent);put(bar,`<span>${n<100?'Copied':'Checking'}</span><i style="--v:${n}%"></i><em>${n}%</em>`);
+  },timer=setInterval(look,2000);
+  view(name,[text,bar,say('This can take hours. You can leave this page and keep using your files, but keep the PC on.','small'),row(button('pill','Back',up))],{up,onclose:()=>clearInterval(timer)});look();
+}
+
+// ---------- adding drives ----------
+function pickDrive(title,text,drives,up,next,extra=[]){
+  const list=el('div','list');
+  for(const d of drives)list.append(setting('drive',driveName(d),`${driveFacts(d)} · ${d.use=='empty'?'Empty':d.use=='files'?'Has files':'Can’t be used'}`,()=>next(d)));
+  list.append(...extra);view(title,[say(text),list,row(button('pill','Back',up))],{up});
+}
+async function addDrive(up){
+  const title='Add a drive',s=await storageNow(title,up);if(!s)return;
+  const again=()=>addDrive(up),empty=s.found.filter(d=>d.use=='empty');
+  if(!s.found.length)return tellView(title,'No new drive found. Plug one in, wait a few seconds and look again.',up);
+  pickDrive(title,'These are connected, but not in use yet.',s.found,up,d=>d.use=='files'?withFiles(d,again,up):d.use=='empty'?prepareDrives([d],again,up):
+    tellView(driveName(d),`${driveFull(d)} can’t be used. ${d.why} Nothing here ever erases a drive that isn’t empty. If you don’t need what is on it, clear it on a computer first.`,again),
+    empty.length>1?[setting('drive','Make a mirror','Two empty drives',()=>mirrorOf(empty,again,up))]:[]);
+}
+const withFiles=(d,up,done)=>chooseName('Name this drive',up,name=>confirmView(`Add it as ${name}?`,`${driveFull(d)}${d.label?`, called “${d.label}”,`:''} opens as ${name} in Drives. The files on it stay as they are.`,'Add it',
+  ()=>storageDo(name,{action:'add',name,drive:d.id},'Opening it…',`Done. It’s in Drives, as ${name}.`,done,up),up));
+function mirrorOf(empty,up,done){
+  const again=()=>mirrorOf(empty,up,done);
+  pickDrive('Make a mirror','Both drives hold the same files, so nothing is lost if one breaks. Choose the first one.',empty,up,a=>
+    pickDrive('Make a mirror',`With ${driveFull(a)}. Choose the second one. If they differ in size, the smaller one counts.`,empty.filter(d=>d.id!=a.id),again,b=>prepareDrives([a,b],again,done)));
+}
+const prepareDrives=(drives,up,done)=>chooseName(drives[1]?'Name the mirror':'Name this drive',up,name=>confirmView(`Prepare ${drives[1]?'two drives':'this drive'} as ${name}?`,
+  `${drives.map(driveFull).join(' and ')} will be prepared for Duskbox${drives[1]?', as one mirror':''}. This can’t be undone. Check that ${drives[1]?'these are the drives':'this is the drive'} you mean.`,'Prepare',
+  ()=>storageDo(name,drives[1]?{action:'mirror',name,drive:drives[0].id,second:drives[1].id}:{action:'prepare',name,drive:drives[0].id},'Preparing. This can take a minute.',`Done. It’s in Drives, as ${name}.`,done,up),up));
+
+// ---------- people ----------
+async function logins(up,at){
+  const s=await storageNow('People',up);if(!s)return;
+  const list=el('div','list'),here=id=>()=>logins(up,id),add=(id,...a)=>{const b=setting(...a);b.dataset.id=id;list.append(b)};
+  add('family','people','family','The shared folders',()=>newPassword('family',here('family')));
+  for(const p of s.people)add(p,'people',p,'Has a private folder',()=>person(p,here(p)));
+  add('+','people','Add someone','',()=>typePage('Add someone',{text:'Type the name they will sign in with. They get their own password and a private folder, next to the shared ones.',placeholder:'Name',wrong:'Use 2 to 16 letters and numbers, starting with a letter.'},
+    v=>/^[a-z][a-z0-9]{1,15}$/i.test(v)&&v.toLowerCase(),here('+'),name=>choosePassword(`Password for ${name}`,`for ${name}`,here('+'),password=>
+      storageDo(name,{action:'add-person',name,password},'Adding them…',`Done. ${name} can sign in now, and has a private folder called ${name}.`,here(name),here('+')))));
+  view('People',[list,row(button('pill','Done',up))],{up,first:[...list.children].find(b=>b.dataset.id==at)});
+}
+const newPassword=(name,up)=>choosePassword(`New password for ${name}`,name=='family'?'for the shared folders':`for ${name}`,up,password=>
+  storageDo(name,{action:'password',...(name!='family'&&{name}),password},'Changing it…','The password was changed. Devices that remember the old one ask for the new one.',up));
+function person(name,up){
+  const again=()=>person(name,up);
+  view(name,[say(`${name} signs in with their own password. They see the shared folders, and a private folder called ${name}.`),row(button('pill','Change the password',()=>newPassword(name,again)),
+    button('pill','Remove',()=>confirmView(`Remove ${name}?`,'They can’t sign in any more. Their files stay on this PC.','Remove',()=>storageDo(name,{action:'remove-person',name},'Removing…',`${name} was removed. Their files are still in the People folder.`,up),again)),button('pill','Back',up))],{up});
+}

@@ -32,6 +32,8 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 | **Games** | Your recent Steam games on the home screen, Epic Games with a Rocket League tile, and RetroArch |
 | **App library** | Thousands of apps from Flathub, with icons, categories and search |
 | **Continue watching and search** | Pick up any Jellyfin film or episode, and search apps and your library at once |
+| **Profiles** | Everyone gets their own home screen, wallpaper, weather, Jellyfin account and streaming site sign-ins |
+| **Kids mode** | Only the apps you choose, a daily time limit, and a PIN for everything else |
 | **Casting** | AirPlay from Apple devices, the cast button in the YouTube, Spotify and Jellyfin apps, and FCast on Android |
 | **Phone remote** | D-pad, touchpad, live typing and volume, with no app to install |
 | **Work mode** | A full Linux desktop, one tile away |
@@ -43,6 +45,7 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 | **Safe storage** | Mirrored drives, repair when one breaks, and hourly snapshots. Get deleted files back from the TV, with the controller |
 | **Backups** | An encrypted copy every night on another drive or computer, and a warning on the TV if one fails |
 | **Server apps** | Immich for phone photos, Home Assistant, AdGuard Home, Paperless-ngx, Kavita, Mealie and more, installed from the TV |
+| **Phone alerts** | A failing drive, a backup that stopped or overheating reaches your phone through the free ntfy app. Off until you turn it on, and messages never contain names, files or addresses |
 | **Ad blocking** | In the browser, and for every device on your Wi-Fi |
 | **Virtual machines** | Run Windows or another Linux beside it, with a web control panel and nightly backups |
 | **Remote access** | SSH, Tailscale, and game streaming with Sunshine and Moonlight |
@@ -151,7 +154,7 @@ Open the control panel, then **Settings**:
 - **Ad blocker:** on by default in the browser, and off on streaming sites, because several refuse to play with one.
 - **Weather:** pick your town. Only its coordinates are sent, to [Open-Meteo](https://open-meteo.com).
 - **Controllers and headphones:** pair and connect Bluetooth devices.
-- **File sharing:** shows how to open the shared folders from your other devices. `bash nas.sh` also adds drives, mirrors, people and Time Machine: see the [guide](docs/INSTALL.md#5-share-files-at-home).
+- **File sharing:** shows how to open the shared folders from your other devices. **Drives and people** adds drives and mirrors, replaces a broken drive, turns sharing on and gives people their own login. `bash nas.sh` does the same in a terminal, and Time Machine: see the [guide](docs/INSTALL.md#5-share-files-at-home).
 - **Cast to this TV:** how to send things here from each kind of phone.
 - **Virtual machines:** start, stop and open them on the TV. Set them up with `bash vm.sh setup`.
 - **Updates:** Duskbox updates itself while nobody uses the TV, and tells you what changed. It only installs versions that passed every test on GitHub, and goes back to the old one if something goes wrong. You can turn this off.
@@ -182,6 +185,8 @@ Edit that copy, then restart. The first five apps go in the dock.
 
 **Is it safe to leave on?** The home screen can only be reached from the PC itself, shared files only from your home network and Tailscale, and the phone remote is off until you turn it on. The PC does sign in by itself, so anyone holding the controller is using your account.
 
+**Is kids mode safe?** It's a fence, not a safe. It holds with a controller or the phone remote. But the PC signs in by itself, so someone with a keyboard who knows computers can get around it. Inside an app, that app's own rules apply.
+
 **What does it send out?** Nothing about you to this project. It asks GitHub for updates, Flathub for apps, and [Open-Meteo](https://open-meteo.com) for the weather if you turn that on.
 
 **Why isn't Netflix in 4K?** Netflix, Disney+ and similar services often limit Linux to 720p or 1080p. Jellyfin and YouTube have no such limit.
@@ -195,6 +200,8 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `index.html` | The home screen |
 | `server.py` | Opens apps, switches windows and reads server stats. Only this PC can reach it |
 | `features.js`, `extras.py` | Search, Continue watching, sound, weather, layout |
+| `alerts.py`, `alerts.js` | Phone alerts, and the frame rate display for games |
+| `profiles.py`, `profiles.js` | Profiles for everyone at home, and kids mode |
 | `remote.py`, `remote.html` | The phone remote |
 | `pad.py` | Turns the controller into whatever each app understands |
 | `system.py`, `steam.py`, `bluetooth.py`, `bus.py` | Health, updates, your games, pairing, and news from KDE about open windows |
@@ -203,7 +210,8 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `adblock.sh` | The browser's ad blocker, uBlock Origin Lite |
 | `duskbox` | The terminal command: `duskbox doctor` checks your setup and explains what to fix |
 | `recover.py` | Getting deleted files back from the TV |
-| `nas.sh`, `nas-care` | File sharing, drives, mirrors and people; hourly snapshots and drive checks |
+| `nas.sh`, `nas-care` | File sharing, drives, mirrors and people in a terminal; hourly snapshots and drive checks |
+| `storage.js`, `storage.py`, `nas-tool` | The same from the TV. `nas-tool` is the part that runs as root, for both |
 | `backup.sh` | Encrypted nightly backups with restic, and getting files back |
 | `vm.sh`, `vm-backup.sh`, `machines.py` | Virtual machines, containers and their backups |
 | `controller/` | Chrome extension that adds TV navigation to streaming sites. It sends nothing anywhere |

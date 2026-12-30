@@ -1,0 +1,738 @@
+#!/usr/bin/python3 -I
+"""Drives, mirrors, people and file sharing, for nas.sh and the TV. Installed as /usr/local/sbin/duskbox-storage.
+The TV runs it as root without a password, so any program of the owner can too. It therefore does only what is listed here:
+  drives                    what is connected, and what is in use, as JSON
+  add ID NAME               opens a drive that already has files, as Drives/NAME
+  prepare NAME ID [ID]      prepares one empty drive, or two as a mirror
+  replace NAME ID           puts an empty drive in a mirror, in place of the missing one. "continue" picks it up after a power cut
+  share                     turns file sharing on          (password on stdin)
+  password [PERSON]         changes a password             (password on stdin)
+  add-person PERSON         a login with a private folder  (password on stdin)
+  remove-person PERSON      takes a login away. The files stay
+  settings                  writes the sharing settings again
+ID comes from the list, never a device name. A drive that isn't completely blank is never prepared, and nothing can change that."""
+import ctypes, fcntl, grp, hashlib, json, os, pwd, re, stat, subprocess, sys, tempfile, time
+from contextlib import contextmanager
+from pathlib import Path
+
+ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"}
+ME, CARE = "/usr/local/sbin/duskbox-storage", "/usr/local/sbin/duskbox-care"
+ETC, PROC, SYS = Path("/etc"), Path("/proc"), Path("/sys/class/block")
+PRIVATE = Path("/run/duskbox-storage")    # only root can enter it
+REPORT = Path("/run/duskbox/mirror.json")  # how far a replacement is. Everyone may read it
+JOB = Path("/var/lib/duskbox/mirror.json")  # the replacement that is under way, so that it can go on after a power cut
+UNIT = "duskbox-mirror"
+NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,15}")
+PERSON = re.compile(r"[a-z][a-z0-9]{1,15}")
+ID = re.compile(r"[0-9a-f]{16}")
+UUID = re.compile(r"[0-9A-Fa-f][0-9A-Fa-f-]{3,35}")
+DISK = re.compile(r"/dev/(sd[a-z]+|nvme\d+n\d+|mmcblk\d+|vd[a-z]+|loop\d+)", re.A)  # loop: only checks/drives.sh, because lsblk doesn't call those disks
+PART = re.compile(DISK.pattern + r"p?\d*", re.A)
+FAMILY = "family"  # what people type to connect. It can open the shared folders and nothing else on this PC
+TAKEN = {"shared", "media", "drives", "timemachine", "global", "homes", "printers", "ipc", "print", FAMILY}
+KINDS = {"ext4": "ext4", "xfs": "xfs", "btrfs": "btrfs", "ntfs": "ntfs3", "exfat": "exfat"}
+SYSTEM = {"/", "/boot", "/boot/efi", "/efi", "/home", "/usr", "/var", "/srv", "/opt", "[SWAP]"}
+# nofail: the PC still starts when the drive is missing. nosuid and nodev: a program or device file on a drive can't make anyone root
+OPTIONS = "nofail,x-systemd.device-timeout=10s,noatime,nosuid,nodev"
+NOSUID, NODEV, NOATIME, BIND = 2, 4, 1024, 4096
+FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+MIB = 1 << 20
+GONE = "That drive isn't there any more. Look at the list again."
+
+
+class No(Exception):
+    """A reason to stop, in words for the person at the TV"""
+
+
+owner = None  # who the shared folders belong to: the person who called sudo
+
+
+def run(*cmd, ok=(0,), timeout=300, stdin=None, **kw):
+    """Runs a program with nothing from the caller's surroundings, and gives back what it said"""
+    r = subprocess.run([str(c) for c in cmd], env=ENV, input=stdin or "", capture_output=True, text=True, errors="replace", timeout=timeout, **kw)
+    if ok and r.returncode not in ok:
+        raise subprocess.CalledProcessError(r.returncode, cmd[0], r.stdout, r.stderr)
+    return r
+
+
+def as_owner(*cmd):
+    """Anything inside the owner's folders is done as the owner, so a link there leads nowhere they couldn't go themselves"""
+    return run(*cmd, user=owner.pw_uid, group=owner.pw_gid, extra_groups=[], umask=0o022, cwd="/")
+
+
+def read(f):
+    try:
+        return Path(f).read_text(errors="replace")
+    except FileNotFoundError:
+        return ""
+
+
+def put(f, text, mode=0o644):
+    """Replaces a file in one go, so a power cut can't leave half of one"""
+    with tempfile.NamedTemporaryFile("w", dir=f.parent, prefix=f".{f.name}.", delete=False) as new:
+        new.write(text)
+        new.flush()
+        os.fsync(new.fileno())
+    os.chmod(new.name, mode)
+    os.replace(new.name, f)
+
+
+def install(*packages):
+    r = subprocess.run(["apt-get", "-o", "DPkg::Lock::Timeout=600", "install", "-y", "--no-install-recommends", *packages], env=ENV, stdin=subprocess.DEVNULL, stdout=sys.stderr, timeout=3000)
+    if r.returncode:
+        raise No("Something it needs couldn't be downloaded. Check the internet connection and try again.")
+
+
+# ---------- which drives there are ----------
+
+def words(text):
+    """Labels and models can hold anything, so only plain characters pass"""
+    return re.sub(r"\s+", " ", re.sub(r"[^\w .()+-]", "", str(text or ""))).strip()[:40]
+
+
+def walk(nodes):
+    for n in nodes:
+        yield n
+        yield from walk(n.get("children") or [])
+
+
+def tree():
+    return json.loads(run("lsblk", "--json", "--bytes", "--paths", "-o", "PATH,TYPE,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINTS,PTTYPE,RO,MODEL,SERIAL,TRAN").stdout)["blockdevices"]
+
+
+def spots(node):
+    return [m for n in walk([node]) for m in n["mountpoints"] or [] if m]
+
+
+def look(found=None):
+    """Every drive, and what it may be used for: "empty", "files", "no" (and why), or "busy" when this PC already uses it"""
+    found, fstab, out = tree() if found is None else found, read(ETC / "fstab"), []
+    mounted = {n["uuid"] for n in walk(found) if n["uuid"] and spots(n)}  # a mirror shows as mounted on only one of its drives
+    busy = lambda n: any(spots(n)) or any(x["uuid"] and (x["uuid"] in mounted or x["uuid"] in fstab) for x in walk([n]))
+    for d in found:
+        if d["type"] != "disk" or not DISK.fullmatch(d["path"]) or not int(d["size"] or 0):
+            continue
+
+        def entry(n, use, why=""):
+            key = "|".join(str(x or "") for x in (n["path"], n["size"], d["model"], d["serial"]))
+            out.append({"id": hashlib.sha256(key.encode()).hexdigest()[:16], "dev": n["path"], "size": int(n["size"]), "model": words(d["model"]),
+                        "link": {"usb": "USB", "nvme": "NVMe", "sata": "SATA", "ata": "SATA", "mmc": "card"}.get(d["tran"], ""), "fs": n["fstype"] or "", "uuid": n["uuid"] or "",
+                        "label": words(n["label"]), "use": use, "why": why})
+        parts = list(walk(d.get("children") or []))
+        if set(spots(d)) & SYSTEM:
+            entry(d, "busy", "This PC runs from it.")
+        elif busy(d) and not parts:
+            entry(d, "busy", "It is in use.")
+        elif parts:
+            good = [p for p in parts if p["type"] == "part" and not p.get("children") and p["fstype"] in KINDS and not p["ro"] and not busy(p)]
+            entry(d, "busy" if good or busy(d) else "no", "It has partitions, so it isn't empty.")
+            for p in good:
+                entry(p, "files")
+        elif d["fstype"] in KINDS and not d["ro"]:
+            entry(d, "files")
+        elif d["fstype"] or d["pttype"]:
+            entry(d, "no", "It isn't empty, and what is on it can't be opened here.")
+        else:
+            why = trouble(d["path"])
+            entry(d, "no" if why else "empty", why)
+    return out
+
+
+@contextmanager
+def turn():
+    """Looking at a drive holds it for a moment, so two that look at once would each find it in use"""
+    PRIVATE.mkdir(mode=0o700, exist_ok=True)
+    with open(PRIVATE / "turn", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def trouble(dev):
+    with turn():
+        return why_not(dev)
+
+
+def why_not(dev):
+    """Why this drive may not be prepared, or nothing if it is completely blank. Asks the kernel and the drive itself, not lsblk"""
+    name = dev.removeprefix("/dev/")
+    try:
+        if not DISK.fullmatch(dev) or not stat.S_ISBLK(os.lstat(dev).st_mode):
+            return "That isn't a drive."
+        if (SYS / name / "partition").exists() or any((SYS / name).glob(f"{name}*/partition")):
+            return "It has partitions, so it isn't empty."
+        if any((SYS / name / "holders").iterdir()) or dev in [m[1] for m in mounts()] or re.search(rf"^{re.escape(dev)}\s", read(PROC / "swaps"), re.M):
+            return "It is in use."
+        fd = os.open(dev, os.O_RDONLY | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC)  # fails while anything else in the kernel uses it, such as RAID, LVM or a mirror
+    except OSError as err:
+        return "It is in use." if err.errno == 16 else "It can't be read. It may be broken."
+    try:
+        size = os.lseek(fd, 0, os.SEEK_END)
+        if size < 200 * MIB:
+            return "It is too small."
+        for at in (0, size - MIB):  # some encrypted drives, such as VeraCrypt's, can only be told by this
+            got = os.pread(fd, MIB, at)
+            if len(got) != MIB or got[:1] not in (b"\0", b"\xff") or got != got[:1] * MIB:
+                return "It isn't completely blank."
+    except OSError:
+        return "It can't be read. It may be broken."
+    finally:
+        os.close(fd)
+    signs, probe = run("wipefs", "--no-act", dev, ok=()), run("blkid", "--probe", dev, ok=())
+    if signs.returncode or signs.stdout.strip() or probe.returncode != 2 or probe.stdout.strip():  # 2: nothing found
+        return "It isn't empty."
+    return ""
+
+
+def pick(key, use):
+    """The drive with this id, if it is there right now and may be used this way"""
+    d = next((d for d in look() if d["id"] == key), None)
+    if not d:
+        raise No(GONE)
+    if d["use"] != use:
+        raise No(f"That drive can't be used. {d['why'] or ('It has files on it.' if d['use'] == 'files' else 'It is empty, so it has to be prepared first.')}")
+    return d
+
+
+# ---------- opening them ----------
+
+def mounts():
+    """Folder, device and filesystem of everything that is open, by the kernel's own names"""
+    out = []
+    for line in read(PROC / "self/mountinfo").splitlines():
+        left, right = line.split(" - ", 1)
+        out.append((re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), left.split()[4]), *right.split()[1::-1]))
+    return out
+
+
+def is_open(folder):
+    return any(m[0] == str(folder) for m in mounts())
+
+
+def syscall(name, *args):
+    libc = ctypes.CDLL(None, use_errno=True)
+    if getattr(libc, name)(*args):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
+def mount(source, target, kind, flags=NOSUID | NODEV | NOATIME, data=""):
+    syscall("mount", *(os.fsencode(str(x)) for x in (source, target, kind)), ctypes.c_ulong(flags), data.encode())
+
+
+def umount(target):
+    syscall("umount2", os.fsencode(str(target)), 8)  # 8: not through a link
+
+
+@contextmanager
+def drives():
+    """The owner's Drives folder, held open. The owner can swap folders for links at any moment, so from here on root only goes
+    through what is held open, never through the path"""
+    if os.path.realpath(owner.pw_dir) != owner.pw_dir:
+        raise No("Your home folder is a link, so drives can't be added there.")
+    as_owner("mkdir", "-p", "--", f"{owner.pw_dir}/Drives")
+    home = os.open(owner.pw_dir, FOLDER)
+    try:
+        fd = os.open("Drives", FOLDER, dir_fd=home)
+    except OSError:
+        raise No("Your Drives folder isn't a normal folder.") from None
+    finally:
+        os.close(home)
+    try:
+        if os.fstat(fd).st_uid != owner.pw_uid:
+            raise No("Your Drives folder isn't a normal folder.")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def spot(folder, name, new=False):
+    """The empty folder inside Drives where a drive gets opened. It is root's own, so nothing lands on the system drive while the drive is missing"""
+    if new:
+        try:
+            os.mkdir(name, 0o755, dir_fd=folder)
+        except FileExistsError:
+            raise No(f"There already is something called {name}. Choose another name.") from None
+    try:
+        try:
+            fd = os.open(name, FOLDER, dir_fd=folder)
+        except OSError:
+            raise No(f"The folder for {name} isn't there any more.") from None
+        try:
+            here = os.fstat(fd)
+            if here.st_uid or here.st_dev != os.fstat(folder).st_dev or os.listdir(fd):
+                raise No(f"The folder for {name} was changed, so it was left alone.")
+            yield fd
+        finally:
+            os.close(fd)
+    except BaseException:
+        if new:
+            try:
+                os.rmdir(name, dir_fd=folder)
+            except OSError:
+                pass
+        raise
+
+
+@contextmanager
+def privately(dev, kind, data="", keep=False):
+    """Opens a drive where only root can see it"""
+    at = PRIVATE / ("mirror" if keep else "new")
+    at.mkdir(mode=0o700, exist_ok=True)
+    if is_open(at):
+        umount(at)
+    try:
+        mount(dev, at, kind, data=data)
+    except OSError as err:
+        print(err, file=sys.stderr)
+        raise No("The drive couldn't be opened. If it comes from a Windows PC, shut Windows down completely first." if kind == "ntfs3" else "The drive couldn't be opened. It may be damaged.") from None
+    try:
+        yield at
+    except BaseException:
+        keep = False
+        raise
+    finally:
+        if not keep:
+            umount(at)
+
+
+def rows():
+    """The drives in Drives, from fstab: name -> uuid and filesystem"""
+    out = {}
+    for line in read(ETC / "fstab").splitlines():
+        f = line.split()
+        at = Path(f[1].replace("\\040", " ")) if len(f) > 3 and f[0].startswith("UUID=") else None
+        if at and str(at.parent) == f"{owner.pw_dir}/Drives" and NAME.fullmatch(at.name) and UUID.fullmatch(f[0][5:]):
+            out[at.name] = f[0][5:], f[2]
+    return out
+
+
+def probe(dev):
+    """Filesystem and id, straight from the drive"""
+    got = dict(line.split("=", 1) for line in run("blkid", "--probe", "--output", "export", dev).stdout.splitlines() if "=" in line)
+    if got.get("TYPE") not in KINDS or not UUID.fullmatch(got.get("UUID", "")):
+        raise No("This drive has no id, so it can't be added safely.")
+    return got["TYPE"], got["UUID"]
+
+
+def attach(folder, at, name, dev, new=False):
+    """Opens a drive in its folder, now and at every start"""
+    fs, uuid = probe(dev)
+    kind, fstab = KINDS[fs], read(ETC / "fstab")
+    if uuid in fstab:
+        raise No("That drive was added before.")
+    ids = f"uid={owner.pw_uid},gid={owner.pw_gid}" if fs in ("ntfs", "exfat") else ""
+    with privately(dev, kind, ids) as inside:
+        if not new and any(os.path.lexists(inside / p) for p in ("etc/passwd", "etc/shadow", "usr/bin", "@/etc", "@rootfs/etc")):
+            raise No("That drive holds a Linux system, so it was left alone.")
+        if not ids:
+            os.chown(inside, owner.pw_uid, owner.pw_gid, follow_symlinks=False)
+        mount(inside, f"/proc/self/fd/{at}", "none", BIND)  # keeps nosuid and nodev
+    try:
+        put(ETC / "fstab.before-duskbox", fstab)
+        place = f"{owner.pw_dir}/Drives/{name}".replace("\\", "\\134").replace(" ", "\\040").replace("\t", "\\011")
+        put(ETC / "fstab", fstab + ("" if fstab.endswith("\n") or not fstab else "\n") + f"UUID={uuid} {place} {kind} {OPTIONS}{',' + ids if ids else ''} 0 0\n")
+        run("systemctl", "daemon-reload")
+    except BaseException:
+        put(ETC / "fstab", fstab)
+        umount(f"/proc/self/fd/{folder}/{name}")
+        raise
+
+
+def add(key, name):
+    d = pick(key, "files")
+    with drives() as folder, spot(folder, name, new=True) as at:
+        attach(folder, at, name, d["dev"])
+
+
+def need_btrfs():
+    if run("sh", "-c", "command -v mkfs.btrfs", ok=()).returncode:
+        install("btrfs-progs")
+
+
+def prepare(name, *keys):
+    if len(set(keys)) != len(keys):
+        raise No("A mirror needs two different drives.")
+    devs = [pick(k, "empty")["dev"] for k in keys]
+    need_btrfs()
+    with drives() as folder, spot(folder, name, new=True) as at:
+        for dev in devs:  # once more, right before
+            why = trouble(dev)
+            if why:
+                raise No(f"Nothing was changed. {why}")
+        run("mkfs.btrfs", "-q", "-L", name, *(["-d", "raid1", "-m", "raid1"] if len(devs) == 2 else []), *devs, timeout=1200)  # without its "force" option, so it refuses too
+        run("udevadm", "settle", "--timeout=10", ok=())
+        run("btrfs", "device", "scan", *devs, ok=())
+        attach(folder, at, name, devs[0], new=True)
+
+
+# ---------- mirrors ----------
+
+def shown(uuid):
+    return run("btrfs", "filesystem", "show", uuid, ok=()).stdout
+
+
+def lost(show):
+    """Whether a drive is missing. A name can say "missing" too, so only the right lines count"""
+    return bool(re.search(r"^\s*(\*\*\*.*devices missing|devid .*missing)", show, re.M | re.I))
+
+
+def missing_id(at):
+    """The number of the drive that's gone: the one that is in the mirror's list but not in the PC"""
+    m = re.search(r"^missing.*ID: (\d+)", run("btrfs", "device", "usage", at).stdout, re.M | re.I)
+    return m and m[1]
+
+
+def working():
+    return run("systemctl", "is-active", UNIT, ok=()).stdout.strip() in ("active", "activating")
+
+
+def say(state, percent=0, message="", name=""):
+    REPORT.parent.mkdir(mode=0o755, exist_ok=True)
+    put(REPORT, json.dumps({"name": name, "state": state, "percent": percent, "message": message}))
+
+
+def start(job):
+    """Opens the mirror with the one drive it has, then copies in the background, which can take hours"""
+    name = job["name"]
+    with drives() as folder:
+        if is_open(f"{owner.pw_dir}/Drives/{name}"):
+            try:
+                umount(f"/proc/self/fd/{folder}/{name}")
+            except OSError:
+                raise No(f"Something is using {name}. Close it and try again.") from None
+        left = run("blkid", "-c", "/dev/null", "-t", f"UUID={job['uuid']}", "-o", "device", ok=()).stdout.split()
+        if not left or not PART.fullmatch(left[0]):
+            raise No(f"Neither drive of {name} was found.")
+        with spot(folder, name) as at, privately(left[0], "btrfs", "degraded", keep=True) as inside:
+            mount(inside, f"/proc/self/fd/{at}", "none", BIND)
+            if not missing_id(inside) and "% done" not in run("btrfs", "replace", "status", "-1", inside, ok=()).stdout and not JOB.exists():
+                raise No(f"No drive is missing from {name}. Nothing was changed.")  # it stays open, as it was
+            JOB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            put(JOB, json.dumps(job), 0o600)
+            say("working", name=name)
+            run("systemd-run", "--quiet", "--collect", f"--unit={UNIT}", "--description=Duskbox copies a mirror", "--property=Nice=10", ME, "work")
+
+
+def replace(name, key):
+    if working():
+        raise No("Another mirror is being repaired. Wait until that is finished.")
+    uuid, kind = rows().get(name, ("", ""))
+    if kind != "btrfs":
+        raise No(f"{name} isn't a mirror made with Duskbox.")
+    d = pick(key, "empty")
+    if is_open(f"{owner.pw_dir}/Drives/{name}") and not lost(shown(uuid)):
+        raise No(f"Both drives of {name} are connected. To swap a working one, turn the PC off, unplug it, and start again.")
+    JOB.unlink(missing_ok=True)
+    start({"name": name, "uuid": uuid, "drive": d["id"]})
+
+
+def go_on():
+    job = json.loads(read(JOB) or "{}")
+    if not job or working():
+        raise No("There is nothing to continue.")
+    if rows().get(job["name"], ("",))[0] != job["uuid"]:
+        JOB.unlink()
+        raise No("That mirror isn't there any more.")
+    start(job)
+
+
+def work():
+    """The long part, which only systemd starts"""
+    job, at = json.loads(read(JOB)), PRIVATE / "mirror"
+    name, copy = job["name"], None
+    status = lambda: re.search(r"([\d.]+)% done", run("btrfs", "replace", "status", "-1", at, ok=()).stdout)
+    try:
+        gone = missing_id(at)
+        if gone and not status():  # after a power cut, Linux continues by itself
+            d = pick(job["drive"], "empty")
+            why = trouble(d["dev"])
+            if why:
+                raise No(why)
+            copy = subprocess.Popen(["btrfs", "replace", "start", "-B", gone, d["dev"], str(at)], env=ENV, stdin=subprocess.DEVNULL)  # without -f, so it refuses a drive with files too
+            time.sleep(1)
+        while (now := status()) or copy and copy.poll() is None:
+            say("working", float(now[1]) if now else 0, name=name)
+            time.sleep(3)
+        if copy and copy.returncode or missing_id(at):
+            raise No("The copy didn't finish. The new drive has to be at least as big as the old one.")
+        # Whatever was written while a drive was missing exists only once, so give it its second copy
+        rest = subprocess.Popen(["btrfs", "balance", "start", "-dconvert=raid1,soft", "-mconvert=raid1,soft", "-sconvert=raid1,soft", "-f", str(at)], env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        while rest.poll() is None:
+            say("working", 100, name=name)
+            time.sleep(1)
+        if rest.returncode:
+            raise No("The new drive is in place, but not everything has two copies yet. Try again.")
+        end = "done", 100, ""
+    except Exception as err:
+        print(repr(err), file=sys.stderr)
+        end = "failed", 0, str(err) if isinstance(err, No) else "Something went wrong. Your files are still on the other drive."
+    try:
+        umount(at)
+    except OSError as err:
+        print(err, file=sys.stderr)
+    JOB.unlink(missing_ok=True)
+    run("systemctl", "start", "--no-block", "duskbox-care-hourly.service", ok=())  # a new report for the TV
+    say(*end, name=name)
+
+
+def report():
+    """Everything the TV shows about drives"""
+    found, mine = tree(), []
+    for name, (uuid, fs) in rows().items():
+        at = f"{owner.pw_dir}/Drives/{name}"
+        d = {"name": name, "fs": fs, "open": is_open(at), "size": 0, "free": 0, "mirror": False, "missing": False, "errors": 0,
+             "models": [words(x["model"]) or "A drive" for x in found if any(n["uuid"] == uuid for n in walk([x]))]}
+        if d["open"]:
+            use = os.statvfs(at)
+            d["size"], d["free"] = use.f_blocks * use.f_frsize, use.f_bavail * use.f_frsize
+        if fs == "btrfs":
+            show = shown(uuid)
+            d["mirror"] = "Total devices 2" in show or d["open"] and "Data, RAID1" in run("btrfs", "filesystem", "df", at, ok=()).stdout
+            d["missing"] = lost(show)
+            if d["open"]:
+                d["errors"] = sum(int(n) for n in re.findall(r"_errs\s+(\d+)", run("btrfs", "device", "stats", at, ok=()).stdout))
+        mine.append(d)
+    job = {} if working() else json.loads(read(JOB) or "{}")
+    return {"found": look(found), "mine": mine, "unfinished": job.get("name", "")}
+
+
+# ---------- file sharing ----------
+
+def people():
+    return [p for p in read(ETC / "samba/duskbox-people").split() if PERSON.fullmatch(p)]
+
+
+def share(name, folder, about, who):
+    return f"\n[{name}]\n   comment = {about}\n   path = {folder}\n   valid users = {who}\n   force user = {owner.pw_name}\n   read only = no\n   create mask = 0664\n   directory mask = 0775\n"
+
+
+def config():
+    home, who = owner.pw_dir, " ".join([FAMILY, *people()])
+    text = r"""# Written by Duskbox. The file from before is smb.conf.before-duskbox
+[global]
+   server role = standalone server
+   server string = Duskbox
+   workgroup = WORKGROUP
+   map to guest = never
+   # Home networks and Tailscale only, whatever the router does
+   hosts allow = 127. 10. 172.16.0.0/12 192.168. 169.254. 100.64.0.0/10 ::1 fe80::/10 fc00::/7
+   hosts deny = ALL
+   server min protocol = SMB3
+   server smb encrypt = desired
+   disable netbios = yes
+   smb ports = 445
+   load printers = no
+   disable spoolss = yes
+   # The avahi file this script writes does it instead
+   multicast dns register = no
+   log file = /var/log/samba/log.%m
+   max log size = 1000
+   # Files deleted over the network wait here for 30 days
+   recycle:repository = Deleted files
+   recycle:keeptree = yes
+   recycle:versions = yes
+   recycle:touch_mtime = yes
+   recycle:exclude = *.tmp, ~$*, .DS_Store
+   # Keeps Macs quick, and their extra information out of sight
+   vfs objects = catia fruit streams_xattr recycle
+   fruit:metadata = stream
+   fruit:model = MacSamba
+   fruit:veto_appledouble = no
+   fruit:wipe_intentionally_left_blank_rfork = yes
+   fruit:delete_empty_adfiles = yes
+"""
+    text += share("Shared", f"{home}/Shared", "Anything the household wants to share", who)
+    text += share("Media", f"{home}/Media", "Movies, shows and music for Jellyfin", who)
+    text += share("Drives", f"{home}/Drives", "Extra drives", who) + r"""   # Snapshots, which Windows shows as "Previous versions". Nobody can change or delete them over the network
+   vfs objects = shadow_copy2 catia fruit streams_xattr
+   shadow:snapdir = .snapshots
+   shadow:snapdirseverywhere = yes
+   shadow:crossmountpoints = yes
+   shadow:sort = desc
+   veto files = /.snapshots/
+"""
+    for p in people():
+        text += share(p, f"{home}/People/{p}", f"Only for {p}", p)
+    mac = read(ETC / "samba/duskbox-timemachine").strip()
+    if mac and mac.isprintable():
+        try:
+            size = os.statvfs(mac)
+            most = -(-size.f_blocks * size.f_frsize // 2**30) * 7 // 10
+        except OSError:
+            most = 0  # its drive isn't there now
+        text += share("TimeMachine", mac, "Mac backups", who) + "   vfs objects = catia fruit streams_xattr\n   fruit:time machine = yes\n" + (f"   fruit:time machine max size = {most}G\n" if most else "")
+    return text
+
+
+def settings():
+    """Checks the sharing settings before using them"""
+    conf, before, mac = ETC / "samba/smb.conf", ETC / "samba/smb.conf.before-duskbox", ""
+    with tempfile.NamedTemporaryFile("w") as f:
+        f.write(config())
+        f.flush()
+        if run("testparm", "-s", f.name, ok=()).returncode:
+            raise No("The sharing settings have a mistake, so nothing was changed.")
+    if conf.exists() and not before.exists():
+        put(before, read(conf))
+    put(conf, config())
+    if read(ETC / "samba/duskbox-timemachine").strip():
+        mac = "<service><type>_adisk._tcp</type><port>9</port><txt-record>sys=waMa=0,adVF=0x100</txt-record><txt-record>dk0=adVN=TimeMachine,adVF=0x82</txt-record></service>"
+    # Lets Macs, phones and Linux PCs find this PC by themselves; wsdd2 does the same for Windows
+    (ETC / "avahi/services").mkdir(parents=True, exist_ok=True)
+    put(ETC / "avahi/services/duskbox-files.service", f"""<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<service-group><name replace-wildcards="yes">%h</name><service><type>_smb._tcp</type><port>445</port></service>{mac}</service-group>
+""")
+
+
+def ready():
+    if not (ETC / "samba/smb.conf.before-duskbox").exists():
+        raise No("Turn file sharing on first.")
+
+
+def ask():
+    """The new password, from stdin, so it never shows in the list of running programs"""
+    word = sys.stdin.readline(300).rstrip("\r\n")
+    if not 8 <= len(word) <= 100 or not word.strip() or not word.isprintable():
+        raise No("Use a password of 8 characters or more.")
+    return word
+
+
+def set_password(who, word):
+    if run("smbpasswd", "-s", "-a", who, ok=(), stdin=f"{word}\n{word}\n").returncode:
+        raise No("The password wasn't accepted. Try another one.")
+
+
+def care():
+    """Snapshots and checks for extra drives, and clearing out old deleted files"""
+    units = ETC / "systemd/system"
+    for job, timer in (("hourly", "OnBootSec=5min\nOnCalendar=hourly"), ("scrub", "OnCalendar=*-*-01 04:30\nPersistent=true")):
+        put(units / f"duskbox-care-{job}.service", f"[Unit]\nDescription=Duskbox drives, {job}\nStartLimitIntervalSec=0\n\n[Service]\nType=oneshot\nNice=10\nIOSchedulingClass=idle\nExecStart={CARE} {job} {owner.pw_name}\n")
+        put(units / f"duskbox-care-{job}.timer", f"[Unit]\nDescription=Duskbox drives, every {'hour' if job == 'hourly' else 'month'}\n\n[Timer]\n{timer}\n\n[Install]\nWantedBy=timers.target\n")
+    run("systemctl", "daemon-reload")
+    run("systemctl", "enable", "--now", "duskbox-care-hourly.timer", "duskbox-care-scrub.timer")
+
+
+def exists(who):
+    for find in (pwd.getpwnam, grp.getgrnam):
+        try:
+            return bool(find(who))
+        except KeyError:
+            pass
+    return False
+
+
+def turn_on():
+    word = ask()
+    install("samba", "samba-vfs-modules", "wsdd2", "avahi-daemon", "libnss-mdns", "btrfs-progs")
+    as_owner("mkdir", "-p", "--", *(f"{owner.pw_dir}/{d}" for d in ("Shared", "Media", "Drives")))
+    if not exists(FAMILY):
+        run("useradd", "--system", "--no-create-home", "--shell", "/usr/sbin/nologin", FAMILY)
+    settings()
+    set_password(FAMILY, word)
+    care()
+    run("systemctl", "enable", "smbd", "wsdd2", "avahi-daemon")
+    run("systemctl", "restart", "smbd", "wsdd2", "avahi-daemon")
+    run("systemctl", "disable", "--now", "nmbd", ok=())  # only very old versions of Windows need it
+
+
+def password(who=FAMILY):
+    word = ask()
+    ready()
+    if who not in [FAMILY, *people()]:
+        raise No("There is no such person.")
+    set_password(who, word)
+
+
+def restart():
+    run("systemctl", "restart", "smbd", "avahi-daemon")
+
+
+def add_person(who):
+    word = ask()
+    ready()
+    if who in TAKEN:
+        raise No("That name is already used for something else.")
+    if exists(who):
+        raise No(f"There already is a {who} on this PC.")
+    if len(people()) >= 30:
+        raise No("There are too many people already.")
+    run("useradd", "--system", "--no-create-home", "--shell", "/usr/sbin/nologin", who)
+    try:
+        set_password(who, word)
+        as_owner("mkdir", "-p", "--", f"{owner.pw_dir}/People/{who}")
+        as_owner("chmod", "700", "--", f"{owner.pw_dir}/People", f"{owner.pw_dir}/People/{who}")
+        put(ETC / "samba/duskbox-people", "".join(p + "\n" for p in [*people(), who]))
+        settings()
+    except BaseException:
+        forget(who)
+        raise
+    restart()
+
+
+def forget(who):
+    run("smbpasswd", "-x", who, ok=())
+    put(ETC / "samba/duskbox-people", "".join(p + "\n" for p in people() if p != who))
+    run("userdel", who, ok=())
+
+
+def remove_person(who):
+    ready()
+    if who not in people():  # only ever someone who was added here
+        raise No("There is no such person.")
+    forget(who)
+    settings()
+    restart()
+
+
+# ---------- what may be asked ----------
+ACTIONS = {"drives": (lambda: print(json.dumps(report())),), "add": (add, ID, NAME), "prepare": (prepare, NAME, ID), "replace": (replace, NAME, ID), "continue": (go_on,),
+           "share": (turn_on,), "password": (password,), "add-person": (add_person, PERSON), "remove-person": (remove_person, PERSON), "settings": (lambda: (ready(), settings()),)}
+MORE = {"prepare": ID, "password": PERSON}  # one more argument, which may be left out
+
+
+def understand(args):
+    """The function to run, or a refusal. Every argument has to fit its pattern from start to end"""
+    f, *want = ACTIONS.get(args[0] if args else "", (None,))
+    if f and len(args) == len(want) + 2 and args[0] in MORE:
+        want.append(MORE[args[0]])
+    if not f or len(args) != len(want) + 1:
+        raise No(__doc__)
+    if not all(p.fullmatch(a) for p, a in zip(want, args[1:])):
+        raise No("Use 2 to 16 small letters and numbers, starting with a letter." if PERSON in want else
+                 GONE if any(p is ID and not ID.fullmatch(a) for p, a in zip(want, args[1:])) else "Use 1 to 16 letters, numbers, - or _ for the name.")
+    return f
+
+
+def main():
+    global owner
+    if os.geteuid():
+        sys.exit("This needs root.")
+    os.umask(0o022)
+    os.chdir("/")
+    caller, args = os.environ.get("SUDO_USER"), sys.argv[1:]
+    os.environ.clear()
+    os.environ.update(ENV)
+    try:
+        if args == ["work"] and not caller:  # sudo always says who called, so this is systemd
+            return work()
+        f = understand(args)
+        owner = pwd.getpwnam(caller) if caller else None
+        if not owner or owner.pw_uid < 1000 or not re.fullmatch(r"[a-z_][a-z0-9_.-]*", owner.pw_name, re.I) or not re.fullmatch(r"/[^\n\r%]+", owner.pw_dir):
+            raise No("Run this as your normal user, with sudo.")
+        PRIVATE.mkdir(mode=0o700, exist_ok=True)
+        with open(PRIVATE / "lock", "w") as lock:
+            if args[0] != "drives":
+                fcntl.flock(lock, fcntl.LOCK_EX)  # one change at a time
+            f(*args[1:])
+    except No as why:
+        print(why, file=sys.stderr)
+        sys.exit(2)
+    except subprocess.CalledProcessError as err:
+        print(f"{err.cmd}: {(err.stderr or '').strip()[-600:]}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

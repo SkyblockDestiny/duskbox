@@ -218,9 +218,9 @@ class Health:
                 out.append({"id": f"drive-{name}", "title": "A drive is reporting errors", "text": f"Copy anything important off {name} soon, and think about replacing it."})
             for d in self.every("care", 600, care, now):
                 if d["closed"]:
-                    out.append({"id": f"closed-{d['name']}", "title": f"{d['name']} can't be opened", "text": "Its drive is missing or broken. If it's a mirror, your files are still on the other drive: swap the broken one, then run bash nas.sh replace-drive"})
+                    out.append({"id": f"closed-{d['name']}", "title": f"{d['name']} can't be opened", "text": "Its drive is missing or broken. If it's a mirror, your files are still on the other drive: swap the broken one, then open Settings > File sharing > Drives and people."})
                 elif d["missing"]:
-                    out.append({"id": f"mirror-{d['name']}", "title": "A mirrored drive is missing", "text": f"{d['name']} still works, but with one drive. Replace the broken one soon: bash nas.sh replace-drive"})
+                    out.append({"id": f"mirror-{d['name']}", "title": "A mirrored drive is missing", "text": f"{d['name']} still works, but with one drive. Replace the broken one soon, under Settings > File sharing > Drives and people."})
                 elif d["errors"]:
                     out.append({"id": f"care-{d['name']}", "title": "A drive is reporting errors", "text": f"Copy anything important off {d['name']} soon, and think about replacing the drive."})
             b = self.every("backup", 600, backup, now)
@@ -389,7 +389,7 @@ class Updates:
             elif self.info["available"] and self.state != "working" and now >= self.wait_until:
                 self.act("install")
         if self.auto() and self.wait_until > now:
-            return {"title": "Duskbox couldn't update itself", "text": self.message or "The old version is still in use. It tries again later."}
+            return {"id": "update-failed", "title": "Duskbox couldn't update itself", "text": self.message or "The old version is still in use. It tries again later."}
         if not self.auto() and self.info["available"] and self.state != "done":
             return {"title": "A Duskbox update is ready", "text": "You can install it from Settings."}
         try:

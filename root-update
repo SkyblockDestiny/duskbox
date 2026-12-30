@@ -8,7 +8,7 @@ from pathlib import Path
 REPO = "SkyblockDestiny/duskbox"
 SOURCE = Path("/var/lib/duskbox/source")
 BIN = Path("/usr/local/sbin")
-TOOLS = {"duskbox-apps": "apps.sh", "duskbox-adblock": "adblock.sh", "duskbox-care": "nas-care", "duskbox-vm-backup": "vm-backup.sh",
+TOOLS = {"duskbox-apps": "apps.sh", "duskbox-adblock": "adblock.sh", "duskbox-care": "nas-care", "duskbox-storage": "nas-tool", "duskbox-vm-backup": "vm-backup.sh",
          "duskbox-backup": "backup.sh", "duskbox-root-update": "root-update"}
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LC_ALL": "C", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
 

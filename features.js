@@ -66,16 +66,17 @@ const setting=(icon,name,value,f)=>{const b=button('item',`${ICONS[icon]||''}<sp
 
 // ---------- typing with a controller, a keyboard or the phone ----------
 // enter: what a real keyboard's Enter key does after typing
-function typer(placeholder,onchange,enter){
+// more: characters that get a key on the screen, in place of Space and Clear
+function typer(placeholder,onchange,enter,more=''){
   const box=el('div','typed'),keys=el('div','keys');let text='',timer,byKeys=false;
   const draw=()=>{box.innerHTML=`<span>${esc(text||placeholder)}</span>`;box.classList.toggle('empty',!text)};
   const send=()=>{clearTimeout(timer);timer=null;onchange(text.trim())};
   const add=t=>{text=t.slice(0,60);draw();clearTimeout(timer);timer=setTimeout(send,260)};
   const del=()=>add(text.slice(0,-1)),space=()=>add(text+' ');
-  for(const c of 'abcdefghijklmnopqrstuvwxyz0123456789')keys.append(button('key',c,()=>add(text+c)));
-  keys.append(button('key w','Space',space),button('key w','Delete',del),button('key w','Clear',()=>add('')));
+  for(const c of 'abcdefghijklmnopqrstuvwxyz0123456789'+more)keys.append(button('key',c,()=>add(text+c)));
+  keys.append(...(more?[]:[button('key w','Space',space)]),button('key w','Delete',del),...(more?[]:[button('key w','Clear',()=>add(''))]));
   draw();const wrap=el('div','typer');wrap.append(box,keys);
-  return {wrap,del,space,first:keys.firstChild,type:e=>{
+  return {wrap,del,space,text:()=>text.trim(),value:()=>text.trim(),first:keys.firstChild,type:e=>{
     if(e.key=='Enter'&&byKeys&&sel?.classList.contains('key')){if(timer)send();enter();return true}
     if(e.key.length==1){byKeys=true;add(text+e.key);return true}
     if(e.key=='Backspace'){byKeys=true;del();return true}
@@ -273,13 +274,16 @@ async function prefs(at){
   const list=el('div','list'),sounds=store('sounds')!='off',add=(id,...a)=>{const b=setting(...a);b.dataset.id=id;list.append(b);return b};
   add('jellyfin','jellyfin','Jellyfin account',o.jellyfin||'Not connected',()=>o.jellyfin?confirmView('Disconnect Jellyfin?','Continue watching and library search will stop until you connect again.','Disconnect',()=>api('jellyfin',{action:'disconnect'}).then(loadShelves).then(()=>prefs('jellyfin')),()=>prefs('jellyfin')):connectJellyfin());
   const devices=add('devices','bluetooth','Controllers and headphones','',()=>bluetooth());
+  add('people','people','Profiles',me.many?me.name:'',()=>profiles());
   add('phone','phone','Phone remote',o.remote?'On':'Off',()=>phoneRemote());
+  add('alerts','phone','Phone alerts',o.alerts?'On':'Off',()=>phoneAlerts());
   const files=add('files','files','File sharing','',()=>sharing());
   add('cast','cast','Cast to this TV','',()=>casting());
   const boxes=add('machines','server','Virtual machines','',()=>machines());
   const ads=add('ads','shield','Ad blocker','',async()=>{const r=await api('adblock',{action:ads.lastChild.textContent=='On'?'off':'on'});
     if(r.error)return tellView('Ad blocker',r.error,()=>prefs('ads'));ads.value_(r.state=='on'?'On':'Off')});
   api('adblock').then(r=>ads.value_(r.state=='on'?'On':r.state=='off'?'Off':'Not set up'));
+  add('overlay','pad','Performance overlay',OVERLAY[o.overlay]||'Off',()=>overlay());
   add('weather','sun','Weather',o.weather||'Off',()=>o.weather?confirmView('Weather',`Showing the weather for ${o.weather}.`,'Turn off',()=>api('weather',{town:null}).then(()=>{glance();prefs('weather')}),()=>prefs('weather'),['Change town',()=>pickTown()]):pickTown());
   add('wall','picture','Wallpaper',wall,()=>wallpapers());
   const mute=add('sounds','bell','Menu sounds',sounds?'On':'Off',()=>{const now=store('sounds')=='off';store('sounds',now?'on':'off');mute.value_(now?'On':'Off');snd('open')});
@@ -295,11 +299,11 @@ async function prefs(at){
 const tellView=(title,text,done)=>view(title,[say(text),row(button('pill','OK',done))],{up:done});
 const confirmView=(title,text,yes,f,done,other)=>view(title,[say(text),row(button('pill','Cancel',done),...(other?[button('pill',...other)]:[]),button('pill',yes,f))],{up:done});
 
-async function connectJellyfin(done=()=>prefs('jellyfin')){
-  const ok=still(),r=await api('jellyfin',{action:'connect'});if(!ok())return;
+async function connectJellyfin(done=()=>prefs('jellyfin'),who){
+  const ok=still(),r=await api('jellyfin',{action:'connect',who});if(!ok())return;
   if(r.error)return tellView('Connect Jellyfin',r.error,done);
   const timer=setInterval(async()=>{
-    const s=await api('jellyfin',{action:'check'});if(!code.isConnected||s.down)return;
+    const s=await api('jellyfin',{action:'check',who});if(!code.isConnected||s.down)return;
     if(s.name){clearInterval(timer);await loadShelves();if(code.isConnected)tellView('Connected',`Signed in as ${s.name}. What you’re watching now appears above the Jellyfin tile.`,done)}
     else if(s.error)tellView('Connect Jellyfin',s.error,done);
   },2500),code=el('div','code',esc(r.code));
@@ -351,7 +355,7 @@ async function machine(name){
 async function sharing(done=()=>prefs('files')){
   const ok=still(),s=await api('sharing');if(!ok())return;
   if(s.error)return tellView('File sharing',s.error,done);
-  if(!s.on)return tellView('File sharing','It’s off. To turn it on, open a terminal in the duskbox folder and run: bash nas.sh setup',done);
+  if(!s.on)return view('File sharing',[say('It’s off. Turn it on to open this PC’s folders on your phones and computers.'),row(button('pill','Drives and people',()=>storage(()=>sharing(done))),button('pill','Done',done))],{up:done});
   const ways=[['Windows','File Explorer, in the address bar','\\\\'+s.host],['Mac','Finder > Go > Connect to Server',`smb://${s.host}.local`],['iPhone or iPad','Files > … > Connect to Server',`smb://${s.host}.local`]];
   view('File sharing',[el('p','say',`Sign in as <b>${esc(s.login)}</b> with the password you chose during setup.`),
     el('div','ways',ways.map(([a,b,c])=>`<b>${a}</b><span>${b}</span><span>${esc(c)}</span>`).join('')),
@@ -359,7 +363,7 @@ async function sharing(done=()=>prefs('files')){
     ...(s.drives||[]).map(d=>el('p','say small',`<b>${esc(d.name)}</b>: `+[d.closed?'can’t be opened. A drive is missing or broken':d.missing?'one of its two drives is missing':d.errors?'reporting errors':d.mirror?'mirrored on two drives':'',
       d.snapshots?`${d.snapshots} snapshots, newest ${ago(d.newest)}`:''].filter(Boolean).join(' &nbsp;·&nbsp; '))),
     el('p','say small','<b>Backups</b>: '+(!s.backup?'off. To turn them on, open a terminal and run: bash ~/duskbox/backup.sh setup':(s.backup.ok?'every night to ':'the last one failed, to ')+esc(s.backup.to)+(s.backup.last?`, last one ${ago(s.backup.last)}`:', none finished yet'))),
-    row(button('pill','Done',done),button('pill','Get a file back',()=>recover(()=>sharing(done))))],{up:done});
+    row(button('pill','Done',done),button('pill','Drives and people',()=>storage(()=>sharing(done))),button('pill','Get a file back',()=>recover(()=>sharing(done))))],{up:done});
 }
 
 // ---------- getting deleted files back ----------
@@ -409,19 +413,19 @@ async function phoneRemote(done=()=>prefs('phone')){
   view('Phone remote',[box,row(button('pill','Done',done),button('pill','Forget phones',()=>api('remote',{action:'forget'}).then(draw)),button('pill','Turn off',()=>api('remote',{action:'off'}).then(done)))],
     {up:done,onclose:()=>{gone=true;clearInterval(timer);api('remote',{action:'close'})}});
 }
-async function wallpapers(){
+async function wallpapers(done=()=>prefs('wall')){
   const ok=still(),n=+await api('photos')||0;if(!ok())return;
   const box=el('div','walls'),tip=say('','small');
   for(const name of CHOICES){
     const b=button('thumb','<div class="art" style="--bg:#0b0d12"></div>',()=>{
       if(name=='Photos'&&!n)return tip.textContent='Put pictures in the Pictures/Duskbox folder first.';
-      wall=name;try{localStorage.wall=name}catch{}paint();photoMode();tip.textContent='';mark()}),art=b.firstChild;
+      wall=name;store(wallOf(),name);paint();photoMode();tip.textContent='';mark()}),art=b.firstChild;
     if(name=='Photos'){if(n){const i=new Image();i.alt='';i.src='/api/photo/0';art.append(i)}else art.innerHTML=ICONS.picture}
     else{const c=el('canvas');draw(c,480,270,scene(name));art.append(c)}
     b.append(el('span','label',{Auto:'Auto, by time of day',Photos:'Your photos'}[name]||name));b.dataset.id=name;box.append(b);
   }
   const mark=()=>[...box.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.id==wall));mark();
-  view('Wallpaper',[box,tip],{up:()=>prefs('wall'),first:[...box.children].find(b=>b.dataset.id==wall)});
+  view('Wallpaper',[box,tip],{up:done,first:[...box.children].find(b=>b.dataset.id==wall)});
 }
 
 // ---------- controllers and headphones ----------
@@ -528,7 +532,7 @@ async function rebuild(id){
 }
 const saveLayout=()=>api('layout',{layout:{home:appList.filter(a=>!a.more).map(a=>a.id),more:appList.filter(a=>a.more).map(a=>a.id),hidden:saveLayout.hidden||[]}});
 async function editTile(){
-  const id=lastTile?.dataset.id,a=appList.find(a=>a.id==id);if(!a||sel!=lastTile||sel.classList.contains('card')||moving||!grid())return;
+  const id=lastTile?.dataset.id,a=appList.find(a=>a.id==id);if(!a||sel!=lastTile||sel.classList.contains('card')||moving||!grid()||on('kid'))return;
   const ok=still(),hidden=await api('hidden');if(!ok())return;saveLayout.hidden=Array.isArray(hidden)?hidden:[];
   const save=f=>async()=>{f();closeView();await saveLayout();return rebuildAt(id)},list=el('div','list');
   list.append(setting('move','Move','',()=>{closeView();moving=id;B.classList.add('moving');pick(tileOf(id));loud()}),

@@ -248,6 +248,8 @@ install_games() {
     fi
     rm -r "$tmp"
   fi
+  say "MangoHud, which can show the frame rate in games"   # only works once it is turned on in Settings. i386 is for older games
+  apt_install mangohud mangohud:i386 || warn "MangoHud, which shows the frame rate in games, didn't install. Everything else still works."
   if [ "${steam:-yes}" = no ]; then return; fi
   say "Steam"   # Debian's package asks nothing. Steam itself shows Valve's agreement when you make an account
   apt_install steam-installer
@@ -286,7 +288,7 @@ S
   sudo docker compose -f "$dir/compose.yaml" up -d ||
     warn "Jellyfin didn't start. Restart the PC and run this setup again."
 }
-# Small root-owned tools the TV may run without a password: server apps from apps.sh's list, the browser's ad blocker, and updating these tools
+# Small root-owned tools the TV may run without a password: server apps from apps.sh's list, the browser's ad blocker, drives and people, and updating these tools
 tv_tools() {
   local first="" rule
   [ -f /usr/local/sbin/duskbox-adblock ] || first=1
@@ -294,9 +296,11 @@ tv_tools() {
   sudo install -m755 "$here/adblock.sh" /usr/local/sbin/duskbox-adblock
   if [ -n "$first" ] || [ "$(/usr/local/sbin/duskbox-adblock status)" = on ]; then sudo /usr/local/sbin/duskbox-adblock on; fi   # stays off if you turned it off
   if [ -f /usr/local/sbin/duskbox-backup ]; then sudo install -m755 "$here/backup.sh" /usr/local/sbin/duskbox-backup; fi   # only where backups are in use
+  sudo install -m755 "$here/nas-tool" /usr/local/sbin/duskbox-storage   # drives, people and file sharing
+  sudo install -m755 "$here/nas-care" /usr/local/sbin/duskbox-care
   sudo install -m755 "$here/root-update" /usr/local/sbin/duskbox-root-update   # keeps these tools up to date too
   rule=$(mktemp)
-  echo "$USER ALL=(root) NOPASSWD: /usr/local/sbin/duskbox-apps, /usr/local/sbin/duskbox-adblock, /usr/local/sbin/duskbox-root-update \"\"" > "$rule"
+  echo "$USER ALL=(root) NOPASSWD: /usr/local/sbin/duskbox-apps, /usr/local/sbin/duskbox-adblock, /usr/local/sbin/duskbox-storage, /usr/local/sbin/duskbox-root-update \"\"" > "$rule"
   sudo visudo -cqf "$rule" && sudo install -m440 "$rule" /etc/sudoers.d/duskbox-apps
   rm "$rule"
 }

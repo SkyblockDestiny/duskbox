@@ -2,11 +2,14 @@
 import json, os, re, shutil, socket, threading, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
+from alerts import Alerts
 from machines import Machines
+from profiles import Own, Profiles
 from recover import Recover
+from storage import Storage
 from store import Store
 from bluetooth import Bluetooth
-from steam import Games
+from steam import Games, LAYER, OVERLAY
 from system import backup, care, Health, Updates, quiet
 
 
@@ -39,6 +42,10 @@ class Settings:
                 self.data.pop(key, None)
             else:
                 self.data[key] = value
+            self.save()
+
+    def save(self):
+        with self.lock:
             if self.path:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self.path.with_suffix(".tmp")
@@ -306,22 +313,37 @@ class Extras:
     def __init__(self, hub, config, pause):
         self.hub, self.pause = hub, pause
         self.settings = Settings(None if hub.demo else config / "settings.json")
-        self.jellyfin, self.sound, self.weather = Jellyfin(self.settings), Sound(), Weather(self.settings)
+        self.profiles, self.kept, self.sound = Profiles(hub, self.settings), {}, Sound()
         self.photos = Path.home() / "Pictures" / "Duskbox"
         self.timer, self.timer_ends = None, 0
         self.machines = Machines()
         self.store = Store(hub, self.settings)
         self.recover = Recover(hub.demo)
+        self.storage = Storage(hub.demo)
         self.steam, self.bt = Games(), Bluetooth()
         self.updates = Updates(Path(__file__).resolve().parent, busy=lambda: bool(hub.running), auto=lambda: self.settings.get("autoupdate") is not False)
         has_server = lambda: bool(self.jellyfin.login) or (Path.home() / "server/jellyfin/compose.yaml").exists()
         self.health = Health(self.jellyfin.url, has_server, self.updates)
+        self.alerts = Alerts(self.settings, self.health, hub.demo)
+        hub.extra = lambda app_id: OVERLAY.get(self.settings.get("overlay"), {}) if app_id in ("steam", "epic") else {}
         self.demo_state = {"on": True, "level": 45, "muted": False, "out": 0}
+
+    # ---------- what belongs to one profile ----------
+    def of(self, who):
+        """Settings, Jellyfin and weather of a profile. Kept apart, so a slow answer can't end up with the next person"""
+        if who not in self.kept:
+            own = Own(self.settings, who)
+            self.kept[who] = own, Jellyfin(own), Weather(own)
+        return self.kept[who]
+
+    own, jellyfin, weather = (property(lambda self, n=n: self.of(self.profiles.who)[n]) for n in range(3))
 
     # ---------- home screen layout ----------
     def apps(self):
         """The apps in the order, and on the page, that the person chose"""
-        layout, apps = self.settings.get("layout") or {}, self.hub.apps
+        if self.profiles.limited:
+            return [{**a, "more": False} for i, a in self.hub.apps.items() if self.profiles.may(i)]
+        layout, apps = self.own.get("layout") or {}, self.hub.apps
         out, placed = [], set()
         for page in ("home", "more"):
             for i in layout.get(page, []):
@@ -333,7 +355,7 @@ class Extras:
 
     def set_layout(self, layout):
         clean = {k: [str(i) for i in (layout or {}).get(k, []) if i in self.hub.apps] for k in ("home", "more", "hidden")}
-        self.settings.set("layout", clean if any(clean.values()) else None)
+        self.own.set("layout", clean if any(clean.values()) else None)
         return {"ok": True}
 
     # ---------- sleep timer ----------
@@ -447,6 +469,17 @@ class Extras:
         now = quiet("/usr/local/sbin/duskbox-adblock", "status")
         return {"state": now} if now and act in (now, "status") else {"error": "The ad blocker isn't set up. Run the installer again."}
 
+    def overlay(self, choice=None):
+        """The performance overlay in games. late: open launchers that still have the old choice"""
+        if choice is not None:
+            if choice not in OVERLAY:
+                return {"error": "Unknown action."}
+            if choice != "off" and not self.hub.demo and not LAYER.exists():
+                return {"error": "It isn't installed yet. Open a terminal and run: sudo apt install mangohud mangohud:i386"}
+            self.settings.set("overlay", None if choice == "off" else choice)
+        late = [i for i in ("steam", "epic") if i in self.hub.running and self.hub.given.get(i, {}) != self.hub.extra(i)]
+        return {"now": self.settings.get("overlay", "off"), "late": [{"id": i, "name": self.hub.apps[i]["name"]} for i in late]}
+
     def update(self):
         if self.hub.demo:
             return {"current": "29 Dec 2026", "latest": "2 Jan 2027", "available": True, "notes": ["Steam games on the home screen", "Pair controllers from the couch"],
@@ -456,8 +489,16 @@ class Extras:
     def get(self, path, query):
         """Returns a JSON-able answer, (bytes, type), or None if the path isn't ours"""
         q = query.get("q", [""])[0]
+        if not self.profiles.allows(path):
+            return {"error": "That isn't part of this profile."}
+        needs = {"shelf": "jellyfin", "search": "jellyfin", "games": "steam"}.get(path)
+        if needs and not self.profiles.may(needs):
+            return []
+        if path == "profiles":
+            return self.profiles.look()
         if path == "glance":
-            return self.glance("full" in query)
+            got = self.glance("full" in query)
+            return {**got, "notices": []} if self.profiles.limited else got  # those are for the grown-ups
         if path == "shelf":
             return self.shelf()
         if path == "search":
@@ -465,19 +506,27 @@ class Extras:
         if path == "towns":
             return self.weather.towns(q)
         if path == "hidden":
-            return (self.settings.get("layout") or {}).get("hidden", [])
+            return (self.own.get("layout") or {}).get("hidden", [])
         if path == "games":
             return self.games()
         if path == "bluetooth":
             return self.bluetooth()
         if path == "update":
             return self.update()
+        if path == "alerts":
+            return self.alerts.status()
+        if path == "overlay":
+            return self.overlay()
         if path == "sharing":
             return self.sharing()
         if path == "recover":
             return self.recover.look(query["place"][0], query.get("at", ["0"])[0], query.get("path", [""])[0]) if "place" in query else self.recover.places()
         if path == "recover-status":
             return self.recover.status()
+        if path == "storage":
+            return self.storage.look()
+        if path == "storage-status":
+            return self.storage.status()
         if path == "store":
             return self.store.look(q.strip(), query.get("group", ["popular"])[0])
         if path == "adblock":
@@ -493,9 +542,10 @@ class Extras:
         if path == "photos":
             return len(self.photo_list())
         if path == "options":
-            town, login = self.settings.get("weather"), self.jellyfin.login
+            town, login, layout = self.own.get("weather"), self.jellyfin.login, self.own.get("layout")
             return {"welcomed": bool(self.settings.get("welcomed")), "weather": town and town["name"], "jellyfin": login and login["name"], "remote": bool(self.settings.get("remote")),
-                    "hidden": len((self.settings.get("layout") or {}).get("hidden", [])), "layout": bool(self.settings.get("layout"))}
+                    "alerts": bool((self.settings.get("alerts") or {}).get("on")), "overlay": self.settings.get("overlay", "off"),
+                    "hidden": len((layout or {}).get("hidden", [])), "layout": bool(layout)}
         m = re.fullmatch(r"image/([0-9a-f]{32})/(card|back)", path)
         if m:
             return self.jellyfin.image(m[1], m[2]) or (b"", "image/png")
@@ -522,6 +572,10 @@ class Extras:
 
     def post(self, path, body):
         act = str(body.get("action", ""))
+        if not self.profiles.allows(path, True):
+            return {"error": "That isn't part of this profile."}
+        if path == "profiles":
+            return self.profiles.act(act, body)
         if path == "layout":
             return self.set_layout(body.get("layout"))
         if path == "sleep":
@@ -549,12 +603,16 @@ class Extras:
                 self.sound.next_output()
             return {"ok": True}
         if path == "jellyfin":
+            who = body.get("who") or self.profiles.who  # someone else's, when setting up their profile
+            if not self.profiles.find(who):
+                return {"error": "That profile isn't there any more."}
+            own, jellyfin, _ = self.of(who)
             if act == "connect":
-                return self.jellyfin.connect()
+                return jellyfin.connect()
             if act == "check":
-                return self.jellyfin.finish()
+                return jellyfin.finish()
             if act == "disconnect":
-                self.settings.set("jellyfin", None)
+                own.set("jellyfin", None)
                 return {"ok": True}
         if path == "welcome":
             self.settings.set("welcomed", True)
@@ -568,8 +626,14 @@ class Extras:
             return self.hub.open("steam", f"steam://rungameid/{game}")
         if path == "adblock":
             return self.adblock(act)
+        if path == "alerts":  # on, off, test, new, server
+            return self.alerts.act(act, body.get("server"))
+        if path == "overlay":  # off, fps, details
+            return self.overlay(act)
         if path == "recover":
             return self.recover.put(body.get("place"), body.get("at"), body.get("path"))
+        if path == "storage":
+            return self.storage.act(act, body)
         if path == "store":  # install, remove, update
             return self.store.act(act, body.get("kind"), body.get("id"))
         if path == "machines":  # start, stop, restart, force, resume, open

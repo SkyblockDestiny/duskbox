@@ -288,7 +288,7 @@ function build(apps){
   const extra=apps.filter(a=>a.more),home=apps.filter(a=>!a.more);
   if(extra.length)home.push({id:'more',name:'More apps',sub:'Everything else',icon:'more',bg:'#ffffff2e',action:'more'});
   extra.forEach((a,i)=>tile(a,i,true));home.forEach((a,i)=>tile(a,i,false));
-  if(!home.length){B.classList.remove('deep','far','shelf','all');hero('No apps here','Open the control panel, then Settings, to bring them back.')}
+  if(!home.length){B.classList.remove('deep','far','shelf','all');on('kid')?hero('No apps here yet','A grown-up can choose them under Settings > Profiles.'):hero('No apps here','Open the control panel, then Settings, to bring them back.')}
 }
 function tile(a,i,extra){
   if(!a.drawn){a.icon=ICONS[a.icon]||'';a.drawn=true}
@@ -378,7 +378,7 @@ async function state(){
   const s=await api('state');
   if(!s.running){if(++misses==3)notices();return}
   if(misses>2){misses=0;notices();if(!appList.length)rebuild()}misses=0;
-  document.querySelectorAll('.tile').forEach(t=>t.classList.toggle('running',s.running.includes(t.dataset.id)));hints();
+  document.querySelectorAll('.tile').forEach(t=>t.classList.toggle('running',s.running.includes(t.dataset.id)));hints();people(s.profile);
   if(live&&s.front==null&&openedAt+4000<Date.now()){if(s.error){live=null;note(s.error)}else collapse()}
 }
 const closeApp=()=>{const t=lastTile;if(sel==t&&t?.classList.contains('running'))api('close',{id:t.dataset.id}).then(()=>setTimeout(state,1500))};
@@ -445,18 +445,18 @@ let quietAt;const loud=()=>{B.classList.remove('quiet');clearTimeout(quietAt);qu
 function hints(){ // only what applies to the selection
   const k=HINT[last],t=[];if(!k)return;
   if(moving)t.push([last=='pad'?'D-pad':'Arrows','Move'],[k[0],'Done',0]);
-  else if(inView()){t.push([k[0],'Select',0],[k[1],'Back',1]);if(typing&&last=='pad')t.push(['X','Delete'],['Y','Space'])}
+  else if(inView()){t.push([k[0],'Select',0],[k[1],'Back',1]);if(typing&&last=='pad')t.push(['X','Delete'],...(typing.space?[['Y','Space']]:[]))}
   else if(on('panel'))t.push([k[0],'Select',0],[k[1],'Close',1]);
   else{
     t.push([k[0],sel?.classList.contains('card')?'Play':'Open',0]);
     if(on('all'))t.push([k[1],'Back',1]);
     if(sel?.classList.contains('running'))t.push([k[2],'Close app',2]);
-    if(sel?.classList.contains('tile')&&sel.dataset.id!='more')t.push([k[4],'Edit',4]);
+    if(sel?.classList.contains('tile')&&sel.dataset.id!='more'&&!on('kid'))t.push([k[4],'Edit',4]);
     t.push([k[3],'Control panel',3]);
   }
   put($('#hints'),t.map(([k,t,i])=>`<span data-do="${i??''}"><b>${k}</b>${t}</span>`).join(''));
 }
-const DO=[()=>sel?.click(),()=>back(),()=>typing&&inView()?typing.del():closeApp(),togglePanel,()=>inView()?typing?.space():full()||on('panel')?0:editTile()];
+const DO=[()=>sel?.click(),()=>back(),()=>typing&&inView()?typing.del():closeApp(),togglePanel,()=>inView()?typing?.space?.():full()||on('panel')?0:editTile()];
 $('#hints').onclick=e=>DO[e.target.closest('[data-do]')?.dataset.do||9]?.();
 function mode(m){if(m==last)return;last=m;hints();loud()}
 const idle=()=>on('idle'),awake=()=>!idle()&&(demo||document.hasFocus());
@@ -522,6 +522,9 @@ const refresh=()=>{tick();state();glance();loadShelves()};
 let beats=0;setInterval(()=>{if(!awake())return;beats++;state();if($('#health'))stats();if(beats%2||on('panel'))glance();if(beats%10==0)loadShelves()},3000);
 </script>
 <script src="/features.js"></script>
+<script src="/profiles.js"></script>
+<script src="/alerts.js"></script>
+<script src="/storage.js"></script>
 <script src="/ambient.js"></script>
 <script>
 (async()=>{

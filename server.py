@@ -10,7 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import bus
-from extras import Extras, quiet
+from extras import Extras, Settings, quiet
+from profiles import Profiles
 from remote import Remote
 from system import DATA, disks, log, temps
 
@@ -74,11 +75,11 @@ def chrome(profile, *args):
             "--hide-crash-restore-bubble", "--ozone-platform=wayland", *args]
 
 
-def app_command(app):
+def app_command(app, web=None):
     if "url" not in app:
         return app["cmd"]
     # Each web app gets its own browser profile, so it can be tracked and closed on its own
-    return chrome(DATA / "web" / app["id"], "--start-maximized" if app.get("windowed") else "--kiosk", *([app["url"]] if app["url"] else []))
+    return chrome((web or DATA / "web") / app["id"], "--start-maximized" if app.get("windowed") else "--kiosk", *([app["url"]] if app["url"] else []))
 
 
 # ---------- windows ----------
@@ -183,6 +184,8 @@ class Hub:
         self.windows, self.home_at = None, None  # [(pid, class)], or None if KWin isn't telling us; when home became the active window
         self.gaming = False  # a game that an app such as the Epic launcher started is the active window
         self.pins = {}
+        self.guard = None  # the profiles, which say what may be opened now and where web apps keep their sign-ins
+        self.extra, self.given = lambda app_id: {}, {}  # what to add to a program's environment, and what the running ones got
         self.nudge = threading.Event()
         self.changed = lambda: None  # tells the controller thread to look at pad_mode again
 
@@ -204,13 +207,13 @@ class Hub:
         mine = lambda pids: [w for w in self.windows if w[0] in pids or match and re.search(match, w[1], re.I)]
         return mine(pids if pids is not None else {proc.pid} if proc else ()) or (mine(self.pids(app_id)) if pids is None else [])
 
-    def spawn(self, cmd):
+    def spawn(self, cmd, env=None):
         DATA.mkdir(parents=True, exist_ok=True)
         with open(DATA / "apps.log", "ab") as out:
             if out.tell() > 10_000_000:  # programs keep appending to it, which still works after this
                 out.truncate(0)
             return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
-                                    start_new_session=True, cwd=Path.home())
+                                    start_new_session=True, cwd=Path.home(), env={**os.environ, **env} if env else None)
 
     def helper(self, cmd):
         """Run something short, such as "steam -shutdown", and forget about it"""
@@ -272,6 +275,9 @@ class Hub:
             app = self.apps.get(app_id)
             if not app:
                 return {"error": "That app isn't set up."}
+            no = self.guard and self.guard.refuse(app_id)
+            if no:
+                return {"error": no}
             if self.demo:
                 return {"tip": app["tip"], "pin": "4827" if "{pin}" in app["cmd"] else ""} if "tip" in app else {"demo": True}
             told = {"ok": True, **({"tip": app["tip"]} if "tip" in app else {})}
@@ -305,7 +311,9 @@ class Hub:
                 own = self.own(app_id, pids) if proc else []
                 try:
                     if not pids and not own:
-                        self.running[app_id] = self.spawn(app_command(app) + ([link] if link else []))
+                        env = self.extra(app_id)
+                        self.running[app_id] = self.spawn(app_command(app, self.guard and self.guard.web()) + ([link] if link else []), env)
+                        self.given[app_id] = env
                         self.started[app_id] = now
                         self.seen.pop(app_id, None)
                     elif link:  # it passes the link to the copy that is already running
@@ -378,6 +386,18 @@ class Hub:
         later()
         return {"ok": True}
 
+    def open_names(self):
+        with self.lock:
+            return [self.apps[i]["name"] for i in dict.fromkeys([*self.running, *([self.front] if self.front else [])]) if i not in self.closing]
+
+    def close_all(self):
+        with self.lock:
+            ids, front = [i for i in self.running if self.closing.get(i) is not False], self.front
+        if front:
+            self.home()
+        for i in ids:
+            self.close(i)
+
     def signal(self, app_id, sig):
         for pid in self.pids(app_id):
             try:
@@ -444,10 +464,12 @@ class Hub:
                     self.error = f"{self.apps[app_id]['name']} stopped unexpectedly."
             if self.front and not again:
                 leave = leave or self.strayed(now)
-        if again:
-            self.open(again)
-        elif leave:
+        if again and "error" in self.open(again):
+            leave = True
+        if leave:
             self.home()
+        if self.guard:
+            self.guard.tick()
 
     def watch(self):
         while True:
@@ -466,6 +488,8 @@ class Hub:
         threading.Thread(target=quiet, args=("kscreen-doctor", "--dpms", "on" if on else "off"), daemon=True).start()
 
     def power(self, action):
+        if self.guard and self.guard.limited and action != "screen-off":
+            return {"error": "That isn't part of this profile."}
         if self.demo:
             return {"demo": True}
         if action == "screen-off":
@@ -568,7 +592,7 @@ class Stats:
 # ---------- web ----------
 
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/features.js": ("features.js", "text/javascript; charset=utf-8"),
-         "/ambient.js": ("ambient.js", "text/javascript; charset=utf-8"),
+         "/alerts.js": ("alerts.js", "text/javascript; charset=utf-8"), "/profiles.js": ("profiles.js", "text/javascript; charset=utf-8"), "/storage.js": ("storage.js", "text/javascript; charset=utf-8"), "/ambient.js": ("ambient.js", "text/javascript; charset=utf-8"),
          "/logo.svg": ("logo.svg", "image/svg+xml")}
 
 
@@ -613,8 +637,8 @@ def make_handler(hub, stats, port, extras, remote):
                 keys = ("id", "name", "sub", "icon", "bg", "fg", "action", "more", "img")
                 return self.reply([{k: a[k] for k in keys if k in a} for a in extras.apps()])
             if self.path == "/api/state":
-                return self.reply(hub.state())
-            if self.path == "/api/stats":
+                return self.reply({**hub.state(), "profile": extras.profiles.state()})
+            if self.path == "/api/stats" and extras.profiles.allows("stats"):
                 return self.reply(stats.read())
             url = urllib.parse.urlsplit(self.path)
             if url.path.startswith("/api/"):
@@ -670,6 +694,8 @@ def main():
     if sys.argv[1:] == ["home"]:
         req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/home", b"{}", {"X-Duskbox": "1"})
         return urllib.request.urlopen(req, timeout=5).read()
+    if sys.argv[1:] == ["forget-pin"]:  # "duskbox forget-pin" stops the service first, because it keeps the settings in memory
+        return Profiles(Hub({}), Settings(CONFIG.parent / "settings.json")).forget_pin()
     demo = "--demo" in sys.argv
     hub = Hub(load_apps(), demo)
     extras = Extras(hub, CONFIG.parent, pause_media)
@@ -688,7 +714,7 @@ def main():
             os.environ["PATH"] = os.environ.get("PATH", "/usr/bin:/bin") + ":/usr/games"
         hub.changed = lambda: pad.inject([])
         for target, args in ((bus.listen, (hub.news, hub.no_news, log)), (hub.watch, ()), (keep_home_open, (hub,)),
-                             (extras.health.run, ()), (pad.run, (hub.pad_mode, hub.pad_action, log))):
+                             (extras.health.run, ()), (extras.alerts.run, ()), (pad.run, (hub.pad_mode, hub.pad_action, log))):
             threading.Thread(target=target, args=args, daemon=True).start()
     web.serve_forever()
 
