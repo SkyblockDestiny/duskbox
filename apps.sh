@@ -8,16 +8,29 @@
 # is defined in this file or in /srv/duskbox, which only root can change.
 set -Eeuo pipefail
 root=/srv/duskbox
-names=(adguard homeassistant navidrome audiobookshelf syncthing uptimekuma)
+names=(adguard immich homeassistant paperless mealie kavita navidrome audiobookshelf stirlingpdf freshrss linkding syncthing uptimekuma)
 die() { echo "$*" >&2; exit 1; }
 compose() { docker compose -f "$root/$1/compose.yaml" "${@:2}"; }
 
-about() {   # sets title, port, what
+about() {   # sets title, port and what; for apps that need them, user (Duskbox makes the account) and tip. No quotes in here: it becomes JSON
+  user="" tip=""
   case "$1" in
     adguard) title="AdGuard Home" port=3053 what="blocks ads and trackers for every device on your Wi-Fi" ;;
     homeassistant) title="Home Assistant" port=8123 what="controls lights, plugs, sensors and other smart home things" ;;
     navidrome) title="Navidrome" port=4533 what="streams the music in your Media folder to your phone" ;;
     audiobookshelf) title="Audiobookshelf" port=13378 what="audiobooks and podcasts, remembering where you were" ;;
+    immich) title="Immich" port=2283 what="backs up the photos on your phones" user=duskbox@home.local
+      tip="Get the Immich app on your phone and give it this address. Photos are kept in Media > Phone photos: look, but don’t move or delete them there. Uses about 1 GB of memory. Finding people and things in photos is off, to leave room for games." ;;
+    paperless) title="Paperless-ngx" port=8010 what="scans and letters you can search" user=duskbox
+      tip="Files you put in Shared > Paperless inbox are taken in and leave that folder. Uses about 1 GB of memory." ;;
+    mealie) title="Mealie" port=9925 what="recipes, meal plans and shopping lists" user=admin
+      tip="Give it a web address, and it saves the recipe on that page." ;;
+    kavita) title="Kavita" port=5050 what="reads books and comics on any device" user=duskbox
+      tip="Put books in Media > Books and comics in Media > Comics, with a folder for each book or series." ;;
+    stirlingpdf) title="Stirling PDF" port=8085 what="merges, splits, signs and converts PDFs" user=duskbox
+      tip="Uses 1 to 3 GB of memory, so remove it if games need the room." ;;
+    freshrss) title="FreshRSS" port=8086 what="news from the sites you choose" user=duskbox ;;
+    linkding) title="linkding" port=9091 what="keeps your bookmarks in one place" user=duskbox ;;
     syncthing) title="Syncthing" port=8384 what="keeps folders the same on your computers and phones" ;;
     uptimekuma) title="Uptime Kuma" port=3001 what="watches websites and devices, and tells you when one is down" ;;
     *) die "There is no app called $1. See: bash apps.sh list" ;;
@@ -42,7 +55,7 @@ services:
   homeassistant:
     image: ghcr.io/home-assistant/home-assistant:stable
     network_mode: host   # it finds devices at home by itself this way
-    environment: ["TZ=$(cat /etc/timezone 2>/dev/null || echo Etc/UTC)"]
+    environment: ["TZ=$(zone)"]
     volumes: ["./private/config:/config"]
     restart: unless-stopped
 S
@@ -64,6 +77,121 @@ services:
     user: "$me"
     ports: ["13378:80"]
     volumes: ["./config:/config", "./metadata:/metadata", "$home/Media/Audiobooks:/audiobooks", "$home/Media/Podcasts:/podcasts"]
+    restart: unless-stopped
+S
+    ;;
+    # From Immich's own compose file for running without root. Its Postgres image has the search extension it needs
+    immich) cat <<S
+services:
+  server:
+    image: ghcr.io/immich-app/immich-server:v4
+    user: "$me"
+    depends_on: [redis, database]
+    ports: ["\${LISTEN}:2283:2283"]
+    environment:
+      TZ: "$(zone)"
+      DB_PASSWORD: "\${KEY}"
+      IMMICH_CONFIG_MACHINE_LEARNING_ENABLED: "false"   # it would need another container and several GB of memory
+      IMMICH_CONFIG_STORAGE_TEMPLATE_ENABLED: "true"    # keeps photos in folders by date
+    volumes: ["$home/Media/Phone photos:/data", "./thumbs:/data/thumbs", "./encoded-video:/data/encoded-video", "./cache:/cache"]
+    restart: unless-stopped
+  redis:
+    image: valkey/valkey:9
+    user: "$me"
+    volumes: ["./redis:/data"]
+    restart: unless-stopped
+  database:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+    user: "$me"
+    environment: {POSTGRES_USER: postgres, POSTGRES_PASSWORD: "\${KEY}", POSTGRES_DB: immich, POSTGRES_INITDB_ARGS: "--data-checksums"}
+    volumes: ["./postgres:/var/lib/postgresql/data"]
+    shm_size: 128mb
+    restart: unless-stopped
+S
+    ;;
+    paperless) cat <<S
+services:
+  broker:
+    image: valkey/valkey:9-alpine
+    user: "$me"
+    volumes: ["./redis:/data"]
+    restart: unless-stopped
+  paperless:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    user: "$me"
+    depends_on: [broker]
+    ports: ["8010:8000"]
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBENGINE: sqlite
+      PAPERLESS_TIME_ZONE: "$(zone)"
+      PAPERLESS_SECRET_KEY: "\${KEY}"
+      PAPERLESS_ADMIN_USER: duskbox
+      PAPERLESS_ADMIN_PASSWORD: "\${PASSWORD}"
+    volumes: ["./data:/usr/src/paperless/data", "./media:/usr/src/paperless/media", "./export:/usr/src/paperless/export", "$home/Shared/Paperless inbox:/usr/src/paperless/consume"]
+    restart: unless-stopped
+S
+    ;;
+    mealie) cat <<S
+services:
+  mealie:
+    image: ghcr.io/mealie-recipes/mealie:latest
+    ports: ["\${LISTEN}:9925:9000"]
+    environment: {TZ: "$(zone)", PUID: "${me%:*}", PGID: "${me#*:}", ALLOW_SIGNUP: "false", BASE_URL: "http://$(address):9925"}
+    volumes: ["./private/data:/app/data"]
+    mem_limit: 1000m   # its makers advise this, because it takes more than it needs otherwise
+    restart: unless-stopped
+S
+    ;;
+    kavita) cat <<S
+services:
+  kavita:
+    image: jvmilazz0/kavita:latest
+    user: "$me"
+    ports: ["\${LISTEN}:5050:5000"]
+    environment: ["TZ=$(zone)"]
+    volumes: ["./config:/kavita/config", "$home/Media/Books:/books:ro", "$home/Media/Comics:/comics:ro"]
+    restart: unless-stopped
+S
+    ;;
+    stirlingpdf) cat <<S
+services:
+  stirlingpdf:
+    image: stirlingtools/stirling-pdf:latest
+    ports: ["8085:8080"]
+    environment:
+      PUID: "${me%:*}"
+      PGID: "${me#*:}"
+      SECURITY_ENABLELOGIN: "true"
+      SECURITY_INITIALLOGIN_USERNAME: duskbox
+      SECURITY_INITIALLOGIN_PASSWORD: "\${PASSWORD}"
+      SYSTEM_ENABLEANALYTICS: "false"
+    volumes: ["./private/configs:/configs", "./private/storage:/storage"]
+    mem_limit: 3g   # it sizes itself by this
+    restart: unless-stopped
+S
+    ;;
+    freshrss) cat <<S
+services:
+  freshrss:
+    image: freshrss/freshrss:1
+    ports: ["8086:80"]
+    environment:
+      TZ: "$(zone)"
+      CRON_MIN: "7,37"   # looks for news twice an hour
+      FRESHRSS_INSTALL: "--api-enabled --db-type sqlite --default-user duskbox --language en"
+      FRESHRSS_USER: "--user duskbox --language en --password-file /run/password --api-password-file /run/password"
+    volumes: ["./private/data:/var/www/FreshRSS/data", "./private/extensions:/var/www/FreshRSS/extensions", "./password:/run/password:ro"]
+    restart: unless-stopped
+S
+    ;;
+    linkding) cat <<S
+services:
+  linkding:
+    image: sissbruecker/linkding:latest
+    ports: ["9091:9090"]
+    environment: {LD_SUPERUSER_NAME: duskbox, LD_SUPERUSER_PASSWORD: "\${PASSWORD}"}
+    volumes: ["./private/data:/etc/linkding/data"]
     restart: unless-stopped
 S
     ;;
@@ -90,6 +218,7 @@ S
   esac
 }
 
+zone() { local z; z=$(readlink -f /etc/localtime); case "$z" in */zoneinfo/*) echo "${z#*/zoneinfo/}" ;; *) echo Etc/UTC ;; esac; }
 address() { ip -4 route get 192.0.2.1 | grep -oP 'src \K[0-9.]+'; }
 
 lock_adguard() {   # finishes its setup straight away, with a password, so nobody else on the network can
@@ -109,15 +238,68 @@ lock_adguard() {   # finishes its setup straight away, with a password, so nobod
   die "AdGuard Home didn't start properly, so it was stopped again."
 }
 
-mine() { local d; for d; do install -d -o "$owner" -g "$(id -g "$owner")" "$dir/$d"; done; }   # this app runs as the owner
+# Makes the app's password and keys, once. compose reads .env by itself. Apps whose first visitor would become the owner
+# only listen on this PC (LISTEN) until claim has made the account
+secrets() {
+  [ ! -f "$dir/.env" ] || return 0
+  local word; word=$(openssl rand -hex 6)
+  (umask 077; echo "$word" > "$dir/password"
+    printf 'LISTEN=127.0.0.1\nPASSWORD=%s\nKEY=%s\n' "$word" "$(openssl rand -hex 32)" > "$dir/.env")
+}
+# send METHOD URL JSON [TOKEN]. Passwords go through pipes, so they never show in the process list
+send() {
+  curl -sf -m 20 -X "$1" -H 'Content-Type: application/json' -H @<(printf '%s' "${4:+Authorization: Bearer $4}") --data-binary @<(printf '%s' "$3") "http://127.0.0.1:$2"
+}
+# Each of these makes the account if it isn't there yet, and only succeeds once signing in with the new password works
+claim_immich() {
+  send POST 2283/api/auth/admin-sign-up "{\"email\": \"$user\", \"password\": \"$1\", \"name\": \"Duskbox\"}" >/dev/null || true
+  send POST 2283/api/auth/login "{\"email\": \"$user\", \"password\": \"$1\"}" >/dev/null
+}
+mealie_token() { printf 'username=%s&password=%s' "$1" "$2" | curl -sf -m 20 --data-binary @- http://127.0.0.1:9925/api/auth/token | grep -oP '"access_token": ?"\K[^"]+'; }
+claim_mealie() {   # it always starts with this same public password
+  local token
+  if token=$(mealie_token changeme@example.com MyPassword); then
+    send PUT 9925/api/users/password "{\"currentPassword\": \"MyPassword\", \"newPassword\": \"$1\"}" "$token" >/dev/null || return 1
+  fi
+  mealie_token "$user" "$1" >/dev/null
+}
+claim_kavita() {
+  local token me="{\"username\": \"$user\", \"password\": \"$1\"}"
+  send POST 5050/api/Account/register "$me" >/dev/null || true
+  token=$(send POST 5050/api/Account/login "$me" | grep -oP '"token": ?"\K[^"]+' | head -1) || return 1
+  # Name, folder, type of library, where to look up details, and the kinds of file in it
+  kavita_library Books /books 2 2 '2, 3' && kavita_library Comics /comics 1 4 '1, 3, 4'
+}
+kavita_library() {
+  if send GET 5050/api/Library/libraries "" "$token" | grep "\"name\": \?\"$1\"" >/dev/null; then return 0; fi
+  send POST 5050/api/Library/create "{\"id\": 0, \"name\": \"$1\", \"folders\": [\"$2\"], \"type\": $3, \"metadataProvider\": $4, \"fileGroupTypes\": [$5], \"excludePatterns\": [],
+    \"folderWatchMode\": 1, \"includeInDashboard\": true, \"includeInSearch\": true, \"manageCollections\": true, \"manageReadingLists\": true, \"allowScrobbling\": false,
+    \"allowMetadataMatching\": false, \"enableMetadata\": true, \"removePrefixForSortName\": false, \"inheritWebLinksFromFirstChapter\": false}" "$token" >/dev/null
+}
+claim() {   # makes the account, then opens the app to the network
+  grep -q '^LISTEN=127' "$dir/.env" || return 0
+  for _ in $(seq 90); do
+    if "claim_$1" "$(cat "$dir/password")"; then
+      sed -i 's/^LISTEN=.*/LISTEN=0.0.0.0/' "$dir/.env"
+      compose "$1" up -d
+      return 0
+    fi
+    sleep 2
+  done
+  compose "$1" down
+  die "$title didn't start properly, so it was stopped again."
+}
+
+mine() { local d; for d; do install -d -m700 -o "$owner" -g "$(id -g "$owner")" "$dir/$d"; done; }   # this app runs as the owner
 # These apps run as root in their container. Nobody else on this PC may enter the folder above their files, whatever they do inside it
 hidden() { local d; install -d -m700 "$dir/private"; for d; do mkdir -p "$dir/private/$d"; done; }
 theirs() { local d; for d; do runuser -u "$owner" -- mkdir -p "$home/$d"; done; }
 
 add() {
-  local title port what dir="$root/$1"
+  local title port what user tip dir="$root/$1"
   about "$1"
   install -d -m755 "$root" "$dir"
+  [ -z "$user" ] || secrets
   case "$1" in
     homeassistant) hidden config ;;
     navidrome) mine data; theirs Media/Music ;;
@@ -125,10 +307,16 @@ add() {
     syncthing) mine data; theirs Shared ;;
     uptimekuma) hidden data ;;
     adguard) hidden conf work ;;
+    immich) mine thumbs encoded-video cache redis postgres; theirs "Media/Phone photos/thumbs" "Media/Phone photos/encoded-video" ;;
+    paperless) mine data media export redis; theirs "Shared/Paperless inbox" ;;
+    mealie|linkding) hidden data ;;
+    kavita) mine config; theirs Media/Books Media/Comics ;;
+    stirlingpdf) hidden configs storage ;;
+    freshrss) hidden data extensions ;;
   esac
   [ -f "$dir/compose.yaml" ] || definition "$1" > "$dir/compose.yaml"   # never undoes changes you made to it
   compose "$1" up -d
-  if [ "$1" = adguard ]; then lock_adguard; fi
+  case "$1" in adguard) lock_adguard ;; immich|mealie|kavita) claim "$1" ;; esac
   printf '{"name": "%s", "port": %s}\n' "$title" "$port" > "$dir/duskbox.json"   # lets the TV's Server page show it
   echo
   echo "$title is starting. Open http://$(hostname -I | cut -d' ' -f1):$port in a minute."
@@ -138,13 +326,16 @@ add() {
     echo "While this PC is off, devices that use it have no internet. To undo it, set the router's DNS back to automatic."
   elif [ "$1" = syncthing ]; then
     echo "Only this PC can open its settings: go to http://127.0.0.1:$port in the browser on the TV."
+  elif [ -n "$user" ]; then
+    echo "Sign in as $user with the password $(cat "$dir/password")"
+    [ -z "$tip" ] || echo "$tip"
   else
     echo "Do it soon: whoever opens it first chooses its password."
   fi
 }
 
 list() {
-  local n title port what
+  local n title port what user tip
   for n in "${names[@]}"; do
     about "$n"
     if [ -f "$root/$n/duskbox.json" ]; then printf '  %-15s installed, port %s\n' "$n" "$port"; else printf '  %-15s %s\n' "$n" "$what"; fi
@@ -152,13 +343,15 @@ list() {
 }
 
 json() {
-  local n title port what up more sep=""
+  local n title port what user tip up more sep=""
   printf '['
   for n in "${names[@]}"; do
     about "$n"
     up=false; [ ! -f "$root/$n/duskbox.json" ] || up=true
     more=""
     if [ "$n" = adguard ] && [ -f "$root/adguard/password" ]; then more=", \"password\": \"$(cat "$root/adguard/password")\", \"address\": \"$(address)\""; fi
+    if [ -n "$user" ]; then more=", \"user\": \"$user\", \"tip\": \"$tip\""; fi
+    if [ -n "$user" ] && [ "$up" = true ]; then more+=", \"password\": \"$(cat "$root/$n/password")\""; fi
     if [ "$n" = syncthing ]; then more=', "local": true'; fi
     printf '%s{"id": "%s", "name": "%s", "sub": "%s", "port": %s, "installed": %s%s}' "$sep" "$n" "$title" "${what^}" "$port" "$up" "$more"
     sep=", "

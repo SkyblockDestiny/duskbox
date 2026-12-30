@@ -155,6 +155,8 @@ function storeItem(a,kind,up){
   if(kind=='server'){
     if(a.id=='adguard'){facts.innerHTML=a.installed?`In your router’s settings, set the DNS server to <b>${esc(a.address)}</b>, and have the router always give this PC that address.<br><br>To see what it blocks, open port ${a.port} on a computer or phone. Sign in as <b>duskbox</b> with <b>${esc(a.password)}</b>.<br><br>`:'';
       facts.append('While this PC is off, devices that use it have no internet. Setting the router’s DNS back to automatic undoes it. Ads inside YouTube and streaming apps mostly get through.');return}
+    if(a.user){facts.innerHTML=a.installed?`Open it on a computer or phone, at port ${a.port} of this PC’s address. Sign in as <b>${esc(a.user)}</b> with <b>${esc(a.password)}</b>, unless you changed it there.<br><br>`:'';
+      facts.append(a.tip||'');return}
     if(a.installed&&a.local)facts.textContent=`Only this PC can open its settings: go to 127.0.0.1:${a.port} in the Browser app.`;
     else if(a.installed)facts.textContent=`Open it on a computer or phone, at port ${a.port} of this PC’s address. Whoever opens it first chooses its password.`;
     return}
@@ -168,10 +170,10 @@ function storeItem(a,kind,up){
 }
 function storeWait(a,kind,action,up){
   const text=say(action=='remove'?'Removing…':action=='update'?'Updating. You can leave this page.':'Installing. Big apps can take a few minutes, and you can leave this page.');
-  const done=()=>a.id=='adguard'&&action=='install'?api('store-server').then(l=>{const now=Array.isArray(l)&&l.find(x=>x.id==a.id);now?.installed?storeItem(now,kind,up):up(a.id)}):up(a.id);
+  const done=()=>(a.id=='adguard'||a.user)&&action=='install'?api('store-server').then(l=>{const now=Array.isArray(l)&&l.find(x=>x.id==a.id);now?.installed?storeItem(now,kind,up):up(a.id)}):up(a.id);
   const timer=setInterval(async()=>{const j=await api('store-status');if(!text.isConnected||j.id!=a.id||j.state=='working'||j.error)return;
     clearInterval(timer);if(kind=='app')await rebuild();
-    const good=action=='remove'?'Removed.':action=='update'?'Everything is up to date.':kind=='app'?'Installed. You’ll find it under More apps.':a.id=='adguard'?'Installed. One step is left, in your router. Choose OK to see it.':`Installed. Give it a minute, then open port ${a.port} of this PC’s address on a computer or phone.`;
+    const good=action=='remove'?'Removed.':action=='update'?'Everything is up to date.':kind=='app'?'Installed. You’ll find it under More apps.':a.id=='adguard'?'Installed. One step is left, in your router. Choose OK to see it.':a.user?'Installed. Choose OK to see how to sign in.':`Installed. Give it a minute, then open port ${a.port} of this PC’s address on a computer or phone.`;
     if(a.local&&action=='install'&&j.state=='done')return tellView(a.name,`Installed. To set it up, go to 127.0.0.1:${a.port} in the Browser app.`,done);
     const t=j.state=='done'&&action=='install'&&kind=='app'&&tileOf('flat-'+a.id);
     if(t)view(a.name,[say(good),row(button('pill','Open',()=>{closeView();launch(appList.find(x=>x.id==t.dataset.id),t)}),button('pill','Done',done))],{up:done});
