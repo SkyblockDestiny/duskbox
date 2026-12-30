@@ -116,6 +116,27 @@ class CareTest(unittest.TestCase):
         for want in range(1, 14):
             self.assertTrue(any(abs(a - want * day) <= day for a in ages))
 
+    def test_full_drive_or_wrong_clock_keeps_a_day(self):
+        now, had = 1_800_000_000, {}
+        def btrfs(*args, **kw):
+            if args[1] == "delete":
+                had.pop(next(t for t, p in had.items() if p == args[-1]), None)
+        with mock.patch.object(care, "folder", lambda d: Path("/x")), mock.patch.object(care, "snapshots", lambda f: dict(had)), mock.patch.object(care, "btrfs", btrfs):
+            for free, jump in ((1, 0), (90, 5 * 365 * 86400)):
+                had.clear()
+                had.update({now - h * 3600: Path(f"/x/{h}") for h in range(2, 60)})
+                with mock.patch.object(care.shutil, "disk_usage", lambda d: mock.Mock(free=free, total=100)):
+                    self.assertGreaterEqual(len(care.snapshot(Path("/d"), now + jump)), 24)
+            had[now + 10**8] = Path("/x/future")
+            with mock.patch.object(care.shutil, "disk_usage", lambda d: mock.Mock(free=90, total=100)):
+                self.assertIn(now, care.snapshot(Path("/d"), now))  # one from the future doesn't stop new ones
+
+    def test_drives_that_did_not_open(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "fstab"
+            f.write_text("# x\nUUID=1 / ext4 defaults 0 1\nUUID=2 /home/me/Drives/Photos btrfs nofail 0 0\nUUID=3 /home/me/Drives/Old ext4 nofail 0 0\n")
+            self.assertEqual(care.absent(Path("/home/me"), f), [Path("/home/me/Drives/Photos")])
+
     def test_finds_only_its_drives(self):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "mounts"

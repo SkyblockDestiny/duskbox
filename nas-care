@@ -25,6 +25,13 @@ def drives(home, mounts="/proc/mounts"):
     return out
 
 
+def absent(home, fstab="/etc/fstab"):
+    """Drives that should be there but aren't open, such as a mirror after a restart with one drive broken"""
+    rows = [line.split() for line in Path(fstab).read_text().splitlines() if not line.startswith("#")]
+    spots = [Path(r[1].replace("\\040", " ")) for r in rows if len(r) > 3 and r[2] == "btrfs"]
+    return [s for s in spots if s.parent == home / "Drives" and not s.is_mount()]
+
+
 def keep(stamps, now):
     """Which snapshots stay: every one from the last day, one a day for two weeks, one a week for two months"""
     stay, days, weeks = set(), set(), set()
@@ -59,15 +66,15 @@ def snapshots(f):
 def snapshot(drive, now):
     f = folder(drive)
     had = snapshots(f)
-    if not had or now - max(had) >= 55 * 60:
+    if now - max((t for t in had if t <= now), default=0) >= 55 * 60:
         new = f / time.strftime(NAME, time.gmtime(now))
         btrfs("subvolume", "snapshot", "-r", drive, new)
         had[now] = new
-    stay = keep(had, now)
+    stay = keep(had, now) | set(sorted(had)[-24:])  # the last 24 always stay, even if the clock is wrong or the drive is full
     for t in [t for t in had if t not in stay]:
         btrfs("subvolume", "delete", had.pop(t))
-    # A full drive is worse than a short history, so the oldest go first, but never the newest
-    for t in sorted(had)[:-1]:
+    # A full drive is worse than a short history, so the oldest go first
+    for t in sorted(had)[:-24]:
         use = shutil.disk_usage(drive)
         if use.free > use.total * .05:
             break
@@ -111,6 +118,7 @@ def main():
             print(f"{d}: {err} {getattr(err, 'stderr', '') or ''}", file=sys.stderr)
             failed = True
         found.append(report(d, had))
+    found += [{"name": d.name, "mirror": False, "drives": 0, "missing": True, "closed": True, "errors": 0, "snapshots": 0, "newest": 0} for d in absent(home)]
     tidy(who.pw_name, home)
     REPORT.parent.mkdir(mode=0o755, exist_ok=True)
     new = REPORT.with_suffix(".new")

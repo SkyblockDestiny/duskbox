@@ -33,7 +33,7 @@ services:
     image: adguard/adguardhome:latest
     # Only on the home network's address, so it doesn't get in the way of the virtual machines' own DNS
     ports: ["3053:3000", "$(address):53:53/tcp", "$(address):53:53/udp"]
-    volumes: ["./conf:/opt/adguardhome/conf", "./work:/opt/adguardhome/work"]
+    volumes: ["./private/conf:/opt/adguardhome/conf", "./private/work:/opt/adguardhome/work"]
     restart: unless-stopped
 S
     ;;
@@ -43,7 +43,7 @@ services:
     image: ghcr.io/home-assistant/home-assistant:stable
     network_mode: host   # it finds devices at home by itself this way
     environment: ["TZ=$(cat /etc/timezone 2>/dev/null || echo Etc/UTC)"]
-    volumes: ["./config:/config", "/run/dbus:/run/dbus:ro"]
+    volumes: ["./private/config:/config"]
     restart: unless-stopped
 S
     ;;
@@ -53,7 +53,7 @@ services:
     image: deluan/navidrome:latest
     user: "$me"
     ports: ["4533:4533"]
-    volumes: ["./data:/data", "$HOME/Media/Music:/music:ro"]
+    volumes: ["./data:/data", "$home/Media/Music:/music:ro"]
     restart: unless-stopped
 S
     ;;
@@ -63,7 +63,7 @@ services:
     image: ghcr.io/advplyr/audiobookshelf:latest
     user: "$me"
     ports: ["13378:80"]
-    volumes: ["./config:/config", "./metadata:/metadata", "$HOME/Media/Audiobooks:/audiobooks", "$HOME/Media/Podcasts:/podcasts"]
+    volumes: ["./config:/config", "./metadata:/metadata", "$home/Media/Audiobooks:/audiobooks", "$home/Media/Podcasts:/podcasts"]
     restart: unless-stopped
 S
     ;;
@@ -73,7 +73,8 @@ services:
     image: syncthing/syncthing:latest
     user: "$me"
     network_mode: host   # so that your devices find each other at home
-    volumes: ["./data:/var/syncthing", "$HOME/Shared:/var/syncthing/Shared"]
+    environment: ["STGUIADDRESS=127.0.0.1:8384"]   # its settings have no password, so only this PC can open them
+    volumes: ["./data:/var/syncthing", "$home/Shared:/var/syncthing/Shared"]
     restart: unless-stopped
 S
     ;;
@@ -82,7 +83,7 @@ services:
   uptimekuma:
     image: louislam/uptime-kuma:2
     ports: ["3001:3001"]
-    volumes: ["./data:/app/data"]
+    volumes: ["./private/data:/app/data"]
     restart: unless-stopped
 S
     ;;
@@ -109,19 +110,21 @@ lock_adguard() {   # finishes its setup straight away, with a password, so nobod
 }
 
 mine() { local d; for d; do install -d -o "$owner" -g "$(id -g "$owner")" "$dir/$d"; done; }   # this app runs as the owner
-theirs() { local d; for d; do runuser -u "$owner" -- mkdir -p "$HOME/$d"; done; }
+# These apps run as root in their container. Nobody else on this PC may enter the folder above their files, whatever they do inside it
+hidden() { local d; install -d -m700 "$dir/private"; for d; do mkdir -p "$dir/private/$d"; done; }
+theirs() { local d; for d; do runuser -u "$owner" -- mkdir -p "$home/$d"; done; }
 
 add() {
   local title port what dir="$root/$1"
   about "$1"
   install -d -m755 "$root" "$dir"
   case "$1" in
-    homeassistant) mkdir -p "$dir/config" ;;
+    homeassistant) hidden config ;;
     navidrome) mine data; theirs Media/Music ;;
     audiobookshelf) mine config metadata; theirs Media/Audiobooks Media/Podcasts ;;
     syncthing) mine data; theirs Shared ;;
-    uptimekuma) mkdir -p "$dir/data" ;;
-    adguard) mkdir -p "$dir/conf" "$dir/work"; chmod 700 "$dir/conf" "$dir/work" ;;
+    uptimekuma) hidden data ;;
+    adguard) hidden conf work ;;
   esac
   [ -f "$dir/compose.yaml" ] || definition "$1" > "$dir/compose.yaml"   # never undoes changes you made to it
   compose "$1" up -d
@@ -133,6 +136,8 @@ add() {
     echo "Sign in as duskbox with the password $(cat "$dir/password")"
     echo "To use it, set your router's DNS server to $(address), and have the router always give this PC that address."
     echo "While this PC is off, devices that use it have no internet. To undo it, set the router's DNS back to automatic."
+  elif [ "$1" = syncthing ]; then
+    echo "Only this PC can open its settings: go to http://127.0.0.1:$port in the browser on the TV."
   else
     echo "Do it soon: whoever opens it first chooses its password."
   fi
@@ -154,6 +159,7 @@ json() {
     up=false; [ ! -f "$root/$n/duskbox.json" ] || up=true
     more=""
     if [ "$n" = adguard ] && [ -f "$root/adguard/password" ]; then more=", \"password\": \"$(cat "$root/adguard/password")\", \"address\": \"$(address)\""; fi
+    if [ "$n" = syncthing ]; then more=', "local": true'; fi
     printf '%s{"id": "%s", "name": "%s", "sub": "%s", "port": %s, "installed": %s%s}' "$sep" "$n" "$title" "${what^}" "$port" "$up" "$more"
     sep=", "
   done
@@ -164,7 +170,9 @@ main() {
   if [ "$(id -u)" -ne 0 ]; then exec sudo bash "$0" "$@"; fi
   owner=${SUDO_USER:-}
   [ -n "$owner" ] && [ "$(id -u "$owner")" -ge 1000 ] || die "Run this as your normal user."
-  HOME=$(getent passwd "$owner" | cut -d: -f6)
+  home=$(getent passwd "$owner" | cut -d: -f6)
+  # Docker, curl and others run or obey files in $HOME, so it must never be the owner's here
+  export HOME=/root DOCKER_CONFIG=/root/.docker
   local n
   case "${1:-list}" in
     list) list ;;
