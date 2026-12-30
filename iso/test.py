@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Installs Duskbox on a virtual PC from the USB image, like a person would, and checks that the TV ends up on the home screen.
   test.py WORKFOLDER    (needs /dev/kvm, qemu, OVMF and xorriso)"""
-import os, secrets, shutil, socket, subprocess, sys, time
+import json, os, secrets, shutil, socket, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,7 +29,7 @@ def pc(*extra, log):
     return subprocess.Popen(["qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host", "-smp", "4", "-m", "7G", "-display", "none",
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}", "-drive", f"if=pflash,format=raw,file={nvram}",
         "-drive", f"file={disk},if=virtio,cache=unsafe", "-nic", "user,model=virtio,hostfwd=tcp:127.0.0.1:2222-:22", "-device", "virtio-vga,xres=1920,yres=1080",
-        "-device", "ich9-intel-hda", "-device", "hda-output", "-device", "qemu-xhci", "-device", "usb-tablet", "-serial", f"file:{work / log}",
+        "-audiodev", "none,id=sound", "-device", "ich9-intel-hda", "-device", "hda-output,audiodev=sound", "-device", "qemu-xhci", "-device", "usb-tablet", "-serial", f"file:{work / log}",
         "-monitor", f"unix:{monitor},server,nowait", *map(str, extra)])
 
 
@@ -154,11 +154,34 @@ failed = [name for name, command in checks.items() if ssh(command, check=False, 
 for name in checks:
     print("FAIL" if name in failed else "ok  ", name)
 
-say("opening an app, then going home")
 api = "curl -sf -H 'X-Duskbox: 1' -d '{}' http://127.0.0.1:8484/api/"
-ssh(api.replace("{}", '{"id":"settings"}') + "open", check=False)
-time.sleep(15)
-screenshot("4-settings")
+
+
+def add(kind, app_id, look):
+    """Installs an app the way the TV does"""
+    print(ssh(f"curl -sf 'http://127.0.0.1:8484/api/{look}' | head -c 400", check=False, quiet=True).stdout)
+    print(ssh(api.replace("{}", json.dumps({"action": "install", "kind": kind, "id": app_id})) + "store", check=False, quiet=True).stdout)
+    end = time.time() + 12 * 60
+    while time.time() < end:
+        got = ssh("curl -sf http://127.0.0.1:8484/api/store-status", check=False, quiet=True).stdout
+        if '"working"' not in got:
+            break
+        time.sleep(5)
+    print(got)
+    if '"done"' not in got:
+        ssh("XDG_RUNTIME_DIR=/run/user/$(id -u) journalctl --user -u duskbox --no-pager -n 30", check=False)
+        failed.append(f"installing {app_id}")
+    else:
+        print("ok   installed", app_id)
+
+
+say("installing apps from the TV")
+add("server", "uptimekuma", "store-server")
+add("app", "org.videolan.VLC", "store?q=vlc")
+say("opening an app, then going home")
+ssh(api.replace("{}", '{"id":"flat-org.videolan.VLC"}') + "open", check=False)
+time.sleep(20)
+screenshot("4-vlc")
 ssh(api + "home", check=False)
 time.sleep(5)
 screenshot("5-home-again")
