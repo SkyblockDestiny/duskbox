@@ -53,8 +53,9 @@ jobs:
       - name: The ad blocker blocks ads, but not on streaming sites
         run: |
           sudo sh adblock.sh on
-          xvfb-run -a google-chrome-stable --no-first-run --no-sandbox --remote-debugging-port=9333 --user-data-dir="$RUNNER_TEMP/ads" about:blank >/dev/null 2>&1 &
-          sleep 8
+          start() { xvfb-run -a google-chrome-stable --no-first-run --no-sandbox --remote-debugging-port=9333 --user-data-dir="$RUNNER_TEMP/ads" about:blank >/dev/null 2>&1 & }
+          start; sleep 25; pkill -f 'remote-debugging-port=9333'; sleep 4   # the blocker learns its exceptions at the first start and uses them from the next
+          start; sleep 8
           node checks/adblock.mjs 9333 || { ls "$RUNNER_TEMP"/ads/*/Extensions; exit 1; }
 
   controller:
