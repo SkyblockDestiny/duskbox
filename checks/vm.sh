@@ -16,6 +16,31 @@ echo "ok   Duskbox sees and controls it"
 for _ in 1 2 3 4 5; do bash vm.sh backup tiny; sleep 1; done
 [ "$(sudo ls "$HOME/duskbox-machines/tiny" | wc -l)" -eq 3 ]
 echo "ok   the last 3 backups are kept"
+# Disks from a storage pool, and snapshots, which is how the control panel does it
+sudo virsh pool-info default >/dev/null 2>&1 || { sudo virsh pool-define-as default dir --target /var/lib/libvirt/images; sudo virsh pool-start default; }
+sudo virsh pool-refresh default >/dev/null
+sudo virsh vol-create-as default second.qcow2 8M --format qcow2 >/dev/null
+printf '<disk type="volume" device="disk"><driver name="qemu" type="qcow2"/><source pool="default" volume="second.qcow2"/><target dev="vdb" bus="virtio"/></disk>' > /tmp/second.xml
+sudo virsh attach-device tiny /tmp/second.xml --config
+sudo virsh snapshot-create-as tiny before --disk-only --no-metadata >/dev/null
+bash vm.sh backup tiny
+last=$(sudo ls "$HOME/duskbox-machines/tiny" | tail -n1)
+sudo cat "$HOME/duskbox-machines/tiny/$last/disks"
+[ "$(sudo cat "$HOME/duskbox-machines/tiny/$last/disks" | wc -l)" -eq 4 ]
+echo "ok   pool disks and snapshots are copied whole"
+sudo virsh detach-disk tiny vdb --config >/dev/null
+printf '<disk type="block" device="disk"><source dev="/dev/loop9"/><target dev="vdc" bus="virtio"/></disk>' > /tmp/block.xml
+sudo virsh attach-device tiny /tmp/block.xml --config
+before=$(sudo ls "$HOME/duskbox-machines/tiny")
+if bash vm.sh backup tiny; then echo "FAIL it claims to have copied a disk it can't"; exit 1; fi
+[ "$(sudo ls "$HOME/duskbox-machines/tiny")" = "$before" ]
+echo "ok   a disk it can't copy is an error, and older backups stay"
+sudo virsh detach-disk tiny vdc --config >/dev/null
+sudo virsh undefine tiny >/dev/null
+sudo virt-install --connect qemu:///system --name tiny --memory 128 --vcpus 1 --import --disk "$disk" --osinfo detect=off,require=off \
+  --graphics none --noautoconsole --network network=default --noreboot
+sudo virsh destroy tiny >/dev/null 2>&1 || true
+for _ in 1 2 3; do bash vm.sh backup tiny; sleep 1; done
 sudo qemu-io -c "write -P 0xCD 0 1M" "$disk" >/dev/null
 echo tiny | bash vm.sh restore tiny
 sudo qemu-io -c "read -P 0xAB 0 1M" "$disk" | tee /dev/stderr | grep -q "read 1048576" && ! sudo qemu-io -c "read -P 0xAB 0 1M" "$disk" | grep -q "failed"

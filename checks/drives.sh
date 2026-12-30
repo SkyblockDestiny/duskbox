@@ -42,6 +42,10 @@ sudo cp /tmp/photo.txt "$HOME/Drives/Photos/photo.txt"
 sudo umount "$HOME/Drives/Photos"
 sudo losetup -d "$two"; sudo rm /pretend/two
 sudo btrfs device scan --forget || true
+sudo systemctl start duskbox-care-hourly
+python3 -c 'import json; d, = json.load(open("/run/duskbox/drives.json")); assert d["closed"], d'
+if touch "$HOME/Drives/Photos/stray" 2>/dev/null; then echo "FAIL files land on the system drive while the mirror is away"; exit 1; fi
+echo "ok   a mirror that can't be opened is reported, and nothing is written in its place"
 three=$(new three)
 printf 'Photos\n%s\n%s\n' "$(number "$three")" "$three" | bash nas.sh replace-drive
 sudo btrfs filesystem show "$HOME/Drives/Photos"
