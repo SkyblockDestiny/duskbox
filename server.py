@@ -593,7 +593,7 @@ class Stats:
 
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/features.js": ("features.js", "text/javascript; charset=utf-8"),
          "/alerts.js": ("alerts.js", "text/javascript; charset=utf-8"), "/profiles.js": ("profiles.js", "text/javascript; charset=utf-8"), "/storage.js": ("storage.js", "text/javascript; charset=utf-8"), "/ambient.js": ("ambient.js", "text/javascript; charset=utf-8"),
-         "/logo.svg": ("logo.svg", "image/svg+xml")}
+         "/homepage.js": ("homepage.js", "text/javascript; charset=utf-8"), "/logo.svg": ("logo.svg", "image/svg+xml")}
 
 
 def make_handler(hub, stats, port, extras, remote):
@@ -700,6 +700,7 @@ def main():
     hub = Hub(load_apps(), demo)
     extras = Extras(hub, CONFIG.parent, pause_media)
     remote = Remote(hub, extras, Stats.address)
+    extras.address = Stats.address
     web = ThreadingHTTPServer(("127.0.0.1", PORT), make_handler(hub, Stats(demo), PORT, extras, remote))
     if extras.settings.get("remote"):
         try:

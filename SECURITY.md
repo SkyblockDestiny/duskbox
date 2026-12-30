@@ -11,6 +11,7 @@ Only the newest version gets fixes. Update from Settings > Updates on the TV, or
 - **The home screen** can only be reached from the PC itself.
 - **Shared files** need a password, and only home networks and Tailscale can connect.
 - **The phone remote** is off until you turn it on. Phones pair with a one-time code, and what you press and type is encrypted. The page itself comes over plain HTTP, so use it on a network you trust.
+- **The home page** is off until you turn it on. Everyone on your home network and Tailscale can then open it without a password. It shows which apps this PC runs and how to open them, never passwords, file names or people, and nothing can be changed there. It runs as a separate user that can't enter home folders, and systemd opens port 80 for it, so no other program gets that right.
 - **Tools that run as root** do a fixed list of things. Any program running as your user can ask for them. The one for drives never prepares a drive that isn't completely blank, but it can add and repair drives, and change the passwords of the shared folders.
 - **Someone at the PC** can use your account. It signs in by itself without a password, because it is a TV box.
 - **With virtual machines set up**, programs running as your user can control the whole PC through them.

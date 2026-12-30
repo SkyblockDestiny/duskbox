@@ -278,6 +278,7 @@ async function prefs(at){
   add('phone','phone','Phone remote',o.remote?'On':'Off',()=>phoneRemote());
   add('alerts','phone','Phone alerts',o.alerts?'On':'Off',()=>phoneAlerts());
   const files=add('files','files','File sharing','',()=>sharing());
+  const page=add('homepage','browser','Home page','',()=>homePage());api('homepage').then(r=>page.value_(homePageState(r)));
   add('cast','cast','Cast to this TV','',()=>casting());
   const boxes=add('machines','server','Virtual machines','',()=>machines());
   const ads=add('ads','shield','Ad blocker','',async()=>{const r=await api('adblock',{action:ads.lastChild.textContent=='On'?'off':'on'});

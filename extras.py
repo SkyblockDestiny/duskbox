@@ -326,6 +326,7 @@ class Extras:
         self.health = Health(self.jellyfin.url, has_server, self.updates)
         self.alerts = Alerts(self.settings, self.health, hub.demo)
         hub.extra = lambda app_id: OVERLAY.get(self.settings.get("overlay"), {}) if app_id in ("steam", "epic") else {}
+        self.address = lambda: ""  # server.py knows it
         self.demo_state = {"on": True, "level": 45, "muted": False, "out": 0}
 
     # ---------- what belongs to one profile ----------
@@ -469,6 +470,30 @@ class Extras:
         now = quiet("/usr/local/sbin/duskbox-adblock", "status")
         return {"state": now} if now and act in (now, "status") else {"error": "The ad blocker isn't set up. Run the installer again."}
 
+    def homepage(self, act):
+        """The page for phones and computers at home. homepage.py serves it, as a user of its own that can't see anything of ours"""
+        if act not in ("on", "off", "status"):
+            return {"error": "Unknown action."}
+        tool = "/usr/local/sbin/duskbox-homepage"
+        if self.hub.demo:
+            if act != "status":
+                self.demo_state["homepage"] = act
+            now, me, ip = self.demo_state.get("homepage", "off") + " 80", "duskbox", "192.168.1.20"
+        else:
+            if act != "status":
+                quiet("sudo", "-n", tool, act, timeout=50)
+            now, me, ip = quiet(tool, "status"), socket.gethostname().split(".")[0], self.address()
+        state, _, port = now.partition(" ")
+        if state not in ("on", "off", "stuck"):
+            return {"error": "The home page isn't set up on this PC. Run the installer again."}
+        if act != "status" and state != act:
+            return {"error": "That didn't work. Try again, or restart the PC first."}
+        if state != "on":
+            return {"state": state}
+        url = lambda host: f"http://{host}" + (f":{port}" if port != "80" else "")
+        # The QR code has the numbers, because older Android phones can't find names that end in .local
+        return {"state": state, "port": int(port), "name": url(me + ".local"), "address": ip and url(ip), "qr": quiet("qrencode", "-t", "SVG", "-m", "1", "-o", "-", url(ip or me + ".local") + "/")}
+
     def overlay(self, choice=None):
         """The performance overlay in games. late: open launchers that still have the old choice"""
         if choice is not None:
@@ -531,6 +556,8 @@ class Extras:
             return self.store.look(q.strip(), query.get("group", ["popular"])[0])
         if path == "adblock":
             return self.adblock("status")
+        if path == "homepage":
+            return self.homepage("status")
         if path == "store-details":
             return self.store.details(q)
         if path == "store-server":
@@ -626,6 +653,8 @@ class Extras:
             return self.hub.open("steam", f"steam://rungameid/{game}")
         if path == "adblock":
             return self.adblock(act)
+        if path == "homepage":
+            return self.homepage(act)
         if path == "alerts":  # on, off, test, new, server
             return self.alerts.act(act, body.get("server"))
         if path == "overlay":  # off, fps, details
