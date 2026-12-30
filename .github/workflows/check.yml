@@ -1,5 +1,7 @@
 name: Checks
 on: [push, workflow_dispatch]
+permissions:
+  contents: read
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -8,7 +10,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: python3 -m unittest -v
       - run: for f in features.js ambient.js controller/navigate.js controller/background.js; do node --check $f; done
-      - run: shellcheck -S warning -e SC1091 install.sh nas.sh vm.sh vm-backup.sh apps.sh duskbox iso/build.sh checks/nas.sh checks/vm.sh checks/apps.sh checks/drives.sh iso/late.sh
+      - run: shellcheck -S warning -e SC1091 install.sh nas.sh vm.sh vm-backup.sh apps.sh duskbox iso/build.sh checks/nas.sh checks/vm.sh checks/apps.sh checks/drives.sh iso/late.sh adblock.sh checks/jellyfin.sh
       - run: python3 -m py_compile nas-care
 
   debian-packages:
@@ -47,6 +49,12 @@ jobs:
             sleep 1
           done
           echo "Chrome did not load the extension"; exit 1
+      - name: The ad blocker blocks ads, but not on streaming sites
+        run: |
+          sudo sh adblock.sh on
+          xvfb-run -a google-chrome-stable --no-first-run --no-sandbox --remote-debugging-port=9333 --user-data-dir="$RUNNER_TEMP/ads" about:blank >/dev/null 2>&1 &
+          sleep 8
+          node checks/adblock.mjs 9333
 
   controller:
     name: Pretend controller on Linux
@@ -106,3 +114,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: sudo apt-get update && DEBIAN_FRONTEND=noninteractive bash checks/drives.sh
+
+  jellyfin:
+    name: Jellyfin's first-time setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash checks/jellyfin.sh
