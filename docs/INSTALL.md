@@ -113,7 +113,8 @@ The PC has three shared folders: **Shared** for anything, **Media** for Jellyfin
 
 Settings > File sharing on the TV shows the exact address.
 
-- **More space:** plug in a drive and run `bash nas.sh add-drive`. It uses what is already on the drive, and only ever prepares a drive that is completely empty. In Jellyfin, add it as a library from `/drives/<name>`.
+- **On the TV:** Settings > File sharing > **Drives and people** does most of this with the controller. The commands below do the same from a terminal.
+- **More space:** plug in a drive and run `bash nas.sh add-drive`. It uses what is already on the drive, and only ever prepares a drive that is completely blank. A used drive that you no longer need has to be cleared first, on any computer, with a tool that writes zeros over at least its beginning and end. In Jellyfin, add it as a library from `/drives/<name>`.
 - **A mirror:** with two empty drives, `bash nas.sh mirror` keeps every file on both. If one breaks, the TV tells you. Swap it and run `bash nas.sh replace-drive`.
 - **A login for each person:** `bash nas.sh add-person` gives someone their own password and a private folder, next to the shared ones. `bash nas.sh remove-person` takes the login away and keeps the files.
 - **Mac backups:** `bash nas.sh time-machine`, then choose TimeMachine on the Mac under System Settings > General > Time Machine.
@@ -191,6 +192,29 @@ While the PC is off, devices that use it have no internet. Setting the router's 
 - **Android:** open **FCast** on the TV, and use the FCast or Grayjay app on the phone.
 
 Netflix, Disney+ and similar only cast to devices Google has approved, which a home-built PC can't be.
+
+
+### Profiles and kids mode
+
+Open the control panel, then **Settings > Profiles > Add someone**. Everyone gets their own home screen, wallpaper, weather, Jellyfin account and sign-ins for streaming sites. What you have now stays with the first profile. Switch with **Profile** in the control panel. After an hour without use, the TV asks who's watching.
+
+For a child, open their profile and turn on **Kids profile**. Choose a PIN, the allowed apps and, if you like, a time for each day. Five minutes before the end there is a message, and at the end apps close. The PIN gives 30 more minutes.
+
+- Settings, the desktop, the browser, Get apps, restarting and other profiles need the PIN.
+- **It's a fence, not a safe.** The PC signs in by itself, so someone with a keyboard who knows computers can get around it.
+- Inside an app, its own rules apply. YouTube shows all of YouTube, so use the kids settings in the apps too.
+- The Jellyfin player, YouTube, Steam and Epic have one sign-in for everyone. Only streaming sites are separate.
+- Switch to the child's profile before you hand over the controller.
+- **Forgot the PIN?** Run `duskbox forget-pin` on the PC or over SSH. Open apps close, and you can choose a new one.
+
+
+### Alerts on your phone
+
+Install the free ntfy app, then on the TV open **Settings > Phone alerts > Turn on**. Scan the code (Android) or type the name shown (iPhone), and choose **Send a test**. Keep the name to yourself: anyone who knows it can read the messages. They pass through the public server ntfy.sh, unless you enter your own. With your own server and an iPhone, set `upstream-base-url` in ntfy's settings, or messages can take hours.
+
+### Frame rate in games
+
+**Settings > Performance overlay.** If Duskbox was installed before this existed, first run `sudo apt install mangohud mangohud:i386`.
 
 ## 6. Virtual machines and containers
 
