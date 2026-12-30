@@ -82,14 +82,24 @@ The PC has three shared folders: **Shared** for anything, **Media** for Jellyfin
 Settings > File sharing on the TV shows the exact address.
 
 - **More space:** plug in a drive and run `bash nas.sh add-drive`. It uses what is already on the drive, and only ever prepares a drive that is completely empty. In Jellyfin, add it as a library from `/drives/<name>`.
+- **A mirror:** with two empty drives, `bash nas.sh mirror` keeps every file on both. If one breaks, the TV tells you. Swap it and run `bash nas.sh replace-drive`.
+- **A login for each person:** `bash nas.sh add-person` gives someone their own password and a private folder, next to the shared ones. `bash nas.sh remove-person` takes the login away and keeps the files.
+- **Mac backups:** `bash nas.sh time-machine`, then choose TimeMachine on the Mac under System Settings > General > Time Machine.
 - **New password:** `bash nas.sh password`
 - **Away from home:** works through Tailscale, using the PC's Tailscale address.
 
-This is not a backup. Keep a second copy of anything you can't lose.
+### Get a deleted file back
 
-### Add server apps
+- **From Shared, Media or your own folder:** look in **Deleted files** inside it. Things deleted over the network wait there for 30 days.
+- **From a drive in Drives:** in Windows, right-click the folder and choose **Restore previous versions**. On the PC itself, look in `~/Drives/<name>/.snapshots`. A snapshot is taken every hour and kept for a day, then one a day for two weeks and one a week for two months. This works on drives that Duskbox prepared, not on ones that already had files.
 
-`bash apps.sh list` shows what there is, and `bash apps.sh add homeassistant` installs one. Open each new app soon after adding it, because whoever opens it first chooses its password.
+Mirrors and snapshots don't help against fire, theft or a power surge. Keep a copy of anything you can't lose somewhere else too.
+
+### Add apps
+
+On the TV, open **More apps > Get apps**. **Apps for the TV** come from [Flathub](https://flathub.org) and get their own tile. **Apps for the server** run in the background for all your devices.
+
+In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add homeassistant` installs one. Open each new app soon after adding it, because whoever opens it first chooses its password.
 
 | Name | What it does |
 |---|---|
