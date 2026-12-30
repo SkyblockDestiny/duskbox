@@ -5,7 +5,7 @@ on:
   push:
     paths: ["iso/**", "install.sh", ".github/workflows/image.yml"]
 permissions:
-  contents: read
+  contents: write   # for the download page at the end
 concurrency:
   group: image
   cancel-in-progress: true
@@ -40,3 +40,10 @@ jobs:
             /mnt/pc/duskbox.iso.sha256
           compression-level: 0
           retention-days: 30
+      - name: Put it on the download page
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view usb-image >/dev/null 2>&1 || gh release create usb-image --prerelease --title "Duskbox USB image" --notes "Installs Debian 13 and Duskbox from a USB stick. See the guide: https://github.com/$GITHUB_REPOSITORY/blob/main/docs/INSTALL.md"
+          gh release upload usb-image --clobber /mnt/pc/duskbox.iso /mnt/pc/duskbox.iso.sha256 /mnt/pc/*.png
