@@ -81,9 +81,9 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 
 ## Install
 
-**1.** Download [duskbox.iso](https://github.com/SkyblockDestiny/duskbox/releases/tag/usb-image) and put it on a USB stick with [balenaEtcher](https://etcher.balena.io).
-**2.** Start the PC from the stick and choose **Install Duskbox**.
-**3.** Follow the questions on the screen.
+1. Download [duskbox.iso](https://github.com/SkyblockDestiny/duskbox/releases/tag/usb-image) and put it on a USB stick with [balenaEtcher](https://etcher.balena.io).
+2. Start the PC from the stick and choose **Install Duskbox**.
+3. Follow the questions on the screen.
 
 The **[step-by-step guide](docs/INSTALL.md)** explains every step for a first-timer.
 
