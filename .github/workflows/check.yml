@@ -142,3 +142,15 @@ jobs:
       - uses: actions/setup-node@v5
         with: {node-version: 22}
       - run: node checks/navigate.mjs
+
+  home-screen:
+    name: Home screen with a keyboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: {node-version: 22}
+      # The fonts the TV uses, so text is as wide here as it is there
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-inter fonts-noto-core
+      - run: node checks/ui.mjs
