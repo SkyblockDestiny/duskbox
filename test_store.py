@@ -35,8 +35,12 @@ class StoreTest(unittest.TestCase):
         p = mock.patch.object(store.threading, "Thread", lambda target, args, daemon: mock.Mock(start=lambda: target(*args)))
         p.start()
         self.addCleanup(p.stop)
-        self.hits = [HIT]
-        p = mock.patch.object(store, "fetch", lambda *a, **k: {"hits": self.hits})
+        self.hits, self.dir = [HIT], tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        p = mock.patch.object(store, "ICONS", Path(self.dir.name) / "icons")
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(store, "fetch", lambda url, *a, raw=False, **k: (b"png", "image/png") if raw else {"hits": self.hits})
         p.start()
         self.addCleanup(p.stop)
 
@@ -71,6 +75,26 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self.ran, [])
         self.s.act("install", "server", "navidrome")
         self.assertEqual(self.ran, [("sudo", "-n", store.TOOL, "add", "navidrome")])
+
+    def test_library(self):
+        self.hits = [{**HIT, "icon": store.PICTURES + "a.png"}, {**HIT, "app_id": "com.valvesoftware.Steam"}]
+        self.assertEqual([a["id"] for a in self.s.look(group="games")], ["org.videolan.VLC"])  # Steam is already here
+        self.assertIn("error", self.s.look(group="../../search"))
+        self.assertEqual(self.s.look(group="installed"), [])
+        self.s.act("install", "app", "org.videolan.VLC")
+        self.assertEqual([a["id"] for a in self.s.look(group="installed")], ["org.videolan.VLC"])
+        later = store.Store(Hub(), self.settings)  # offline, after a restart
+        self.assertEqual(later.picture("icon", "org.videolan.VLC"), (b"png", "image/png"))
+        self.s.act("update", None, None)
+        self.assertEqual(self.ran[-1][:2], ("flatpak", "update"))
+        self.assertEqual(self.s.status()["state"], "done")
+
+    def test_pictures_only_from_the_store(self):
+        self.hits = [{**HIT, "icon": "http://127.0.0.1:8096/secret"}]
+        self.s.look("vlc")
+        self.assertIsNone(self.s.picture("icon", "org.videolan.VLC"))
+        self.assertIsNone(self.s.picture("icon", "../../../etc/passwd"))
+        self.assertIsNone(self.s.picture("shot", "org.videolan.VLC"))
 
     def test_one_at_a_time(self):
         self.s.look("vlc")

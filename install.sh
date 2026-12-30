@@ -113,10 +113,16 @@ S
   fi
   sudo docker compose -f "$dir/compose.yaml" up -d ||
     echo "WARNING: Jellyfin didn't start. Restart the PC and run this script again."
-  # Lets the TV add and remove the server apps on apps.sh's list, and nothing else, without a password
+}
+# Two small root-owned tools the TV may run without a password: server apps from apps.sh's list, and the browser's ad blocker
+tv_tools() {
+  local first="" rule
+  [ -f /usr/local/sbin/duskbox-adblock ] || first=1
   sudo install -m755 "$here/apps.sh" /usr/local/sbin/duskbox-apps
-  local rule; rule=$(mktemp)
-  echo "$USER ALL=(root) NOPASSWD: /usr/local/sbin/duskbox-apps" > "$rule"
+  sudo install -m755 "$here/adblock.sh" /usr/local/sbin/duskbox-adblock
+  if [ -n "$first" ] || [ "$(/usr/local/sbin/duskbox-adblock status)" = on ]; then sudo /usr/local/sbin/duskbox-adblock on; fi   # stays off if you turned it off
+  rule=$(mktemp)
+  echo "$USER ALL=(root) NOPASSWD: /usr/local/sbin/duskbox-apps, /usr/local/sbin/duskbox-adblock" > "$rule"
   sudo visudo -cqf "$rule" && sudo install -m440 "$rule" /etc/sudoers.d/duskbox-apps
   rm "$rule"
 }
@@ -169,6 +175,7 @@ install_ui() {
   # The controller extension for streaming sites, installed through Chrome's own policy system
   local ext="$HOME/.local/share/duskbox-data/controller"
   python3 "$here/controller/build.py" "$ext" >/dev/null
+  if [ -z "${no_root:-}" ]; then tv_tools; fi
   # The policy only names the extension, which keeps its id, so updates without sudo can leave it alone
   if [ -z "${no_root:-}" ]; then sudo install -Dm644 "$ext/policy.json" /etc/opt/chrome/policies/managed/duskbox.json; fi
   cat > "$HOME/.config/systemd/user/duskbox.service" <<S
@@ -246,7 +253,7 @@ This sets up Duskbox for the user "$USER":
 
 It is meant for a fresh Debian 13 install.
 S
-  local yes password="" machines=""
+  local yes password="" machines="" files="" films=""
   if [ -n "$unattended" ]; then
     export DEBIAN_FRONTEND=noninteractive
     yes=n
@@ -257,18 +264,27 @@ S
     read -rp "Share folders with your other devices at home? [Y/n] " yes
     read -rp "Add virtual machines and a web control panel, like Proxmox? You can also do this later. [y/N] " machines
   fi
-  if [[ ! "$yes" =~ ^[Nn] ]]; then
-    source "$here/nas.sh"
-    ask_password
+  source "$here/nas.sh"
+  if [[ ! "$yes" =~ ^[Nn] ]]; then ask_password; files=$password; fi
+  if [ -z "$unattended" ]; then
+    yes=n
+    if [ -n "$files" ]; then read -rp "Use that password for your Jellyfin account too? Your name there will be $USER. [y/N] " yes; fi
+    if [[ "$yes" =~ ^[Yy] ]]; then films=$files; else ask_password "your Jellyfin account, named $USER"; films=$password; fi
   fi
+  password=$files
   install_base; install_nvidia; install_apps; install_server; install_remote; install_ui; configure_system
+  # Before anyone else at home can open it and become its admin
+  if [ -n "$films" ] && printf '%s\n' "$films" | python3 "$here/jellyfin-setup.py" "$USER"; then films=ready; else films=""; fi
   if [ -n "$password" ]; then printf '%s\n' "$password" | bash "$here/nas.sh" setup --password-stdin; fi
   if [[ "$machines" =~ ^[Yy] ]]; then bash "$here/vm.sh" setup; fi
+  local address; address="http://$(hostname -I | cut -d' ' -f1):8096"
+  if [ -n "$films" ]; then films="Jellyfin is ready:       $address   (sign in as $USER)"
+  else films="Finish Jellyfin's setup: $address   (do this first: whoever opens it first becomes its admin)"; fi
   cat <<S
 
 Done. Next:
   1. Restart:                 sudo reboot
-  2. Finish Jellyfin's setup: http://$(hostname -I | cut -d' ' -f1):8096   (do this first: whoever opens it first becomes admin)
+  2. $films
   3. Remote access:           sudo tailscale up
 If anything seems off, run: duskbox doctor
 See README.md for HDR, controllers and remote desktop.

@@ -608,7 +608,7 @@ def make_handler(hub, stats, port, extras, remote):
                 return self.reply((DATA / "controller" / name).read_bytes(),
                                   kind="text/xml" if name == "update.xml" else "application/x-chrome-extension")
             if self.path == "/api/apps":
-                keys = ("id", "name", "sub", "icon", "bg", "fg", "action", "more")
+                keys = ("id", "name", "sub", "icon", "bg", "fg", "action", "more", "img")
                 return self.reply([{k: a[k] for k in keys if k in a} for a in extras.apps()])
             if self.path == "/api/state":
                 return self.reply(hub.state())

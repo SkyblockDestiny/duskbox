@@ -108,6 +108,10 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
 .hit b,.hit small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hit b{font-size:1.6rem}.hit small{font-size:1.4rem;opacity:.75}.hit>span:only-child{padding:.5rem .8rem}
 .pic{width:8rem;aspect-ratio:16/9;border-radius:.9rem;display:grid;place-items:center;background:#ffffff24 center/cover;font-size:1.8rem;font-weight:700;flex:none}.pic svg{width:2.4rem}
+.pic.app{width:4.6rem;aspect-ratio:1;background:none}.pic.app img,.art img{width:100%;height:100%;object-fit:contain}.art img{width:3.6rem;height:3.6rem;flex:none}
+.lib{grid-template-columns:24rem minmax(0,1fr);gap:3rem}.lib .list{width:auto;align-content:start;gap:.6rem}.lib .item{padding:.92rem 1.6rem;font-size:1.6rem}.item.on:not(.sel){background:#ffffff38}
+.lib .results{grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;height:54rem}.lib .none{grid-column:1/-1}.lib .hit{padding:1.1rem 1.4rem}.lib .hit small{font-size:1.3rem}
+.about{display:grid;grid-template-columns:minmax(0,1fr) 52rem;gap:5rem;align-items:start}.about.plain{grid-template-columns:64rem}.about .shot{width:100%;max-height:36rem;object-fit:contain;object-position:top;border-radius:1.4rem}
 .none{font-size:1.6rem;opacity:.75}
 .say{font-size:1.8rem;line-height:1.5;max-width:64rem}.say.small{font-size:1.5rem;opacity:.8}.say.bad{opacity:1;color:#ffc79e}.say:empty{display:none}
 .say+.say{margin-top:1.2rem}.notes+.say{margin-top:1.8rem}.say+.list{margin-top:1.8rem}
@@ -255,7 +259,7 @@ let sel;function pick(e){if(!e)return;if(sel!=e){sel?.classList.remove('sel');se
 addEventListener('focusin',e=>{const b=e.target.closest('button');if(b&&b!=sel&&scope().includes(b))pick(b)});
 // Keep the selection in sight on pages longer than the screen
 function reveal(e){
-  const p=e.closest('.results,#all,#view,#panel');if(!p)return;
+  const p=e.closest('.results,.lib,#all,#view,#panel');if(!p||p.classList.contains('lib'))return; // the library's categories always fit
   let y=0;for(let n=e;n&&n!=p;n=n.offsetParent)y+=n.offsetTop;
   const h=p.clientHeight,gap=h*.2;let to=p.scrollTop;
   if(p.querySelector('button')==e||y-gap<=0)to=0;else if(y-gap<to)to=y-gap;else if(y+e.offsetHeight+gap>to+h)to=y+e.offsetHeight+gap-h;
@@ -290,7 +294,7 @@ function tile(a,i,extra){
   if(!a.drawn){a.icon=ICONS[a.icon]||'';a.drawn=true}
   const b=document.createElement('button');b.className='tile';b.setAttribute('aria-label',a.sub?`${a.name}. ${a.sub}`:a.name);b.dataset.id=a.id;
   b.style.setProperty('--bg',a.bg);if(a.fg)b.style.setProperty('--fg',a.fg);
-  b.innerHTML=`<div class="art">${a.icon}<span>${esc(a.name)}</span></div>${!extra&&i>4?`<span class="label">${esc(a.sub)}</span>`:''}`;
+  b.innerHTML=`<div class="art">${a.img?`<img alt="" src="${esc(a.img)}" onerror="this.remove()">`:a.icon}<span>${esc(a.name)}</span></div>${!extra&&i>4?`<span class="label">${esc(a.sub)}</span>`:''}`;
   b.onclick=()=>launch(a,b);
   b.onpick=()=>{lastTile=b;showShelf(!extra&&i<5&&!moving?a.id:'');backdrop(null);if(!extra)scrollTo5(i);hero(a.name,a.sub||'')};
   if(!calm)b.onmousemove=e=>{const r=b.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,s=b.style;
@@ -345,7 +349,7 @@ async function opening(id,a,from,text,path,body,demoText){
 }
 function launch(a,b){
   if(moving)return moveDone();
-  snd('open');if(a.action=='more')return openAll();if(a.action=='store')return getApps();
+  snd('open');if(a.action=='more')return openAll();if(a.action=='store')return library();
   opening(a.id,a,b.querySelector('.art'),'Opening…','open',{id:a.id},`This is a demo. On the TV PC, ${a.name} opens here.`);
 }
 function openAll(){turn++;B.classList.remove('far','shelf');B.classList.add('all','deep');pick($('#all .tile'));loud()}

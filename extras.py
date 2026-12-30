@@ -431,6 +431,19 @@ class Extras:
                 pass
         return out
 
+    def adblock(self, act):
+        """The browser's ad blocker, which adblock.sh turns on and off"""
+        if act not in ("on", "off", "status"):
+            return {"error": "Unknown action."}
+        if self.hub.demo:
+            if act != "status":
+                self.demo_state["ads"] = act
+            return {"state": self.demo_state.get("ads", "on")}
+        if act != "status":
+            quiet("sudo", "-n", "/usr/local/sbin/duskbox-adblock", act)
+        now = quiet("/usr/local/sbin/duskbox-adblock", "status")
+        return {"state": now} if now and act in (now, "status") else {"error": "The ad blocker isn't set up. Run the installer again."}
+
     def update(self):
         if self.hub.demo:
             return {"current": "29 Dec 2026", "latest": "2 Jan 2027", "available": True, "notes": ["Steam games on the home screen", "Pair controllers from the couch"],
@@ -459,7 +472,11 @@ class Extras:
         if path == "sharing":
             return self.sharing()
         if path == "store":
-            return self.store.look(q.strip())
+            return self.store.look(q.strip(), query.get("group", ["popular"])[0])
+        if path == "adblock":
+            return self.adblock("status")
+        if path == "store-details":
+            return self.store.details(q)
         if path == "store-server":
             return self.store.server_apps()
         if path == "store-status":
@@ -478,6 +495,9 @@ class Extras:
         m = re.fullmatch(r"game-image/(\d{1,10})", path)
         if m:
             return self.steam.image(m[1]) or (b"", "image/png")
+        m = re.fullmatch(r"store-(icon|shot)/([\w.-]+)", path)
+        if m:
+            return self.store.picture(m[1], m[2]) or (b"", "image/png")
         m = re.fullmatch(r"photo/(\d+)", path)
         if m:
             files = self.photo_list()
@@ -539,7 +559,9 @@ class Extras:
             if not re.fullmatch(r"[0-9]{1,10}", game):
                 return {"error": "That game isn't installed."}
             return self.hub.open("steam", f"steam://rungameid/{game}")
-        if path == "store":  # install, remove
+        if path == "adblock":
+            return self.adblock(act)
+        if path == "store":  # install, remove, update
             return self.store.act(act, body.get("kind"), body.get("id"))
         if path == "machines":  # start, stop, restart, force, resume, open
             name = body.get("id")
