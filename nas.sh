@@ -102,7 +102,7 @@ replace_drive() {
     sleep 2
   done
   echo
-  [ "$state" = done ] || die "$message"
+  [ "$state" = "done" ] || die "$message"
   echo "Done. $name has two drives again."
 }
 

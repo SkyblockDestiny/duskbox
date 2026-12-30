@@ -1,4 +1,4 @@
-import importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile, time, types, unittest
+import importlib.machinery, importlib.util, io, json, os, subprocess, sys, tempfile, threading, time, types, unittest
 from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
@@ -37,6 +37,7 @@ class Patched(unittest.TestCase):
         self.patch(tool, "ETC", self.dir / "etc")
         self.patch(tool, "PROC", self.dir / "proc")
         self.patch(tool, "SYS", self.dir / "sys")
+        self.patch(tool, "PRIVATE", self.dir / "private")
         self.patch(tool, "owner", types.SimpleNamespace(pw_name="me", pw_dir=str(self.home), pw_uid=os.getuid(), pw_gid=os.getgid()))
         self.ran = []
         self.patch(tool, "run", lambda *cmd, **kw: self.ran.append((cmd, kw)) or said())
@@ -45,6 +46,25 @@ class Patched(unittest.TestCase):
         with self.assertRaises(tool.No) as got:
             f(*args)
         return str(got.exception)
+
+
+class TurnTest(Patched):
+    def test_two_that_look_at_once_take_turns(self):
+        at, most = [0], [0]
+
+        def why_not(dev):
+            at[0] += 1
+            most[0] = max(most[0], at[0])
+            time.sleep(.02)
+            at[0] -= 1
+            return ""
+        self.patch(tool, "why_not", why_not)
+        both = [threading.Thread(target=tool.trouble, args=("/dev/sdz",)) for _ in range(6)]
+        for t in both:
+            t.start()
+        for t in both:
+            t.join()
+        self.assertEqual(most, [1])
 
 
 class ArgumentsTest(Patched):

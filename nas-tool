@@ -138,7 +138,21 @@ def look(found=None):
     return out
 
 
+@contextmanager
+def turn():
+    """Looking at a drive holds it for a moment, so two that look at once would each find it in use"""
+    PRIVATE.mkdir(mode=0o700, exist_ok=True)
+    with open(PRIVATE / "turn", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def trouble(dev):
+    with turn():
+        return why_not(dev)
+
+
+def why_not(dev):
     """Why this drive may not be prepared, or nothing if it is completely blank. Asks the kernel and the drive itself, not lsblk"""
     name = dev.removeprefix("/dev/")
     try:
