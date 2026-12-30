@@ -29,14 +29,14 @@ answers="file=/cdrom/duskbox/preseed.cfg"
 # Newer PCs start through GRUB. Ours comes first in its menu, Debian's own entries stay below it
 awk -v a="$answers" '
   /^menuentry/ && !done { done = 1
-    print "menuentry \"Install Duskbox\" {\n    set background_color=black\n    linux /install.amd/vmlinuz vga=788 " a " --- quiet\n    initrd /install.amd/gtk/initrd.gz\n}" }
+    print "menuentry \"Install Duskbox (press Enter; it asks before erasing a drive)\" {\n    set background_color=black\n    linux /install.amd/vmlinuz vga=788 " a " --- quiet\n    initrd /install.amd/gtk/initrd.gz\n}" }
   { print }' "$work/boot/grub.cfg" > "$work/boot/grub.new"
 grep -q 'Install Duskbox' "$work/boot/grub.new"
 mv "$work/boot/grub.new" "$work/boot/grub.cfg"
 # Older PCs start through ISOLINUX
 sed -i -E "s#(menu label ).*#\1^Install Duskbox#; s#(append .*) --- quiet#\1 $answers --- quiet#" "$work/boot/gtk.cfg"
 grep -q "$answers" "$work/boot/gtk.cfg"
-sed -i 's/Debian GNU\/Linux installer menu.*/Duskbox installer/' "$work/boot/menu.cfg"
+sed -i 's/Debian GNU\/Linux installer menu.*/Duskbox: press Enter to install, it asks before erasing a drive/' "$work/boot/menu.cfg"
 rm -f "$out"
 xorriso -indev "$work/$name" -outdev "$out" -boot_image any replay -volid DUSKBOX \
   -map "$work/add" /duskbox -map "$work/boot/grub.cfg" /boot/grub/grub.cfg -map "$work/boot/gtk.cfg" /isolinux/gtk.cfg \
