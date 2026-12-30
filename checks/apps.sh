@@ -20,7 +20,7 @@ signin() {   # APP USER PASSWORD
     linkding)
       local jar code; jar=$(mktemp)
       curl -sf -m 20 -c "$jar" -o /dev/null http://127.0.0.1:9091/login/
-      code=$(curl -s -m 20 -b "$jar" -o /dev/null -w '%{http_code}' -d "username=$2&password=$3&csrfmiddlewaretoken=$(awk '$6 == "csrftoken" {print $7}' "$jar")" http://127.0.0.1:9091/login/)
+      code=$(curl -s -m 20 -b "$jar" -o /dev/null -w '%{http_code}' -d "username=$2&password=$3&csrfmiddlewaretoken=$(awk '$6 ~ /csrftoken$/ {print $7}' "$jar")" http://127.0.0.1:9091/login/)
       [ "$code" = 302 ] ;;
     *) return 1 ;;
   esac
