@@ -194,6 +194,10 @@ While the PC is off, devices that use it have no internet. Setting the router's 
 Netflix, Disney+ and similar only cast to devices Google has approved, which a home-built PC can't be.
 
 
+### A home page for phones and computers
+
+**Settings > Home page > Turn on**, then open `http://<pc name>.local` on a phone or computer. If another program already uses port 80, the TV shows an address that ends in `:8486`. Open new server apps once first, because some let their first visitor choose the password. If it says "Not set up", run `bash install.sh --ui-only` in the duskbox folder.
+
 ### Profiles and kids mode
 
 Open the control panel, then **Settings > Profiles > Add someone**. Everyone gets their own home screen, wallpaper, weather, Jellyfin account and sign-ins for streaming sites. What you have now stays with the first profile. Switch with **Profile** in the control panel. After an hour without use, the TV asks who's watching.
