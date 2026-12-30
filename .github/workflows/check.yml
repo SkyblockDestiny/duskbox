@@ -1,1 +1,69 @@
 name: Checks
+on: [push, workflow_dispatch]
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m unittest -v
+      - run: for f in features.js controller/navigate.js controller/background.js; do node --check $f; done
+      - run: shellcheck -S warning -e SC1091 install.sh
+
+  debian-packages:
+    name: Installer packages on Debian 13
+    runs-on: ubuntu-latest
+    container: debian:13
+    timeout-minutes: 15
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
+      - uses: actions/checkout@v5
+      - name: Resolve every package without installing it
+        shell: bash
+        run: |
+          export USER=root DEBIAN_FRONTEND=noninteractive
+          source ./install.sh
+          SIMULATE=1
+          sudo() { case "$1" in flatpak|docker) echo "skipped: $*" ;; *) env "$@" ;; esac; }
+          lspci() { echo "VGA compatible controller: NVIDIA"; }
+          install_base; install_nvidia; install_apps; install_server; install_remote
+
+  extension:
+    name: Controller extension in Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install it the way install.sh does, then check that Chrome loads it
+        run: |
+          out="$HOME/.local/share/duskbox-data/controller"
+          id=$(python3 controller/build.py "$out")
+          sudo install -Dm644 "$out/policy.json" /etc/opt/chrome/policies/managed/duskbox.json
+          python3 server.py --demo &
+          xvfb-run google-chrome-stable --no-first-run --no-sandbox --remote-debugging-port=9222 --user-data-dir="$RUNNER_TEMP/chrome" --kiosk https://example.com >/dev/null 2>&1 &
+          for _ in $(seq 60); do
+            if curl -s http://127.0.0.1:9222/json/list | grep "chrome-extension://$id"; then echo "loaded"; exit 0; fi
+            sleep 1
+          done
+          echo "Chrome did not load the extension"; exit 1
+
+  controller:
+    name: Pretend controller on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y python3-evdev
+      - run: sudo modprobe uinput && sudo /usr/bin/python3 checks/controller.py
+
+  windows:
+    name: Window switching in KDE
+    runs-on: ubuntu-latest
+    container: debian:13
+    timeout-minutes: 10
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 kwin-wayland dbus-daemon dbus-x11 systemd foot fonts-dejavu-core libgl1-mesa-dri
+      - uses: actions/checkout@v5
+      # A plain copy, because containers may not run programs that carry the CAP_SYS_NICE capability
+      - run: cp /usr/bin/kwin_wayland /usr/local/bin/
+      - run: dbus-run-session -- python3 checks/windows.py
