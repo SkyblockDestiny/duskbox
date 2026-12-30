@@ -1,0 +1,16 @@
+<!DOCTYPE html><title>A site that redraws itself</title><link rel="stylesheet" href="page.css">
+<header><a id="logo" href="#logo">Logo</a><a id="menu" href="#menu">Menu</a></header>
+<main></main>
+<script>
+// Replaces every element on each redraw, as sites built with frameworks do
+const main = document.querySelector('main');
+function draw(name, n = 5) {
+  main.innerHTML = `<h1>${name}</h1><div class="line">` + Array.from({length: n}, (_, i) => `<a class="card" id="${name}${i}" href="#${name}${i}">${name} ${i}</a>`).join('') + '</div>';
+}
+draw('home');
+addEventListener('click', e => { // changes page without loading, with a pause while it "fetches"
+  const a = e.target.closest('main a'); if (!a) return;
+  e.preventDefault(); history.pushState({}, '', '?title=' + a.id); main.textContent = 'Loading'; setTimeout(draw, 300, 'title', 3);
+});
+addEventListener('popstate', () => { main.textContent = 'Loading'; setTimeout(draw, 200, 'home'); });
+</script>

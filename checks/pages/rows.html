@@ -1,0 +1,23 @@
+<!DOCTYPE html><title>Rows</title><link rel="stylesheet" href="page.css">
+<style>
+.scroll { overflow-x: auto } .clip { overflow: hidden; position: relative; margin: 30px 0 }
+.track { transition: transform .3s } .turn { position: absolute; top: 0; bottom: 0; width: 60px; background: #000a; color: #fff; border: 0; z-index: 2 } .next { right: 0 } .prev { left: 0 }
+</style>
+<main><h2>Loads more at the end</h2><div class="line scroll" id="lazy"></div>
+<h2>Moves with arrows</h2><div class="clip" id="paged"><div class="line track"></div><button class="turn prev" tabindex="-1" aria-label="Previous">‹</button><button class="turn next" tabindex="-1" aria-label="Next">›</button></div>
+</main>
+<script>
+let made = 0, page = 0;
+const add = n => { while (n--) lazy.insertAdjacentHTML('beforeend', `<a class="card" id="l${made}" href="#">${made++}</a>`); };
+add(8);
+let loading = false;
+lazy.onscroll = () => { if (!loading && made < 16 && lazy.scrollLeft + lazy.clientWidth > lazy.scrollWidth - 30) { loading = true; setTimeout(() => { add(8); loading = false; }, 350); } };
+const track = document.querySelector('.track');
+track.innerHTML = Array.from({length: 15}, (_, i) => `<a class="card" id="t${i}" href="#">${i}</a>`).join('');
+function turn(by) { // cards outside the row are hidden from assistive software, as many carousels do
+  page = Math.max(0, Math.min(2, page + by)); track.style.transform = `translateX(${-page * 1100}px)`;
+  [...track.children].forEach((c, i) => c.toggleAttribute('data-off', i < page * 5 || i >= page * 5 + 5));
+  for (const c of track.children) c.setAttribute('aria-hidden', c.hasAttribute('data-off'));
+}
+turn(0); document.querySelector('.next').onclick = () => turn(1); document.querySelector('.prev').onclick = () => turn(-1);
+</script>

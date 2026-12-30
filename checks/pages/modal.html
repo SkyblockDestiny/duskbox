@@ -1,0 +1,17 @@
+<!DOCTYPE html><title>Pop-ups</title><link rel="stylesheet" href="page.css">
+<main><div class="line">
+  <button class="card" id="labelled">Labelled</button><button class="card" id="plain">Not labelled</button><button class="card" id="native">Native</button>
+  <button class="card" id="cookies">Banner</button></div>
+  <div style="height:600px"></div><div class="line"><button class="card" id="below1">Below</button><button class="card" id="below2">Below</button><button class="card" id="below3">Below</button></div>
+</main>
+<dialog id="box" style="width:500px;height:260px;background:#333;border:0"><button id="n1">One</button> <button id="n2">Two</button></dialog>
+<script>
+const show = html => { const d = document.createElement('div'); d.innerHTML = html; document.body.append(d); d.onclick = e => { if (e.target.matches('.close')) d.remove(); }; };
+labelled.onclick = () => show('<div class="back"></div><div class="panel" role="dialog" aria-modal="true"><button id="a1">One</button> <button id="a2" class="close">Close</button></div>');
+// Neither of these says that it is a pop-up
+plain.onclick = () => show('<div class="back"></div><div class="panel"><button id="p1">One</button> <button id="p2" class="close">Close</button></div>');
+native.onclick = () => box.showModal();
+n2.onclick = () => box.close();
+// Calls itself a dialog, but the page stays usable
+cookies.onclick = () => show('<div role="dialog" style="position:fixed;left:0;right:0;bottom:0;height:120px;background:#555;padding:20px"><button id="c1" class="close">Fine</button></div>');
+</script>
