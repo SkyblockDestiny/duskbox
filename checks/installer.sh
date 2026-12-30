@@ -40,7 +40,7 @@ run() {   # expected exit code, options, then one answer per line on stdin
   if [ -n "${show:-}" ]; then echo "--------------------"; cat "$work/screen"; fi
   [ "$got" = "$want" ] || fail "it ended with $got instead of $want"
   # Without a keyboard, what follows a question lands on the same line, so those don't count. Nor do this folder's own path or --yes
-  if [ $# = 0 ] && awk 'length($0) > 80 && !/Enter = |install.sh|nas.sh/ { print "too wide: " $0; bad = 1 } END { exit !bad }' "$work/screen"; then
+  if [ $# = 0 ] && awk 'length($0) > 80 && !/Enter = |install.sh|nas.sh|backup.sh/ { print "too wide: " $0; bad = 1 } END { exit !bad }' "$work/screen"; then
     fail "some lines don't fit on a plain screen"; fi
 }
 show=${1:-}

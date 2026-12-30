@@ -343,6 +343,7 @@ const began = Date.now(), run = async (name, f) => {
   console.log(`${failed > before ? '-' : '✓'} ${name}${size && ' ' + size} (${((Date.now() - t) / 1000).toFixed(1)} s)`);
 };
 let code = 1;
+setTimeout(async () => {console.log('\nPROBLEM  It took more than 4 minutes, so something hangs');await stop().catch(() => {});process.exit(1)}, 240000).unref();
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => stop().then(() => process.exit(1)));
 try {
   if (!CHROME) throw Error('Google Chrome not found');
