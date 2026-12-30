@@ -37,13 +37,14 @@ const pinned={title:'Kids PIN',text:'A grown-up can type the PIN here.'};
 // ---------- who it is now. The server says so together with its state ----------
 let me={who:'first',name:'',many:false,kid:false,locked:false,left:null},met=false,warned=false,told=false;
 const wallOf=()=>me.who=='first'?'wall':'wall-'+me.who;
-const whoBtn=button('opt line','',()=>picker()),wallBtn=button('opt line','Wallpaper',()=>wallpapers(closeView));
-$('#sleepBtn').after(whoBtn,wallBtn);
+const whoBtn=button('opt line','',()=>picker()),wallBtn=button('opt line','Wallpaper',()=>wallpapers(closeView)),comfortBtn=button('opt line','Comfort',()=>comfort('',closeView));
+$('#sleepBtn').after(whoBtn,wallBtn,comfortBtn);
 function people(p){
   if(!p)return;
   const was=me;me=p;const less=p.kid||p.locked;
-  B.classList.toggle('kid',less);whoBtn.hidden=!p.many;wallBtn.hidden=!less;
+  B.classList.toggle('kid',less);whoBtn.hidden=!p.many;wallBtn.hidden=comfortBtn.hidden=!less;
   put(whoBtn,`Profile<em>${esc(p.name)}${p.left==null?'':` · ${Math.ceil(p.left/60)} min left`}</em>`);
+  if(!met||was.who!=p.who)comfortable();
   if(was.who!=p.who||was.locked!=p.locked){
     if(was.who!=p.who){const w=store(wallOf());wall=CHOICES.includes(w)?w:'Auto';paint();photoMode()}
     for(const k in shelves)delete shelves[k];shelfOf='';$('#shelf').replaceChildren();B.classList.remove('shelf');warned=told=false;
@@ -52,7 +53,7 @@ function people(p){
   if(!met){met=true;if(p.many&&!p.locked&&Date.now()-used>LONG)return void askAgain()} // the PC was off for a while
   if(p.locked)return grid()&&!moving?picker():0;
   if(p.left==null||p.left>300)warned=told=false;
-  else if(p.left&&!warned){warned=true;put($('#hud'),`${ICONS.clock}<span>${Math.ceil(p.left/60)} minutes left for today</span>`);$('#hud').classList.add('on');clearTimeout(hudAt);hudAt=setTimeout(()=>$('#hud').classList.remove('on'),6000)}
+  else if(p.left&&!warned){warned=true;put($('#hud'),`${ICONS.clock}<span>${Math.ceil(p.left/60)} minutes left for today</span>`);announce($('#hud').textContent);$('#hud').classList.add('on');clearTimeout(hudAt);hudAt=setTimeout(()=>$('#hud').classList.remove('on'),6000)}
   else if(!p.left&&!told&&grid()){told=true;timesUp()}
 }
 
@@ -87,7 +88,7 @@ async function moreTime(pin){
 function pinPad(title,text,done,up,bad){
   let pin='',sent=false;const dots=el('div','dots','<i></i>'.repeat(4)),keys=el('div','keys pins'),told=say(text,bad?'bad':'');told.setAttribute('role','status');
   const draw=()=>[...dots.children].forEach((d,i)=>d.className=i<pin.length?'on':'');
-  const add=n=>{if(sent)return;pin+=n;draw();if(pin.length==4){sent=true;return done(pin)}},del=()=>{if(!sent){pin=pin.slice(0,-1);draw()}};
+  const add=n=>{if(sent)return;pin+=n;draw();announce(`${pin.length} of 4`);if(pin.length==4){sent=true;return done(pin)}},del=()=>{if(!sent){pin=pin.slice(0,-1);draw();announce(`${pin.length} of 4`)}};
   for(const n of '1234567890')keys.append(button('key',n,()=>add(n)));
   keys.append(button('key','Delete',del));
   view(title,[told,dots,keys],{up});
@@ -146,7 +147,7 @@ async function editProfile(id,at){
   }
   if(id!=r.now)add('jellyfin','jellyfin','Jellyfin account',p.jellyfin||'Not connected',()=>p.jellyfin?confirmView('Disconnect Jellyfin?',`Continue watching and library search stop for ${p.name}.`,'Disconnect',()=>api('jellyfin',{action:'disconnect',who:id}).then(()=>again('jellyfin')),()=>again('jellyfin')):connectJellyfin(()=>again('jellyfin'),id));
   if(id!='first'&&id!=r.now)add('remove','close','Remove','',()=>confirmView(`Remove ${p.name}?`,'Their home screen and their sign-ins for streaming sites are deleted from this PC. This can’t be undone.','Remove',async()=>{
-    const x=await profile('remove',{id});if(x.error)return tellView(p.name,x.error,()=>again('remove'));try{delete localStorage['wall-'+id]}catch{}state();profiles()},()=>again('remove')));
+    const x=await profile('remove',{id});if(x.error)return tellView(p.name,x.error,()=>again('remove'));try{delete localStorage['wall-'+id];delete localStorage['comfort-'+id]}catch{}state();profiles()},()=>again('remove')));
   view(p.name,[list,...(p.kid?[say('Settings, the desktop, the browser and other profiles need the PIN. Inside an app, the app’s own rules apply: YouTube shows all of YouTube, so use the kids accounts of the apps too.','small')]:[])],{up,first:[...list.children].find(b=>b.dataset.id==at)});
 }
 function pickFace(p,done){

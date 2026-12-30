@@ -6,8 +6,8 @@
 <title>Duskbox</title>
 <link rel="icon" href="/logo.svg">
 <style>
-/* 1rem = 16px on a 1920-wide screen, 32px at 4K, so the layout scales with the TV */
-html{font-size:calc(100vw / 120)}
+/* 1rem = 16px on a 1920-wide screen, 32px at 4K, so the layout scales with the TV. --text comes from the Comfort page */
+html{font-size:calc(100vw / 120 * var(--text,1))}
 *{box-sizing:border-box;margin:0;padding:0}
 body{height:100vh;overflow:hidden;background:#101624;color:#fff;font-family:Inter,-apple-system,"Noto Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased;user-select:none}
 body.nocursor,body.nocursor *{cursor:none!important}
@@ -52,10 +52,12 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
 .deep #home{transform:translateY(var(--shift,-45vh))}
 .view #home,.all #home,.view #all{opacity:0;visibility:hidden;transition:transform .6s var(--ease),opacity .3s,visibility 0s .3s}
 #hero{position:absolute;left:5rem;right:5rem;bottom:38vh;transition:opacity .3s,transform .4s var(--ease)}
+/* A soft shadow behind the words, so they can be read in front of a bright sky */
+#hero::before{content:"";position:absolute;z-index:-1;left:-22rem;top:-9rem;width:90rem;bottom:-7rem;background:radial-gradient(closest-side,#0006,#0003 50%,#0000)}
 .deep #hero{opacity:0}
 .shelf #hero{transform:translateY(-21vh)}
-#hero h1{font-size:4.6rem;font-weight:700;letter-spacing:-.025em;line-height:1.12;text-shadow:0 .2rem 2rem #0007;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;padding:2.4rem 5rem;margin:-2.4rem -5rem}
-#hero p{font-size:1.7rem;font-weight:500;opacity:.94;position:relative;text-shadow:0 .1rem .9rem #000b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1.4rem 5rem;margin:-1.7rem -5rem -1rem}
+#hero h1{font-size:4.6rem;font-weight:700;letter-spacing:-.025em;line-height:1.12;text-shadow:0 0 1.4rem #0009,0 .2rem 2.4rem #000a;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;padding:2.4rem 5rem;margin:-2.4rem -5rem}
+#hero p{font-size:1.7rem;font-weight:500;opacity:.94;position:relative;text-shadow:0 0 .7rem #000b,0 .1rem 1.4rem #000c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1.4rem 5rem;margin:-1.7rem -5rem -1rem}
 #shelf{position:absolute;left:5rem;right:5rem;top:44vh;opacity:0;visibility:hidden;transform:translateY(2rem);transition:opacity .25s,transform .4s var(--ease),visibility 0s .25s}
 .shelf #shelf{opacity:1;visibility:visible;transform:none;transition-delay:.06s,.06s,0s}
 .deep #shelf{opacity:0;visibility:hidden}
@@ -88,32 +90,32 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
 .all:not(.view) #all,.view #view{opacity:1;visibility:visible;transform:none;transition-delay:0s}
 #all h2,#view h2{font-size:3.4rem;letter-spacing:-.02em;margin-bottom:2.4rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25}
 #all .row{gap:2.6rem 2.2rem}
-#all .art{font-size:1.95rem}
+#all .art{font-size:min(1.95rem,2.05vw)}
 #view h3{font-size:1.45rem;font-weight:600;opacity:.75;margin:1.8rem 0 .9rem}#view h3:first-of-type{margin-top:0}
 .list{display:grid;grid-template-columns:minmax(0,1fr);gap:.85rem;width:64rem}
 .item{display:flex;align-items:center;gap:1.6rem;width:100%;padding:1.35rem 2rem;border-radius:1.6rem;background:#ffffff1c;font-size:1.7rem;font-weight:600;transition:background .18s,color .18s,transform .18s}
 .item svg{width:2.2rem;height:2.2rem;flex:none}
 .item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.35}
-.item em{margin-left:auto;font-style:normal;font-weight:500;opacity:.75;white-space:nowrap;max-width:55%;overflow:hidden;text-overflow:ellipsis;line-height:1.35;flex:none}
+.item em{margin-left:auto;font-style:normal;font-weight:500;opacity:.88;white-space:nowrap;max-width:55%;overflow:hidden;text-overflow:ellipsis;line-height:1.35;flex:none}
 .item.sel,.hit.sel,.key.sel{background:#fff;color:#111;transform:scale(1.025)}
 .split{display:grid;grid-template-columns:36rem minmax(0,1fr);gap:4.4rem}
 .typed{font-size:2.2rem;font-weight:600;padding:1.2rem 1.6rem;border-radius:1.4rem;background:#0006;margin-bottom:1.6rem;height:5.2rem;line-height:2.8rem;overflow:hidden;white-space:nowrap;display:flex;justify-content:flex-end}
 .typed span{flex:1 0 auto;white-space:pre}
 .typed.empty{opacity:.7;font-weight:500;font-size:1.7rem}
 .keys{display:grid;grid-template-columns:repeat(6,1fr);gap:.8rem}
-.key{height:4.6rem;border-radius:1.1rem;background:#ffffff1f;text-align:center;font-size:1.8rem;font-weight:600;transition:background .12s,color .12s,transform .12s}.key.w{grid-column:span 2;font-size:1.5rem}.key.sel{transform:scale(1.1)}
-.results{position:relative;display:grid;gap:.9rem;align-content:start;height:48.4rem;overflow:hidden;padding:.6rem 1.4rem;margin-top:-.6rem}
+.key{height:min(4.6rem,calc((100vh - 31.5rem) / 7));border-radius:1.1rem;background:#ffffff1f;text-align:center;font-size:1.8rem;font-weight:600;transition:background .12s,color .12s,transform .12s}.key.w{grid-column:span 2;font-size:1.5rem}.key.sel{transform:scale(1.1)}
+.results{position:relative;display:grid;gap:.9rem;align-content:start;height:min(48.4rem,calc(100vh - 19rem));overflow:hidden;padding:.6rem 1.4rem;margin-top:-.6rem}
 .hit{display:flex;align-items:center;gap:1.5rem;min-width:0;padding:.8rem 1.4rem .8rem .8rem;border-radius:1.4rem;background:#ffffff17;transition:background .15s,color .15s,transform .15s}
 .hit>span:last-child{min-width:0;flex:1}
 .hit b,.hit small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hit b{font-size:1.6rem}.hit small{font-size:1.4rem;opacity:.75}.hit>span:only-child{padding:.5rem .8rem}
+.hit b{font-size:1.6rem}.hit small{font-size:1.4rem;opacity:.88}.hit>span:only-child{padding:.5rem .8rem}
 .pic{width:8rem;aspect-ratio:16/9;border-radius:.9rem;display:grid;place-items:center;background:#ffffff24 center/cover;font-size:1.8rem;font-weight:700;flex:none}.pic svg{width:2.4rem}
 .pic.app{width:4.6rem;aspect-ratio:1;background:none}.pic.app img,.art img{width:100%;height:100%;object-fit:contain}.art img{width:3.6rem;height:3.6rem;flex:none}
 .lib{grid-template-columns:24rem minmax(0,1fr);gap:3rem}.lib .list{width:auto;align-content:start;gap:.6rem}.lib .item{padding:.92rem 1.6rem;font-size:1.6rem}.item.on:not(.sel){background:#ffffff38}
-.lib .results{grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;height:54rem}.lib .none{grid-column:1/-1}.lib .hit{padding:1.1rem 1.4rem}.lib .hit{min-height:7.4rem}.lib .hit small{font-size:1.3rem;line-height:1.3;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.lib .results{grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;height:min(54rem,calc(100vh - 13.5rem))}.lib .none{grid-column:1/-1}.lib .hit{padding:1.1rem 1.4rem}.lib .hit{min-height:7.4rem}.lib .hit small{font-size:1.3rem;line-height:1.3;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .about{display:grid;grid-template-columns:minmax(0,1fr) 52rem;gap:5rem;align-items:start}.about.plain{grid-template-columns:64rem}.about .shot{width:100%;max-height:36rem;object-fit:contain;object-position:top;border-radius:1.4rem}
 .none{font-size:1.6rem;opacity:.75}
-.say{font-size:1.8rem;line-height:1.5;max-width:64rem}.say.small{font-size:1.5rem;opacity:.8}.say.bad{opacity:1;color:#ffc79e}.say:empty{display:none}
+.say{font-size:1.8rem;line-height:1.5;max-width:64rem}.say.small{font-size:1.5rem;opacity:.88}.say.bad{opacity:1;color:#ffc79e}.say:empty{display:none}
 .say+.say{margin-top:1.2rem}.notes+.say{margin-top:1.8rem}.say+.list{margin-top:1.8rem}.list+.say{margin-top:1.4rem}
 .notes{margin:1.8rem 0 0 1.6rem;font-size:1.7rem;line-height:1.5;display:grid;gap:.5rem;max-width:64rem}.notes li::marker{color:#ffffff80}
 .wait{width:36rem;height:.6rem;border-radius:1rem;margin-top:2.4rem;overflow:hidden;background:#ffffff2b}.wait i{display:block;width:30%;height:100%;border-radius:1rem;background:#fff;animation:slide 1.6s ease-in-out infinite alternate}
@@ -121,10 +123,10 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
 .code{font-size:6.4rem;font-weight:700;letter-spacing:.12em;margin:1.4rem 0;font-variant-numeric:tabular-nums}
 .ways{display:grid;grid-template-columns:auto auto auto;gap:1.4rem 3.4rem;justify-content:start;font-size:1.7rem;margin:2.4rem 0}.ways span:nth-child(3n){font-weight:600}.ways.two{grid-template-columns:auto 1fr;max-width:96rem}.ways.two span,.ways.two span:nth-child(3n){font-weight:500;opacity:.85}.ways.two b{font-weight:650}
 .url{font-size:2.4rem;font-weight:600;margin-top:.4rem}
-.pair{display:flex;gap:4rem;align-items:center}.pair img{width:24rem;border-radius:1.6rem;background:#fff;padding:1rem}
+.pair{display:flex;gap:4rem;align-items:center}.pair img{width:24rem;aspect-ratio:1;border-radius:1.6rem;background:#fff;padding:1rem}
 .acts{display:flex;gap:1.4rem;margin-top:2.4rem}
 .pill{padding:1.1rem 2.6rem;border-radius:3rem;background:#ffffff2b;font-size:1.6rem;font-weight:600;transition:background .18s,color .18s,transform .18s}.pill.sel{background:#fff;color:#111;transform:scale(1.06)}
-.walls{display:grid;grid-template-columns:repeat(3,24rem);gap:2.4rem 3rem;margin-bottom:1.6rem}
+.walls{display:grid;grid-template-columns:repeat(3,minmax(0,24rem));gap:2.4rem 3rem;margin-bottom:1.6rem}
 .walls canvas,.walls img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .walls .label{opacity:.8}.walls .sel>.label{opacity:1}
 .walls [aria-pressed=true] .art::before{content:"";position:absolute;z-index:1;right:1rem;bottom:1rem;width:2.2rem;height:2.2rem;border-radius:50%;background:#fff url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m7 12.500 3.500 3.500L17 9"/></svg>')}
@@ -164,7 +166,7 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
 #appIn .acts{margin-top:1rem}
 #appIn button{opacity:.75;padding:1.1rem 2.6rem;border-radius:3rem;background:#fff;color:#111;font-size:1.6rem;font-weight:600;transition:opacity .18s,transform .18s,box-shadow .18s}
 #appIn button.sel{opacity:1;transform:scale(1.07);box-shadow:0 1rem 2.4rem #0007}
-#health{display:grid;grid-template-columns:38rem 34rem;gap:6rem;text-align:left;font-size:1.6rem;margin:1rem 0;align-items:start}
+#health{display:grid;grid-template-columns:minmax(0,38rem) minmax(0,34rem);gap:6rem;text-align:left;font-size:1.6rem;margin:1rem 0;align-items:start}
 #health dl{display:grid;grid-template-columns:1fr auto;gap:1rem 2rem}#health dd{font-weight:600}
 .stat{display:grid;grid-template-columns:10rem 1fr 6rem;align-items:center;gap:1rem;margin:0 0 1rem}
 .stat i{height:.6rem;border-radius:1rem;background:linear-gradient(90deg,#fff var(--v),#ffffff2b var(--v))}
@@ -182,12 +184,13 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
 @keyframes drift{to{transform:translateX(-100vw)}}@keyframes rise{to{transform:translate(-5vw,-7vh)}}@keyframes breathe{from{opacity:.25}to{opacity:.9}}
 @keyframes pan-a{from{transform:scale(1.02)}to{transform:scale(1.14) translate(-1.500%,1%)}}@keyframes pan-b{from{transform:scale(1.14) translate(2%,-1%)}to{transform:scale(1.03)}}@keyframes pan-c{from{transform:scale(1.1) translateX(-2%)}to{transform:scale(1.1) translateX(2%)}}
 #saver>div{position:absolute;left:0;top:0;font-size:6.500rem;font-weight:300;color:#ffffffd0;text-shadow:0 .2rem 2.500rem #0008;white-space:nowrap;transition:transform 4s}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}.wait i{animation:none;width:100%;opacity:.5}}
 </style>
 </head>
 <body>
+<div role="application" aria-label="Duskbox">
 <canvas id="wall" aria-hidden="true"></canvas><div id="pics" aria-hidden="true"><img alt=""><img alt=""></div><canvas id="soft" aria-hidden="true"></canvas><div id="shade"></div>
 <div id="hints" aria-hidden="true"></div>
+<header><span id="nowPill" hidden></span><span id="weather" role="img" hidden></span><span id="clock"></span><button id="searchBtn" class="round" aria-label="Search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/></svg></button><button id="menuBtn" class="round" aria-label="Control panel"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg></button></header>
 <main id="home" aria-label="Home">
   <div id="hero"><h1></h1><p></p></div>
   <div id="shelf" class="row"></div>
@@ -195,15 +198,14 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
   <div id="more" class="row"></div>
 </main>
 <section id="all" aria-label="More apps"><h2>More apps</h2><div class="row"></div></section>
-<section id="view" role="dialog" aria-modal="true"></section>
-<div id="hud" role="status"></div>
-<header><span id="nowPill" hidden></span><span id="weather"></span><span id="clock"></span><button id="searchBtn" class="round" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"><circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5"/></svg></button><button id="menuBtn" class="round" aria-label="Control panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg></button></header>
+<section id="view"></section>
+<div id="hud" aria-hidden="true"></div>
 <section id="app" role="dialog" aria-modal="true"><div id="appIn"></div></section>
-<aside id="panel" role="dialog" aria-modal="true" aria-label="Control panel">
+<aside id="panel" role="dialog" aria-modal="true" aria-label="Control panel" aria-describedby="notices">
   <h2 id="date"></h2>
   <div id="notices"></div>
   <div id="nowBox" hidden><b id="nowTitle"></b><small id="nowArtist"></small>
-    <div class="opts"><button class="opt" data-media="previous" aria-label="Previous"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 5v14L9 12zM5 5h2.500v14H5z"/></svg></button><button class="opt" data-media="play-pause" aria-label="Play or pause"></button><button class="opt" data-media="next" aria-label="Next"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5v14l10-7zM16.500 5H19v14h-2.500z"/></svg></button></div></div>
+    <div class="opts"><button class="opt" data-media="previous" aria-label="Previous"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M19 5v14L9 12zM5 5h2.500v14H5z"/></svg></button><button class="opt" data-media="play-pause" aria-label="Play or pause"></button><button class="opt" data-media="next" aria-label="Next"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5v14l10-7zM16.500 5H19v14h-2.500z"/></svg></button></div></div>
   <div id="volBox" hidden><h3>Sound</h3><i id="volBar"></i>
     <div class="opts"><button class="opt" data-vol="down" aria-label="Quieter">−</button><button class="opt" data-vol="mute">Mute</button><button class="opt" data-vol="up" aria-label="Louder">+</button></div></div>
   <button class="opt line" id="outBtn" hidden></button>
@@ -213,11 +215,13 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
   <div class="opts two"><button class="opt" id="details">Server</button><button class="opt" id="prefs">Settings</button></div>
 </aside>
 <div id="saver" aria-hidden="true"><section id="ambient"></section><div></div></div>
+</div>
+<div id="evening" aria-hidden="true"></div><div id="told" role="status"></div>
 <script>
-const S=p=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const S=p=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 // Apps come from apps.json; these are the drawings its "icon" names refer to
 const ICONS={
- more:'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>',
+ more:'<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>',
  ball:S('<circle cx="12" cy="12" r="9.500"/><path d="m12 7.500 4.300 3.100-1.600 5h-5.400l-1.600-5zM12 2.500v5M21 9.300l-4.700 1.300M17.600 19.700l-2.900-4.100M6.400 19.700l2.900-4.100M3 9.300l4.700 1.300"/>'),
  bag:S('<path d="M5 8h14l1 13H4z"/><path d="M8.500 8V6.500a3.500 3.500 0 0 1 7 0V8"/>'),
  cast:S('<path d="M5 17H3.500A1.500 1.500 0 0 1 2 15.500v-10A1.500 1.500 0 0 1 3.500 4h17A1.500 1.500 0 0 1 22 5.500v10a1.500 1.500 0 0 1-1.500 1.500H19"/><path d="m12 14 6 7H6z" fill="currentColor"/>'),
@@ -230,7 +234,7 @@ const ICONS={
  note:S('<circle cx="7.500" cy="17.500" r="3"/><path d="M10.500 17.500V4.500l8 2.500v4l-8-2.500"/>'),
  arcade:S('<circle cx="12" cy="6" r="3" fill="currentColor"/><path d="M12 9v6"/><path d="M4 15h16v5H4z"/>'),
  jellyfin:S('<path d="M12 3 2.8 19.5h18.4z"/><path d="m12 11-3 5h6z" fill="currentColor"/>'),
- youtube:'<svg viewBox="0 0 24 24"><rect x="1" y="4.5" width="22" height="15" rx="4.5" fill="#e8112d"/><path d="m10 8.6 6 3.4-6 3.4z" fill="#fff"/></svg>',
+ youtube:'<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="1" y="4.5" width="22" height="15" rx="4.5" fill="#e8112d"/><path d="m10 8.6 6 3.4-6 3.4z" fill="#fff"/></svg>',
  spotify:S('<path d="M4 8.5c5.500-1.600 11-1 16 1.500M5 13c4.500-1.200 9-.7 13 1.400M6 17.200c3.500-.9 7-.5 10 1.100" stroke-width="2.500"/>'),
  steam:S('<rect x="2" y="7" width="20" height="11" rx="5.500"/><path d="M7 10.500v4M5 12.500h4"/><circle cx="16" cy="12.500" r="1.200" fill="currentColor"/>'),
  desktop:S('<rect x="2.500" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>'),
@@ -248,7 +252,7 @@ const WALLS={
 const $=s=>document.querySelector(s),B=document.body,on=c=>B.classList.contains(c);
 const esc=t=>String(t??'').replace(/[&<>"]/g,c=>`&#${c.charCodeAt()};`);
 const put=(e,html)=>{if(e.was!==html){e.was=html;e.innerHTML=html}}; // redraw only what changed
-const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let demo=false;
 const api=(path,body,wait=20)=>fetch('/api/'+path,{signal:AbortSignal.timeout(wait*1e3),...(body&&{method:'POST',headers:{'X-Duskbox':'1'},body:JSON.stringify(body)})}).then(r=>r.json()).catch(()=>({error:'Duskbox isn’t responding. Try again in a moment.',down:true}));
 // Goes up whenever another screen opens, so a slow answer can't open something the person has already left
@@ -262,7 +266,7 @@ function reveal(e){
   const p=e.closest('.results,.lib,#all,#view,#panel');if(!p||p.classList.contains('lib'))return; // the library's categories always fit
   let y=0;for(let n=e;n&&n!=p;n=n.offsetParent)y+=n.offsetTop;
   const h=p.clientHeight,gap=h*.2;let to=p.scrollTop;
-  if(p.querySelector('button')==e||y-gap<=0)to=0;else if(y-gap<to)to=y-gap;else if(y+e.offsetHeight+gap>to+h)to=y+e.offsetHeight+gap-h;
+  if(p.querySelector('button')==e&&y+e.offsetHeight<h*.9||y-gap<=0)to=0;else if(y-gap<to)to=y-gap;else if(y+e.offsetHeight+gap>to+h)to=y+e.offsetHeight+gap-h;
   to=Math.min(to,p.scrollHeight-h);
   p.scrollTo({top:to,behavior:calm?'instant':'smooth'});if(p.id=='all')B.classList.toggle('far',to>8);
 }
@@ -297,7 +301,7 @@ function tile(a,i,extra){
   b.innerHTML=`<div class="art">${a.img?`<img alt="" src="${esc(a.img)}" onerror="this.remove()">`:a.icon}<span>${esc(a.name)}</span></div>${!extra&&i>4?`<span class="label">${esc(a.sub)}</span>`:''}`;
   b.onclick=()=>launch(a,b);
   b.onpick=()=>{lastTile=b;showShelf(!extra&&i<5&&!moving?a.id:'');backdrop(null);if(!extra)scrollTo5(i);hero(a.name,a.sub||'')};
-  if(!calm)b.onmousemove=e=>{const r=b.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,s=b.style;
+  b.onmousemove=e=>{if(calm)return;const r=b.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,s=b.style;
     s.setProperty('--ry',(x-.5)*12+'deg');s.setProperty('--rx',(.5-y)*10+'deg');s.setProperty('--mx',x*100+'%');s.setProperty('--my',y*100+'%')};
   b.onmouseleave=()=>['--rx','--ry','--mx','--my'].forEach(p=>b.style.removeProperty(p));
   $(extra?'#all .row':i<5?'#dock':'#more').append(b);
@@ -332,7 +336,7 @@ const shrunk=r=>r.width?`translate(${r.left}px,${r.top}px) scale(${r.width/inner
 let shownAt=0;
 function show(a,from,html,buttons){
   turn++;openTile=from;live=null;shownAt=Date.now();app.setAttribute('aria-label',a.name);app.style.setProperty('--bg',a.bg);app.style.setProperty('--fg',a.fg||'#fff');
-  $('#appIn').innerHTML=`${a.icon||''}<h2>${esc(a.name)}</h2>${html}<div class="acts"></div>`;
+  $('#appIn').innerHTML=`${a.icon||''}<h2>${esc(a.name)}</h2>${html}<div class="acts"></div>`;describe(app,$('#appIn'),true);
   // The short wait stops a double press on a tile from closing what it just opened
   (buttons||[['Back to home',back]]).forEach(([t,f])=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{if(Date.now()-shownAt>450)f()};$('#appIn .acts').append(b)});
   app.getAnimations().forEach(x=>x.cancel());app.className='full';
@@ -378,7 +382,7 @@ async function state(){
   const s=await api('state');
   if(!s.running){if(++misses==3)notices();return}
   if(misses>2){misses=0;notices();if(!appList.length)rebuild()}misses=0;
-  document.querySelectorAll('.tile').forEach(t=>t.classList.toggle('running',s.running.includes(t.dataset.id)));hints();people(s.profile);
+  document.querySelectorAll('.tile').forEach(t=>{const r=s.running.includes(t.dataset.id);t.classList.toggle('running',r);t.setAttribute('aria-description',r?'Running':'')});hints();people(s.profile);
   if(live&&s.front==null&&openedAt+4000<Date.now()){if(s.error){live=null;note(s.error)}else collapse()}
 }
 const closeApp=()=>{const t=lastTile;if(sel==t&&t?.classList.contains('running'))api('close',{id:t.dataset.id}).then(()=>setTimeout(state,1500))};
@@ -433,12 +437,13 @@ function toward(dx,dy){
   let best,bs=1e9;const covers=e=>!!e.closest('.covers'); // up and down stay among the games, or among what is beside them
   for(const e of scope()){if(e==sel||(dy&&covers(e)!=covers(sel)))continue;const[a,b]=mid(e),al=(a-x)*dx+(b-y)*dy,off=Math.abs((a-x)*dy)+Math.abs((b-y)*dx);
     if(al<8||(dx&&off>al))continue;const s=al+off*(dx?3:.4);if(s<bs){bs=s;best=e}}
-  return best||(dx>0&&sel.closest('.keys')?$('.results button'):null);
+  return best||(dx>0&&sel.closest('.keys')?$('.results button,.split .acts button'):null);
 }
 function move(dx,dy){
   if(moving)return moveTile(dx,dy);
   if(!scope().includes(sel))return pick(rest());
   const to=toward(dx,dy);if(to){pick(to);snd('move')}
+  else if(dy&&inView())$('#view').scrollBy({top:dy*innerHeight*.4,behavior:calm?'instant':'smooth'}); // nothing further to select, but there may be more to read
 }
 const HINT={pad:['A','B','X','☰','Y'],key:['Enter','Esc','Del','M','E']};
 let quietAt;const loud=()=>{B.classList.remove('quiet');clearTimeout(quietAt);quietAt=setTimeout(()=>B.classList.add('quiet'),8000)};
@@ -528,6 +533,7 @@ let beats=0;setInterval(()=>{if(!awake())return;beats++;state();if($('#health'))
 <script src="/homepage.js"></script>
 <script src="/ambient.js"></script>
 <script src="/games.js"></script>
+<script src="/comfort.js"></script>
 <script>
 (async()=>{
   tick();mode('key');wake();

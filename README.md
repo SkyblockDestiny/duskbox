@@ -158,6 +158,7 @@ Open the control panel, then **Settings**:
 - **Phone remote:** scan the QR code with your phone. It is off until you turn it on, works only on your home network, and each phone pairs with a one-time code. What you press and type is encrypted, but the page itself comes over plain HTTP, so use it on a network you trust. A paired phone can do whatever a keyboard and mouse on the TV could.
 - **Ad blocker:** on by default in the browser, and off on streaming sites, because several refuse to play with one.
 - **Home page:** turn it on under Settings > Home page, then open `http://<pc name>.local` on any device at home. Everyone on your home network can see it without a password, but it only shows what there is and how to open it.
+- **Comfort:** larger text, high contrast, less motion, and a softer, warmer picture in the evening. Everyone's profile keeps its own. It also helps screen readers: see the [guide](docs/INSTALL.md#comfort-and-screen-readers).
 - **Weather:** pick your town. Only its coordinates are sent, to [Open-Meteo](https://open-meteo.com).
 - **Controllers and headphones:** pair and connect Bluetooth devices.
 - **File sharing:** shows how to open the shared folders from your other devices. **Drives and people** adds drives and mirrors, replaces a broken drive, turns sharing on and gives people their own login. `bash nas.sh` does the same in a terminal, and Time Machine: see the [guide](docs/INSTALL.md#5-share-files-at-home).
@@ -208,6 +209,7 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `features.js`, `extras.py` | Search, Continue watching, sound, weather, layout |
 | `alerts.py`, `alerts.js` | Phone alerts, and the frame rate display for games |
 | `homepage.py`, `homepage.html`, `homepage.js` | The home page for phones and computers, and its setting on the TV |
+| `comfort.js` | Text size, contrast, motion, evening dimming, and what a screen reader is told |
 | `profiles.py`, `profiles.js` | Profiles for everyone at home, and kids mode |
 | `remote.py`, `remote.html` | The phone remote |
 | `pad.py` | Turns the controller into whatever each app understands |

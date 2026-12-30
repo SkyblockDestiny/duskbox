@@ -601,7 +601,7 @@ class Stats:
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/features.js": ("features.js", "text/javascript; charset=utf-8"),
          "/alerts.js": ("alerts.js", "text/javascript; charset=utf-8"), "/profiles.js": ("profiles.js", "text/javascript; charset=utf-8"), "/storage.js": ("storage.js", "text/javascript; charset=utf-8"), "/ambient.js": ("ambient.js", "text/javascript; charset=utf-8"),
          "/homepage.js": ("homepage.js", "text/javascript; charset=utf-8"), "/games.js": ("games.js", "text/javascript; charset=utf-8"),
-         "/logo.svg": ("logo.svg", "image/svg+xml")}
+         "/comfort.js": ("comfort.js", "text/javascript; charset=utf-8"), "/logo.svg": ("logo.svg", "image/svg+xml")}
 
 
 def make_handler(hub, stats, port, extras, remote):
