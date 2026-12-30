@@ -15,7 +15,7 @@ case "${1:-status}" in
     "defaultFiltering": "optimal",
     "disableFirstRunPage": true,
     "noFiltering": ["127.0.0.1", "localhost", "netflix.com", "primevideo.com", "amazon.com", "disneyplus.com", "hbomax.com", "max.com", "hulu.com", "tv.apple.com",
-      "peacocktv.com", "paramountplus.com", "espn.com", "crunchyroll.com", "twitch.tv", "tubitv.com", "pluto.tv", "plex.tv", "open.spotify.com"]
+      "peacocktv.com", "paramountplus.com", "espn.com", "twitch.tv", "tubitv.com", "pluto.tv", "plex.tv", "open.spotify.com"]
   }}}
 }
 S

@@ -24,7 +24,7 @@ def fetch(*args, **kw):
 def tile(app_id, name, sub):
     n = hashlib.sha256(app_id.encode()).digest()[0]
     return {"id": "flat-" + app_id, "name": name, "sub": sub, "more": True, "icon": "", "img": f"/api/store-icon/{app_id}", "bg": f"linear-gradient(135deg,{COLORS[n % len(COLORS)]})",
-            "cmd": ["flatpak", "run", app_id], "match": re.escape(app_id), "pad": "mouse", "games": True}
+            "cmd": ["flatpak", "run", app_id], "match": re.escape(app_id), "pad": "mouse", "games": True, "fullscreen": True}
 
 
 class Store:

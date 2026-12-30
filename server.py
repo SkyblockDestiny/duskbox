@@ -92,8 +92,10 @@ const isReal = w => w.normalWindow && !w.skipTaskbar && !(w.width < 100) && !(w.
 let first = true;
 function show(w) {
   w.minimized = false;
-  if (!isHome(w) && FULL && first && w.fullScreenable) w.fullScreen = true;
-  if (!isHome(w)) first = false;
+  if (!isHome(w) && first && !w.dialog && !w.transient) {   // a question that comes before the app itself keeps its size
+    if (FULL && w.fullScreenable) w.fullScreen = true;
+    first = false;
+  }
   workspace.activeWindow = w;
 }
 const all = () => workspace.stackingOrder.filter(w => w.normalWindow && !w.deleted);
