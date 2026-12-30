@@ -80,9 +80,12 @@ install_apps() {
   fi
   say "Steam"
   apt_install steam-installer
-  say "Jellyfin, YouTube and RetroArch apps"
+  say "AirPlay"
+  apt_install uxplay gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl avahi-daemon
+  sudo systemctl enable avahi-daemon   # how iPhones and Macs find it
+  say "Jellyfin, YouTube, RetroArch and FCast apps"
   sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-  sudo flatpak install -y --noninteractive flathub org.jellyfin.JellyfinDesktop rocks.shy.VacuumTube org.libretro.RetroArch
+  sudo flatpak install -y --noninteractive flathub org.jellyfin.JellyfinDesktop rocks.shy.VacuumTube org.libretro.RetroArch org.fcast.Receiver
 }
 
 install_server() {
@@ -143,6 +146,10 @@ install_ui() {
     install -m644 "$f" "$app/$name"
     keep+="$name "
   done
+  install -m755 "$here/duskbox" "$app/duskbox"   # the terminal command
+  keep+="duskbox "
+  mkdir -p "$HOME/.local/bin"   # Debian looks for commands here from the next sign-in on
+  ln -sf "$app/duskbox" "$HOME/.local/bin/duskbox"
   if [ -d "$here/icons" ]; then
     mkdir -p "$app/icons"
     install -m644 "$here"/icons/* "$app/icons/"
@@ -252,6 +259,7 @@ Done. Next:
   1. Restart:                 sudo reboot
   2. Finish Jellyfin's setup: http://$(hostname -I | cut -d' ' -f1):8096   (do this first: whoever opens it first becomes admin)
   3. Remote access:           sudo tailscale up
+If anything seems off, run: duskbox doctor
 See README.md for HDR, controllers and remote desktop.
 S
 }

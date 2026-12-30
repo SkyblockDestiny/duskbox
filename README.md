@@ -26,6 +26,9 @@
 - ⏯️ **Continue watching:** pick up any Jellyfin movie or episode from the home screen
 - 🔎 **Search:** apps and your whole library at once
 - 🎮 **Games:** your recent Steam games on the home screen, Epic Games with a Rocket League tile, and RetroArch
+- 📡 **Cast to it:** AirPlay from iPhone, iPad and Mac, the cast button in the YouTube, Spotify and Jellyfin apps, and FCast on Android
+- 🌄 **A living screensaver:** drifting hills under a changing sky, or your own photos
+- 🏠 **Server apps in one command:** Home Assistant, Navidrome, Audiobookshelf, Syncthing and Uptime Kuma
 - 🗂️ **File sharing:** a home NAS that Windows, Mac, iPhone and Android can all open
 - 🧪 **Virtual machines and containers:** run Windows, Home Assistant or anything else beside it, with a web control panel, snapshots and nightly backups
 - 🎧 **Pair from the couch:** Bluetooth controllers and headphones, with battery levels
@@ -35,7 +38,7 @@
 - 📱 **Phone remote:** D-pad, touchpad, live typing, apps, volume and sleep timer, with no app to install
 - 🎨 **Make it yours:** move or hide tiles, six wallpaper modes, or your own photos
 - 🖥️ **Work mode:** a full Linux desktop, one tile away
-- 📡 **Home server:** Jellyfin keeps serving your other devices in the background
+- 🖧 **Home server:** Jellyfin keeps serving your other devices in the background
 - 🔐 **Remote access:** SSH, Tailscale and game streaming with Sunshine
 
 <table>
@@ -50,6 +53,10 @@
   <tr>
     <td><img src="docs/games.png" alt="Recent Steam games"></td>
     <td><img src="docs/sharing.png" alt="File sharing"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screensaver.png" alt="Screensaver"></td>
+    <td><img src="docs/airplay.png" alt="AirPlay"></td>
   </tr>
   <tr>
     <td><img src="docs/machines.png" alt="Virtual machines"></td>
@@ -102,6 +109,7 @@ Open the control panel, then **Settings**:
 - **Weather:** pick your town. Only its coordinates are sent, to [Open-Meteo](https://open-meteo.com).
 - **Controllers and headphones:** pair and connect Bluetooth devices.
 - **File sharing:** shows how to open the shared folders from your other devices. `bash nas.sh add-drive` adds more space.
+- **Cast to this TV:** how to send things here from each kind of phone.
 - **Virtual machines:** start, stop and open them on the TV. Set them up with `bash vm.sh setup`.
 - **Updates:** see what's new and install it. Duskbox looks for updates on GitHub twice a day.
 - **Your own wallpapers:** put pictures in `Pictures/Duskbox`, then choose Your photos under Wallpaper.
@@ -135,6 +143,9 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `remote.py`, `remote.html` | The phone remote |
 | `pad.py` | Turns the controller into whatever each app understands |
 | `system.py`, `steam.py`, `bluetooth.py`, `bus.py` | Health, updates, your games, pairing, and news from KDE about open windows |
+| `ambient.js` | The screensaver |
+| `apps.sh` | Server apps |
+| `duskbox` | The terminal command: `duskbox doctor` checks your setup and explains what to fix |
 | `nas.sh` | File sharing and extra drives |
 | `vm.sh`, `vm-backup.sh`, `machines.py` | Virtual machines, containers and their backups |
 | `controller/` | Chrome extension that adds TV navigation to streaming sites. It sends nothing anywhere |

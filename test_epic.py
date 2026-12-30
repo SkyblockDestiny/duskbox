@@ -82,5 +82,40 @@ class MachinesTest(unittest.TestCase):
         self.assertNotIn("machine", [a["id"] for a in x.apps()])
 
 
+class CastTest(EpicTest):
+    def test_airplay_shows_the_code_it_was_started_with(self):
+        got = self.hub.open("airplay")
+        cmd = self.hub.spawn.call_args.args[0]
+        self.assertRegex(got["pin"], "^[0-9]{4}$")
+        self.assertEqual(cmd[-2:], ["-pin", got["pin"]])
+        self.assertIn("Screen Mirroring", got["tip"])
+        self.assertEqual(self.hub.open("airplay")["pin"], got["pin"])  # still running, still the same
+        self.assertNotIn(got["pin"], str(self.hub.apps["airplay"]["cmd"]))
+
+    def test_airplay_waits_for_a_phone_and_stops_when_you_leave(self):
+        self.hub.open("airplay")
+        self.news(10)
+        self.hub.started["airplay"] -= 600
+        self.assertFalse(self.hub.strayed(server.time.monotonic()))
+        with mock.patch.object(self.hub, "close") as close:
+            self.hub.home()
+        close.assert_called_once_with("airplay")
+
+    def test_other_apps_stay_open(self):
+        self.hub.open("netflix")
+        with mock.patch.object(self.hub, "close") as close:
+            self.hub.home()
+        close.assert_not_called()
+
+    def test_server_apps(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in (("good", '{"name": "Good", "port": 1}'), ("bad", "{")):
+                (Path(d) / name).mkdir()
+                (Path(d) / name / "duskbox.json").write_text(text)
+            self.assertEqual(server.Stats.apps(Path(d)), [{"name": "Good", "port": 1, "up": False}])
+
+
 if __name__ == "__main__":
     unittest.main()

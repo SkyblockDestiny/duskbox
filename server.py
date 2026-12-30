@@ -5,7 +5,7 @@
   server.py home     go to the home screen (for a keyboard shortcut)
   server.py --demo   run on any computer without opening anything
 """
-import json, os, re, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
+import json, os, re, secrets, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -180,6 +180,7 @@ class Hub:
         self.turn, self.wanted = threading.Lock(), None
         self.windows, self.home_at = None, None  # [(pid, class)], or None if KWin isn't telling us; when home became the active window
         self.gaming = False  # a game that an app such as the Epic launcher started is the active window
+        self.pins = {}
         self.nudge = threading.Event()
         self.changed = lambda: None  # tells the controller thread to look at pad_mode again
 
@@ -270,7 +271,16 @@ class Hub:
             if not app:
                 return {"error": "That app isn't set up."}
             if self.demo:
-                return {"demo": True}
+                return {"tip": app["tip"], "pin": "4827" if "{pin}" in app["cmd"] else ""} if "tip" in app else {"demo": True}
+            told = {"ok": True, **({"tip": app["tip"]} if "tip" in app else {})}
+            if "{pin}" in app.get("cmd", ()):  # a new code each time, which only the TV shows
+                pin, made = self.pins.get(app_id, ("", -1e9))
+                # Kept for a moment, so a reopening that had to wait for the old one to close still uses the code on the screen
+                if (app_id not in self.running or app_id in self.closing) and time.monotonic() - made > 15:
+                    pin = f"{secrets.randbelow(10**4):04d}"
+                    self.pins[app_id] = pin, time.monotonic()
+                told["pin"] = pin
+                app = {**app, "cmd": [told["pin"] if a == "{pin}" else a for a in app["cmd"]]}
             if "via" in app:  # a game that belongs to another app, which is what then opens
                 app_id, link = app["via"], app["link"]
                 app = self.apps.get(app_id)
@@ -283,7 +293,7 @@ class Hub:
                 if self.closing.get(app_id) is not None:  # check() opens it as soon as it has gone
                     self.closing[app_id], self.front = True, app_id
                     self.changed()
-                    return {"ok": True}
+                    return told
                 now, proc, pids = time.monotonic(), self.running.get(app_id), self.pids(app_id)
                 if proc and "url" in app and proc.poll() is not None:  # Chrome has gone but left something behind
                     self.signal(app_id, signal.SIGKILL)
@@ -308,7 +318,7 @@ class Hub:
         self.changed()
         self.nudge.set()
         self.arrange(plan)
-        return {"ok": True}
+        return told
 
     def home(self):
         with self.lock:
@@ -322,6 +332,8 @@ class Hub:
             match = "|".join(f"(?:{self.apps[i]['match']})" for i in pids if self.apps[i].get("match"))
             plan = self.plan("home", self.home_pid, set().union(*pids.values()), match)
         self.changed()
+        if self.last and self.apps[self.last].get("once"):  # such as AirPlay, which should not stay open for others to find
+            self.close(self.last)
         if self.last:
             threading.Thread(target=pause_media, args=(keep,), daemon=True).start()
         self.arrange(plan)
@@ -403,7 +415,7 @@ class Hub:
             return away > 3
         if i in self.seen:  # not at once: Steam and some games close one window before they open the next
             return now - self.seen[i] > 8
-        if now - self.started.get(i, now) > 60:
+        if now - self.started.get(i, now) > 60 and not self.apps[i].get("patient"):
             self.error = f"{self.apps[i]['name']} is taking very long to open. Try again in a moment."
             return True
         return False
@@ -496,7 +508,8 @@ class Stats:
         with self.lock:
             if self.demo:
                 return {"cpu": 12, "mem_used": 6.6, "mem_total": 16, "disks": [{"name": "System", "used": 580, "total": 1000}],
-                        "temps": {"CPU": 48, "GPU": 41}, "uptime": 356400, "address": "192.168.1.20", "jellyfin": True, "demo": True}
+                        "temps": {"CPU": 48, "GPU": 41}, "uptime": 356400, "address": "192.168.1.20", "jellyfin": True, "demo": True,
+                        "apps": [{"name": "Home Assistant", "port": 8123, "up": True}, {"name": "Navidrome", "port": 4533, "up": True}]}
             total_idle = [int(x) for x in Path("/proc/stat").read_text().split("\n")[0].split()[1:9]]
             now = (sum(total_idle), total_idle[3] + total_idle[4])
             if self.prev and now[0] > self.prev[0]:
@@ -506,7 +519,25 @@ class Stats:
             return {"cpu": self.cpu, "mem_used": round((mem["MemTotal"] - mem["MemAvailable"]) / 2**20, 1),
                     "mem_total": round(mem["MemTotal"] / 2**20, 1), "disks": self.disks(), "temps": temps(),
                     "uptime": int(float(Path("/proc/uptime").read_text().split()[0])), "address": self.address(),
-                    "jellyfin": self.jellyfin()}
+                    "jellyfin": self.jellyfin(), "apps": self.apps()}
+
+    @staticmethod
+    def apps(root=None):
+        """What apps.sh added, and whether it answers"""
+        out = []
+        for f in sorted((root or Path.home() / "server").glob("*/duskbox.json")):
+            try:
+                app = json.loads(f.read_text())
+                port = int(app["port"])
+                try:
+                    socket.create_connection(("127.0.0.1", port), 0.3).close()
+                    up = True
+                except OSError:
+                    up = False
+                out.append({"name": str(app["name"])[:40], "port": port, "up": up})
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        return out
 
     @staticmethod
     def disks():
@@ -533,6 +564,7 @@ class Stats:
 # ---------- web ----------
 
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/features.js": ("features.js", "text/javascript; charset=utf-8"),
+         "/ambient.js": ("ambient.js", "text/javascript; charset=utf-8"),
          "/logo.svg": ("logo.svg", "image/svg+xml")}
 
 

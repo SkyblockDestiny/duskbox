@@ -197,6 +197,7 @@ async function prefs(at){
   const devices=add('devices','bluetooth','Controllers and headphones','',()=>bluetooth());
   add('phone','phone','Phone remote',o.remote?'On':'Off',()=>phoneRemote());
   const files=add('files','files','File sharing','',()=>sharing());
+  add('cast','cast','Cast to this TV','',()=>casting());
   const boxes=add('machines','server','Virtual machines','',()=>machines());
   add('weather','sun','Weather',o.weather||'Off',()=>o.weather?confirmView('Weather',`Showing the weather for ${o.weather}.`,'Turn off',()=>api('weather',{town:null}).then(()=>{glance();prefs('weather')}),()=>prefs('weather'),['Change town',()=>pickTown()]):pickTown());
   add('wall','picture','Wallpaper',wall,()=>wallpapers());
@@ -232,6 +233,13 @@ function pickTown(done=()=>prefs('weather')){
     if(was)pick(out.querySelector('button')||t.first);
   },()=>out.querySelector('.hit')?.click());
   split.append(t.wrap,out);view('Weather',[split],{first:t.first,up:done});typing=t;hints();
+}
+// ---------- casting ----------
+function casting(done=()=>prefs('cast')){
+  const ways=[['iPhone, iPad, Mac','Open <b>AirPlay</b> here, then use Screen Mirroring'],['YouTube','Open <b>YouTube</b> here, then tap the cast button in the phone’s YouTube app'],['Spotify','Open <b>Spotify</b> here, then choose it under Devices in the phone’s Spotify app'],
+    ['Jellyfin','Open <b>Jellyfin</b> here, then use the cast button in the phone’s Jellyfin app'],['Android','Open <b>FCast</b> here, then send videos from the FCast or Grayjay app']];
+  view('Cast to this TV',[el('div','ways two',ways.map(([a,b])=>`<b>${a}</b><span>${b}</span>`).join('')),
+    el('p','say small','Netflix, Disney+ and the like only cast to devices Google has approved, so open those here instead.'),row(button('pill','Done',done))],{up:done});
 }
 // ---------- virtual machines ----------
 const STATE={on:'Running',off:'Off',paused:'Paused',stopping:'Shutting down…',crashed:'Crashed',asleep:'Asleep'};

@@ -115,7 +115,7 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
 .wait{width:36rem;height:.6rem;border-radius:1rem;margin-top:2.4rem;overflow:hidden;background:#ffffff2b}.wait i{display:block;width:30%;height:100%;border-radius:1rem;background:#fff;animation:slide 1.6s ease-in-out infinite alternate}
 @keyframes slide{to{transform:translateX(233%)}}
 .code{font-size:6.4rem;font-weight:700;letter-spacing:.12em;margin:1.4rem 0;font-variant-numeric:tabular-nums}
-.ways{display:grid;grid-template-columns:auto auto auto;gap:1.4rem 3.4rem;justify-content:start;font-size:1.7rem;margin:2.4rem 0}.ways span:nth-child(3n){font-weight:600}
+.ways{display:grid;grid-template-columns:auto auto auto;gap:1.4rem 3.4rem;justify-content:start;font-size:1.7rem;margin:2.4rem 0}.ways span:nth-child(3n){font-weight:600}.ways.two{grid-template-columns:auto 1fr;max-width:96rem}.ways.two span,.ways.two span:nth-child(3n){font-weight:500;opacity:.85}.ways.two b{font-weight:650}
 .url{font-size:2.4rem;font-weight:600;margin-top:.4rem}
 .pair{display:flex;gap:4rem;align-items:center}.pair img{width:24rem;border-radius:1.6rem;background:#fff;padding:1rem}
 .acts{display:flex;gap:1.4rem;margin-top:2.4rem}
@@ -168,7 +168,16 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
 .stat span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #saver{position:fixed;inset:0;z-index:9;background:#000;opacity:0;pointer-events:none;transition:opacity 1.5s}
 .idle #saver{opacity:1;pointer-events:auto}
-#saver div{position:absolute;left:0;top:0;font-size:9rem;font-weight:200;color:#aaa;white-space:nowrap;transition:transform 4s}
+#ambient,.mood{position:absolute;inset:0;overflow:hidden}
+.mood{opacity:0;transition:opacity 4.500s}.mood.on{opacity:1}
+.mood u{position:absolute;left:0;width:200vw;height:24vw;background-size:100vw 100%;animation:drift linear infinite;will-change:transform}
+.mood u::after{content:"";position:absolute;left:0;right:0;top:98%;height:100vh;background:inherit;background-size:100vw 10000%;background-position:0 100%}
+.mood b{position:absolute;width:5rem;height:5rem;border-radius:50%;animation:rise 240s ease-in-out infinite alternate}
+.mood .stars{position:absolute;left:0;top:0;width:.12rem;height:.12rem;border-radius:50%;animation:breathe ease-in-out infinite alternate}
+.mood img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:26s linear both}
+@keyframes drift{to{transform:translateX(-100vw)}}@keyframes rise{to{transform:translate(-5vw,-7vh)}}@keyframes breathe{from{opacity:.25}to{opacity:.9}}
+@keyframes pan-a{from{transform:scale(1.02)}to{transform:scale(1.14) translate(-1.500%,1%)}}@keyframes pan-b{from{transform:scale(1.14) translate(2%,-1%)}to{transform:scale(1.03)}}@keyframes pan-c{from{transform:scale(1.1) translateX(-2%)}to{transform:scale(1.1) translateX(2%)}}
+#saver>div{position:absolute;left:0;top:0;font-size:6.500rem;font-weight:300;color:#ffffffd0;text-shadow:0 .2rem 2.500rem #0008;white-space:nowrap;transition:transform 4s}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01s!important;transition-delay:0s!important}.wait i{animation:none;width:100%;opacity:.5}}
 </style>
 </head>
@@ -199,7 +208,7 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
   <div class="opts"><button class="opt" data-act="saver">Screen off</button><button class="opt" data-act="restart">Restart</button><button class="opt" data-act="shutdown">Shut down</button></div>
   <div class="opts two"><button class="opt" id="details">Server</button><button class="opt" id="prefs">Settings</button></div>
 </aside>
-<div id="saver" aria-hidden="true"><div></div></div>
+<div id="saver" aria-hidden="true"><section id="ambient"></section><div></div></div>
 <script>
 const S=p=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 // Apps come from apps.json; these are the drawings its "icon" names refer to
@@ -207,6 +216,7 @@ const ICONS={
  more:'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>',
  ball:S('<circle cx="12" cy="12" r="9.500"/><path d="m12 7.500 4.300 3.100-1.600 5h-5.400l-1.600-5zM12 2.500v5M21 9.300l-4.700 1.300M17.600 19.700l-2.900-4.100M6.400 19.700l2.900-4.100M3 9.300l4.700 1.300"/>'),
  bag:S('<path d="M5 8h14l1 13H4z"/><path d="M8.500 8V6.500a3.500 3.500 0 0 1 7 0V8"/>'),
+ cast:S('<path d="M5 17H3.500A1.500 1.500 0 0 1 2 15.500v-10A1.500 1.500 0 0 1 3.500 4h17A1.500 1.500 0 0 1 22 5.500v10a1.500 1.500 0 0 1-1.500 1.500H19"/><path d="m12 14 6 7H6z" fill="currentColor"/>'),
  play:S('<path d="M7 4.500v15l12-7.500z" fill="currentColor"/>'),
  screen:S('<rect x="2.500" y="5" width="19" height="12" rx="2.500"/><path d="M8 20.500h8"/>'),
  chat:S('<path d="M4 4h16v10l-4 4h-4l-3 3v-3H4z"/><path d="M10.500 8v4M15 8v4"/>'),
@@ -330,6 +340,7 @@ async function opening(id,a,from,text,path,body,demoText){
   show(a,from,`<p>${esc(text)}</p>`);live=id;left=false;openedAt=Date.now();
   const mine=openedAt,r=await api(path,body,40);if(live!=id||openedAt!=mine)return;
   if(r.error||r.demo){live=null;note(r.error||demoText)}
+  if(r.tip)note(r.tip);if(r.pin){const c=document.createElement('div');c.className='code';c.textContent=r.pin;$('#appIn p').after(c)}
 }
 function launch(a,b){
   if(moving)return moveDone();
@@ -372,7 +383,7 @@ async function stats(){
   if(s.error){if(!h.childElementCount)h.innerHTML=`<p>${esc(s.error)}</p>`;return}
   const main=bar('CPU',s.cpu,s.cpu+'%')+bar('Memory',s.mem_used/s.mem_total*100,s.mem_used+' GB')+s.disks.map(d=>bar(d.name,d.used/d.total*100,Math.round(d.used/d.total*100)+'%')).join('');
   const up=s.uptime,d=Math.floor(up/86400),hr=Math.floor(up%86400/3600);
-  const facts=[['Jellyfin',s.jellyfin?'Running':'Not responding'],...Object.entries(s.temps).map(([k,v])=>[k+' temperature',v+' °C']),['Running for',d?`${d} d ${hr} h`:`${hr} h ${Math.floor(up%3600/60)} min`],['Address',s.address||'No network']];
+  const facts=[['Jellyfin',s.jellyfin?'Running':'Not responding'],...(s.apps||[]).map(a=>[a.name,a.up?'Running · port '+a.port:'Not responding']),...Object.entries(s.temps).map(([k,v])=>[k+' temperature',v+' °C']),['Running for',d?`${d} d ${hr} h`:`${hr} h ${Math.floor(up%3600/60)} min`],['Address',s.address||'No network']];
   put(h,`<div>${main}${s.demo?'<small>Sample numbers</small>':''}</div><dl>${facts.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`);
 }
 function togglePanel(){
@@ -444,10 +455,10 @@ const DO=[()=>sel?.click(),()=>back(),()=>typing&&inView()?typing.del():closeApp
 $('#hints').onclick=e=>DO[e.target.closest('[data-do]')?.dataset.do||9]?.();
 function mode(m){if(m==last)return;last=m;hints();loud()}
 const idle=()=>on('idle'),awake=()=>!idle()&&(demo||document.hasFocus());
-function wake(){const was=idle();B.classList.remove('idle');if(was){loud();refresh()}clearTimeout(sleepAt);clearTimeout(offAt);sleepAt=setTimeout(sleep,3e5);return was}
+function wake(){const was=idle();B.classList.remove('idle');if(was){ambient.stop();loud();refresh()}clearTimeout(sleepAt);clearTimeout(offAt);sleepAt=setTimeout(sleep,3e5);return was}
 let offAt;const screenOff=()=>{if(document.hasFocus())api('power',{action:'screen-off'})};
-function sleep(){B.classList.add('idle');drift();clearTimeout(offAt);offAt=setTimeout(screenOff,15*6e4)}
-function drift(){$('#saver div').style.transform=`translate(${5+Math.random()*60}vw,${8+Math.random()*65}vh)`}
+function sleep(){B.classList.add('idle');ambient.start();drift();clearTimeout(offAt);offAt=setTimeout(screenOff,15*6e4)}
+function drift(){$('#saver>div').style.transform=`translate(${5+Math.random()*60}vw,${8+Math.random()*65}vh)`}
 
 const DIR={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
 let keyAt=0;addEventListener('keydown',e=>{
@@ -498,7 +509,7 @@ const again=(now,front)=>!front?setTimeout(poll,400):idle()?setTimeout(poll,50):
 addEventListener('gamepadconnected',()=>{mode('pad');synced=false;padAt=performance.now();if(!polling){polling=true;poll()}});
 
 // ---------- clock and refreshing ----------
-function tick(){const n=new Date(),t=n.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});put($('#clock'),t);put($('#saver div'),t);put($('#date'),n.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'}));if(scene()!=painted)paint()}
+function tick(){const n=new Date(),t=n.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});put($('#clock'),t);put($('#saver>div'),t);put($('#date'),n.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'}));if(scene()!=painted)paint()}
 (function minute(){setTimeout(()=>{tick();if(idle())drift();minute()},60050-Date.now()%60000)})();
 let sized;addEventListener('resize',()=>{clearTimeout(sized);sized=setTimeout(()=>{paint();const at=all('#home .tile').indexOf(lastTile);if(at>=0)scrollTo5(at)},120)});
 const refresh=()=>{tick();state();glance();loadShelves()};
@@ -506,6 +517,7 @@ const refresh=()=>{tick();state();glance();loadShelves()};
 let beats=0;setInterval(()=>{if(!awake())return;beats++;state();if($('#health'))stats();if(beats%2||on('panel'))glance();if(beats%10==0)loadShelves()},3000);
 </script>
 <script src="/features.js"></script>
+<script src="/ambient.js"></script>
 <script>
 (async()=>{
   tick();mode('key');wake();
