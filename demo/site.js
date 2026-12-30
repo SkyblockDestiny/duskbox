@@ -1,7 +1,7 @@
 // The online demo: answers the page's questions from recorded.js, where the real Duskbox would ask server.py. Nothing leaves the browser.
 (()=>{
   const R=RECORDED,L=R.library,have=new Set(),real={error:'This part works on a real Duskbox. This is the online demo.'},ok={ok:true};
-  let sound={on:true,level:45,muted:false,out:0},layout=null,job={state:'idle'},scanning=false,ads='on',update='idle',town=null,sleepEnds=0;
+  let sound={on:true,level:45,muted:false,out:0},layout=null,job={state:'idle'},scanning=false,ads='on',update='idle',auto=true,town=null,sleepEnds=0;
   window.demoIcon=id=>L.apps[id]?.icon||'';window.demoShot=id=>L.apps[id]?.shot||'';
   const colors=['#355c9c,#6f9bd8','#7a3b8f,#b06fc4','#1f7a63,#52b896','#a34a2a,#dd8a5c','#37424f,#66788c','#8a2f4c,#cc6484'];
   const tile=id=>({id:'flat-'+id,name:L.apps[id].name,sub:L.apps[id].sub,more:true,icon:'',...(demoIcon(id)&&{img:demoIcon(id)}),bg:`linear-gradient(135deg,${colors[id.length%colors.length]})`});
@@ -20,7 +20,7 @@
       case'photos':return 0;
       case'adblock':return{state:ads};
       case'bluetooth':return{...R.bluetooth,scanning};
-      case'update':return{...R.update,state:update};
+      case'update':return{...R.update,state:update,auto};
       case'search':{const s=(q.get('q')||'').toLowerCase();return R.shelf.filter(m=>m.title.toLowerCase().includes(s))}
       case'towns':return real;
       case'store-status':return job;
@@ -44,7 +44,7 @@
       case'sleep':sleepEnds=b.minutes?Date.now()+b.minutes*6e4:0;return ok;
       case'adblock':ads=act;return{state:ads};
       case'weather':town=null;return ok;
-      case'update':update=act=='install'?'done':'idle';return ok;
+      case'update':if(act.startsWith('auto'))auto=act=='auto-on';else update=act=='install'?'done':'idle';return ok;
       case'machines':{const m=R.machines.machines.find(m=>m.name==b.id);if(m&&act!='open')m.state={start:'on',resume:'on',stop:'off',force:'off'}[act]||m.state;return act=='open'?{demo:true}:ok}
       case'bluetooth':{scanning=act=='scan';const d=R.bluetooth.devices.find(d=>d.id==b.id),to={pair:[true,true],connect:[true,true],disconnect:[true,false],forget:[false,false]}[act];if(d&&to)[d.paired,d.connected]=to;return ok}
       case'store':
