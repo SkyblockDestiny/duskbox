@@ -90,7 +90,7 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
 #all .row{gap:2.6rem 2.2rem}
 #all .art{font-size:1.95rem}
 #view h3{font-size:1.45rem;font-weight:600;opacity:.75;margin:1.8rem 0 .9rem}#view h3:first-of-type{margin-top:0}
-.list{display:grid;gap:.85rem;width:64rem}
+.list{display:grid;grid-template-columns:minmax(0,1fr);gap:.85rem;width:64rem}
 .item{display:flex;align-items:center;gap:1.6rem;width:100%;padding:1.35rem 2rem;border-radius:1.6rem;background:#ffffff1c;font-size:1.7rem;font-weight:600;transition:background .18s,color .18s,transform .18s}
 .item svg{width:2.2rem;height:2.2rem;flex:none}
 .item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.35}
@@ -110,11 +110,11 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
 .pic{width:8rem;aspect-ratio:16/9;border-radius:.9rem;display:grid;place-items:center;background:#ffffff24 center/cover;font-size:1.8rem;font-weight:700;flex:none}.pic svg{width:2.4rem}
 .pic.app{width:4.6rem;aspect-ratio:1;background:none}.pic.app img,.art img{width:100%;height:100%;object-fit:contain}.art img{width:3.6rem;height:3.6rem;flex:none}
 .lib{grid-template-columns:24rem minmax(0,1fr);gap:3rem}.lib .list{width:auto;align-content:start;gap:.6rem}.lib .item{padding:.92rem 1.6rem;font-size:1.6rem}.item.on:not(.sel){background:#ffffff38}
-.lib .results{grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;height:54rem}.lib .none{grid-column:1/-1}.lib .hit{padding:1.1rem 1.4rem}.lib .hit small{font-size:1.3rem}
+.lib .results{grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;height:54rem}.lib .none{grid-column:1/-1}.lib .hit{padding:1.1rem 1.4rem}.lib .hit{min-height:7.4rem}.lib .hit small{font-size:1.3rem;line-height:1.3;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .about{display:grid;grid-template-columns:minmax(0,1fr) 52rem;gap:5rem;align-items:start}.about.plain{grid-template-columns:64rem}.about .shot{width:100%;max-height:36rem;object-fit:contain;object-position:top;border-radius:1.4rem}
 .none{font-size:1.6rem;opacity:.75}
 .say{font-size:1.8rem;line-height:1.5;max-width:64rem}.say.small{font-size:1.5rem;opacity:.8}.say.bad{opacity:1;color:#ffc79e}.say:empty{display:none}
-.say+.say{margin-top:1.2rem}.notes+.say{margin-top:1.8rem}.say+.list{margin-top:1.8rem}
+.say+.say{margin-top:1.2rem}.notes+.say{margin-top:1.8rem}.say+.list{margin-top:1.8rem}.list+.say{margin-top:1.4rem}
 .notes{margin:1.8rem 0 0 1.6rem;font-size:1.7rem;line-height:1.5;display:grid;gap:.5rem;max-width:64rem}.notes li::marker{color:#ffffff80}
 .wait{width:36rem;height:.6rem;border-radius:1rem;margin-top:2.4rem;overflow:hidden;background:#ffffff2b}.wait i{display:block;width:30%;height:100%;border-radius:1rem;background:#fff;animation:slide 1.6s ease-in-out infinite alternate}
 @keyframes slide{to{transform:translateX(233%)}}
@@ -162,7 +162,7 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
 #appIn h2{font-size:4rem;letter-spacing:-.02em;line-height:1.2;overflow-wrap:anywhere}
 #appIn p{font-size:1.8rem;max-width:56rem;line-height:1.45}
 #appIn .acts{margin-top:1rem}
-#appIn button{opacity:.75;padding:1.1rem 2.6rem;border-radius:3rem;background:#fff;color:#111;font-size:1.6rem;font-weight:600;transition:.18s}
+#appIn button{opacity:.75;padding:1.1rem 2.6rem;border-radius:3rem;background:#fff;color:#111;font-size:1.6rem;font-weight:600;transition:opacity .18s,transform .18s,box-shadow .18s}
 #appIn button.sel{opacity:1;transform:scale(1.07);box-shadow:0 1rem 2.4rem #0007}
 #health{display:grid;grid-template-columns:38rem 34rem;gap:6rem;text-align:left;font-size:1.6rem;margin:1rem 0;align-items:start}
 #health dl{display:grid;grid-template-columns:1fr auto;gap:1rem 2rem}#health dd{font-weight:600}
@@ -182,7 +182,7 @@ header{right:5rem;gap:1.4rem;font-size:1.7rem;font-weight:600;font-variant-numer
 @keyframes drift{to{transform:translateX(-100vw)}}@keyframes rise{to{transform:translate(-5vw,-7vh)}}@keyframes breathe{from{opacity:.25}to{opacity:.9}}
 @keyframes pan-a{from{transform:scale(1.02)}to{transform:scale(1.14) translate(-1.500%,1%)}}@keyframes pan-b{from{transform:scale(1.14) translate(2%,-1%)}to{transform:scale(1.03)}}@keyframes pan-c{from{transform:scale(1.1) translateX(-2%)}to{transform:scale(1.1) translateX(2%)}}
 #saver>div{position:absolute;left:0;top:0;font-size:6.500rem;font-weight:300;color:#ffffffd0;text-shadow:0 .2rem 2.500rem #0008;white-space:nowrap;transition:transform 4s}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01s!important;transition-delay:0s!important}.wait i{animation:none;width:100%;opacity:.5}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}.wait i{animation:none;width:100%;opacity:.5}}
 </style>
 </head>
 <body>

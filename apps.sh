@@ -15,7 +15,7 @@ compose() { docker compose -f "$root/$1/compose.yaml" "${@:2}"; }
 about() {   # sets title, port and what; for apps that need them, user (Duskbox makes the account) and tip. No quotes in here: it becomes JSON
   user="" tip=""
   case "$1" in
-    adguard) title="AdGuard Home" port=3053 what="blocks ads and trackers for every device on your Wi-Fi" ;;
+    adguard) title="AdGuard Home" port=3053 what="blocks ads on every device on your Wi-Fi" ;;
     homeassistant) title="Home Assistant" port=8123 what="controls lights, plugs, sensors and other smart home things" ;;
     navidrome) title="Navidrome" port=4533 what="streams the music in your Media folder to your phone" ;;
     audiobookshelf) title="Audiobookshelf" port=13378 what="audiobooks and podcasts, remembering where you were" ;;

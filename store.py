@@ -41,13 +41,16 @@ class Store:
         """Apps for a search or a category, or the installed ones"""
         installed = self.settings.get("installed") or {}
         if not text and group == "installed":
-            return [{"id": i, "name": a["name"], "sub": a["sub"], "official": True, "installed": True} for i, a in installed.items()]
+            return [{"id": i, "name": a["name"], "sub": a["sub"], "official": True, "pic": not self.hub.demo or bool((self.known.get(i) or {}).get("icon")), "installed": True} for i, a in installed.items()]
         out = self.search(text) if text else self.group(group)
+        if isinstance(out, dict) and self.hub.demo and not text:  # the demo also works without internet
+            out = [{"id": i, "name": n, "sub": s, "official": True, "icon": ""} for i, n, s in (("org.videolan.VLC", "VLC", "Plays any video or music file"),
+                   ("com.discordapp.Discord", "Discord", "Voice and text chat"), ("org.prismlauncher.PrismLauncher", "Prism Launcher", "Minecraft launcher"))]
         if isinstance(out, dict):
             return out
         for a in out:
             self.known[a["id"]] = a
-        return [{**{k: a[k] for k in ("id", "name", "sub", "official")}, "installed": a["id"] in installed} for a in out]
+        return [{**{k: a[k] for k in ("id", "name", "sub", "official")}, "pic": bool(a["icon"]), "installed": a["id"] in installed} for a in out]
 
     @staticmethod
     def clean(h):
@@ -135,7 +138,7 @@ class Store:
                     "stirlingpdf": "Uses 1 to 3 GB of memory, so remove it if games need the room."}
             return [{"id": i, "name": n, "sub": s, "port": p, "installed": i in up, **({"password": "demo1234", "address": "192.168.1.20"} if i == "adguard" else {}),
                      **({"user": users[i], "tip": tips.get(i, ""), **({"password": "demo1234"} if i in up else {})} if i in users else {}), **({"local": True} if i == "syncthing" else {})} for i, n, s, p in (
-                ("adguard", "AdGuard Home", "Blocks ads and trackers for every device on your Wi-Fi", 3053), ("immich", "Immich", "Backs up the photos on your phones", 2283),
+                ("adguard", "AdGuard Home", "Blocks ads on every device on your Wi-Fi", 3053), ("immich", "Immich", "Backs up the photos on your phones", 2283),
                 ("homeassistant", "Home Assistant", "Controls smart home things", 8123), ("paperless", "Paperless-ngx", "Scans and letters you can search", 8010),
                 ("mealie", "Mealie", "Recipes, meal plans and shopping lists", 9925), ("kavita", "Kavita", "Reads books and comics on any device", 5050),
                 ("navidrome", "Navidrome", "Streams your own music", 4533), ("audiobookshelf", "Audiobookshelf", "Audiobooks and podcasts", 13378),
@@ -224,6 +227,8 @@ class Store:
                 (ICONS / f"{job['id']}.png").write_bytes(icon[0])
             installed[job["id"]] = {"name": a["name"], "sub": a["sub"]}
             apps["flat-" + job["id"]] = tile(job["id"], a["name"], a["sub"])
+            if self.hub.demo and not a.get("icon"):
+                apps["flat-" + job["id"]].pop("img")
         else:
             installed.pop(job["id"], None)
             apps.pop("flat-" + job["id"], None)

@@ -45,7 +45,7 @@ class StoreTest(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def test_install_and_remove(self):
-        self.assertEqual(self.s.look("vlc"), [{"id": "org.videolan.VLC", "name": "VLC", "sub": "Plays video", "official": True, "installed": False}])
+        self.assertEqual(self.s.look("vlc"), [{"id": "org.videolan.VLC", "name": "VLC", "sub": "Plays video", "official": True, "pic": False, "installed": False}])
         self.assertEqual(self.s.act("install", "app", "org.videolan.VLC"), {"ok": True})
         self.assertEqual(self.s.status()["state"], "done")
         self.assertIn("--user", self.ran[-1])

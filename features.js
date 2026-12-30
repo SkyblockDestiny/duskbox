@@ -108,7 +108,7 @@ function openSearch(){
 // ---------- the app library ----------
 const GROUPS=[['installed','tick','Installed'],['popular','star','Popular'],['games','pad','Games'],['video','play','Video & music'],['internet','browser','Internet'],
   ['work','files','Work'],['art','picture','Art & design'],['learning','book','Learning'],['server','server','For the server']];
-const appPic=a=>`<span class="pic app"><img alt="" loading="lazy" src="/api/store-icon/${esc(a.id)}" onerror="this.replaceWith('${esc(a.name[0]).replace(/[^\w&;#]/g,'')}')"></span>`;
+const appPic=a=>!a.pic?`<span class="pic app">${esc(a.name[0])}</span>`:`<span class="pic app"><img alt="" loading="lazy" src="/api/store-icon/${esc(a.id)}" onerror="this.replaceWith('${esc(a.name[0]).replace(/[^\w&;#]/g,'')}')"></span>`;
 const appHit=(a,up)=>{const b=button('hit',`${a.port?`<span class="pic app">${ICONS.server}</span>`:appPic(a)}<span><b>${esc(a.name)}</b><small>${a.installed&&up.group!='installed'?'Installed':esc(a.sub)}</small></span>`,()=>storeItem(a,a.port?'server':'app',up));b.dataset.id=a.id;return b};
 // group: the category to show. at: the app to go back to
 function library(group='popular',at){
@@ -426,7 +426,7 @@ function bluetooth(done=()=>prefs('devices'),job){
     else if(!was.isConnected)pick(scope()[Math.min(at,scope().length-1)]);
     else if(was==sel&&document.activeElement!=sel)pick(sel);
     fresh=false;
-    if(job){const[a,id]=job;job=null;if(rows.has(id))return act(a,rows.get(id).device)}
+    if(job){const[a,id]=job;job=null;if(a&&rows.has(id))return act(a,rows.get(id).device)}
     timer=setTimeout(look,2000);
   };
   const act=async(action,d)=>{
@@ -440,8 +440,8 @@ function deviceView(d,done){
   const list=el('div','list'),then=a=>()=>bluetooth(done,[a,d.id]),here=()=>deviceView(d,done);
   list.append(d.connected?setting('bluetooth','Disconnect','',then('disconnect')):setting('bluetooth','Connect','',then('connect')),
     setting('hide','Forget','',()=>confirmView(`Forget ${d.name}?`,'You’ll need to pair it again to use it here.','Forget',then('forget'),here)),
-    setting('close','Cancel','',()=>bluetooth(done)));
-  view(d.name,[say((d.connected?'Connected'+(d.battery!=null?`, battery at ${d.battery}%`:''):'Not connected')+'.'+(d.connected&&d.kind=='gamepad'?' If this is the one in your hands, turn it back on afterwards to keep using it.':'')),list],{up:()=>bluetooth(done)});
+    setting('close','Cancel','',()=>bluetooth(done,['',d.id])));
+  view(d.name,[say((d.connected?'Connected'+(d.battery!=null?`, battery at ${d.battery}%`:''):'Not connected')+'.'+(d.connected&&d.kind=='gamepad'?' If this is the one in your hands, turn it back on afterwards to keep using it.':'')),list],{up:()=>bluetooth(done,['',d.id])});
 }
 // ---------- updates ----------
 async function updates(done=()=>prefs('update')){
