@@ -7,6 +7,7 @@ import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {crc32, deflateSync} from 'node:zlib';
 
 // Bugs that are known and not fixed yet: the start of the problem's text -> what is wrong.
 // They are still printed on every run, but don't fail it. Take a line out once its bug is fixed.
@@ -55,7 +56,13 @@ const SERVER = `import sys; sys.path.insert(0, "."); sys.argv = ["server.py", "-
 import remote, server; remote.Remote.__init__.__defaults__ = (0, "127.0.0.1"); server.main()`;
 
 // ---------- talking to Chrome ----------
-let socket, calls = 0, url;
+let socket, calls = 0, url, covers = 0;
+const COVER = (() => { // one plain picture, as large as Steam's
+  const part = (name, data) => {const b = Buffer.concat([Buffer.from(name), data]), n = Buffer.alloc(4), c = Buffer.alloc(4);n.writeUInt32BE(data.length);c.writeUInt32BE(crc32(b));return Buffer.concat([n, b, c])};
+  const head = Buffer.alloc(13), rows = Buffer.alloc(901 * 1801, 90);head.writeUInt32BE(600);head.writeUInt32BE(900, 4);head.set([8, 2], 8);
+  for (let y = 0; y < 900; y++) rows[y * 1801] = 0;
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), part('IHDR', head), part('IDAT', deflateSync(rows.subarray(0, 900 * 1801))), part('IEND', Buffer.alloc(0))]).toString('base64');
+})();
 const answers = new Map();
 const send = (method, params = {}) => new Promise((ok, no) => {
   const id = ++calls, late = setTimeout(() => {answers.delete(id);no(Error(`Chrome didn't answer ${method}`))}, 15000);
@@ -65,7 +72,9 @@ const send = (method, params = {}) => new Promise((ok, no) => {
 function heard({data}) {
   const m = JSON.parse(data), p = m.params;
   if (m.id) {answers.get(m.id)?.(m);answers.delete(m.id)}
-  else if (m.method == 'Runtime.exceptionThrown') check(false, `Uncaught: ${p.exceptionDetails.exception?.description || p.exceptionDetails.text}`);
+  else if (m.method == 'Fetch.requestPaused') { // a cover, which the demo has none of
+    covers++;send('Fetch.fulfillRequest', {requestId: p.requestId, responseCode: 200, responseHeaders: [{name: 'Content-Type', value: 'image/png'}], body: COVER}).catch(() => {});
+  } else if (m.method == 'Runtime.exceptionThrown') check(false, `Uncaught: ${p.exceptionDetails.exception?.description || p.exceptionDetails.text}`);
   else if (m.method == 'Runtime.consoleAPICalled' && /error|assert/.test(p.type)) check(false, `Console: ${p.args.map(a => a.value ?? a.description).join(' ')}`);
   else if (m.method == 'Log.entryAdded' && p.entry.level == 'error') check(false, `Console: ${p.entry.text} ${(p.entry.url || '').replace(url, '')}`);
 }
@@ -455,6 +464,45 @@ async function drives(all) {
   }
   await goHome();
 }
+// All games: sorting, letters, where they come from, details, and starting one
+const inGrid = () => wait(async () => (await now()).id.includes('/'), 'No game gets selected');
+const toMenu = async () => {for (let i = 0; i < 6 && (await now()).id.includes('/'); i++) await press('ArrowLeft')};
+async function games(all) {
+  const names = () => ask(() => [...document.querySelectorAll('.covers .cover')].map(b => b.textContent.trim()));
+  await goHome();await open('More apps');await open('All games');await inGrid();await look('all games');
+  const list = await names();check(list.length == 30 && list[0] == 'Lanterns of Marrow Bay', `All games starts with ${list.length} games and ${list[0]}`);
+  await go(12);await look('all games, further down');
+  const {sel} = await now();await press('e');await must(sel);await look('the details of a game');await press('Escape');await must('All games');check((await now()).id.includes('/'), 'Back from the details should return to the game');
+  await toMenu();await go('Epic Games');await wait(async () => (await names()).length == 6, 'x').catch(() => check(false, 'Choosing Epic Games shows other games'));await look('the games from Epic');
+  await press('Enter');await inGrid();const epic = (await now()).sel;await press('Enter');await must(epic);await look('a game being started');check(/This is a demo/.test((await now()).text), 'A press on a game does not start it');await press('Escape');await must('More apps');
+  if (!all) return;
+  await open('All games');await inGrid();await toMenu();await go('Sort');await press('Enter');await wait(async () => (await names())[0] == 'A Quiet Avalanche', 'x').catch(() => check(false, 'Sorting by name does nothing'));
+  await open('Letters', 'Jump to a letter');await look('the letters');await go('S', true);await press('Enter');await must('All games');await inGrid();check((await now()).sel == 'Saltwind', `The letter S goes to ${(await now()).sel}`);await look('all games, at a letter');
+  await press('e');await must('Saltwind');await go('Open in Steam');await press('Enter');await wait(async () => /Steam shows this/.test((await now()).text), 'x').catch(() => check(false, 'Open in Steam does nothing'));await goHome();
+  await press('/');await must('Search');await press(...'copper');await wait(async () => /Copper Sky Epic Games game/.test((await now()).text), 'x').catch(() => check(false, 'The search does not find Epic games'));await press('Escape');await must('Home');
+  await go('Steam');await press('ArrowUp');check((await now()).id != 'steam', 'Steam has no shelf');await go('All games', true);await look('the Steam shelf');await press('Enter');await must('All games');await inGrid();await toMenu();
+  await go('Sort');await press('Enter');await goHome();
+  // RetroArch is open already
+  await ask(() => {T.rename = ['"running": []', '"running": ["retroarch"]']});await open('More apps');await open('All games');await inGrid();await go('Snake in the Garden');await press('Enter');await must('Snake in the Garden');
+  await wait(async () => /one game at a time/.test((await now()).text), 'x').catch(() => check(false, 'A second RetroArch game closes the first without asking'));check((await now()).sel == 'Cancel', 'Closing a game should start on Cancel');await look('a second RetroArch game');
+  await ask(() => {T.rename = null});await goHome();
+}
+async function manyGames() {
+  await load();await still();await send('Fetch.enable', {patterns: [{urlPattern: '*/api/game-image/*'}]});covers = 0;
+  await ask(() => {T.rename = ['"games": [', '"games": [' + Array.from({length: 500}, (_, n) => JSON.stringify({from: 'steam', id: String(1000 + n), title: 'Pretend game ' + (n + 1), at: 2e9 - n, sub: 'Played today', minutes: 90, size: 5e9, image: true})).join(', ') + ', ']});
+  await open('More apps');await open('All games');await inGrid();await look('500 games');
+  const count = () => ask(() => [document.querySelectorAll('.covers .cover').length, document.querySelectorAll('.covers img').length, document.querySelectorAll('.covers .done').length]);
+  let [games, pics, done] = await count();check(games == 530, `${games} games instead of 530`);check(done > 11 && pics < 90 && covers < 90, `${pics} pictures are loaded at once, and ${covers} were asked for`);
+  const slow = await ask(async () => { // the time that one press takes, with everything it draws
+    const took = [];for (let i = 0; i < 40; i++) {const t = performance.now();move(0, 1);document.body.offsetHeight;took.push(performance.now() - t);await new Promise(r => setTimeout(r, 30))}
+    return took.sort((a, b) => a - b)[36];
+  });
+  check(slow < 40, `A press takes ${Math.round(slow)} ms with 500 games`);
+  await still();await look('500 games, far down');[games, pics, done] = await count();check(pics < 90 && done > 11, `${pics} pictures stay in memory, and ${done} show`);
+  const {sel} = await now();await toMenu();check(!(await now()).id, `Left from ${sel} doesn't lead back to the menu`);await press('ArrowRight');check((await now()).id.includes('/'), 'Right from the menu doesn\'t lead to the games');
+  check(await ask(() => document.querySelector('.covers').scrollTop > 1000), 'Going to the menu and back loses the place');
+  await goHome();await ask(() => {T.rename = null});await send('Fetch.disable');await load();
+}
 async function screensaver() {
   const idle = async () => (await now()).layer == 'idle', was = (await now()).sel;
   await press('m');await must('Control panel');await go('Screen off', true);await press('Enter');await must('Screensaver');
@@ -505,7 +553,8 @@ try {
     await resize(s);await load('?welcome');await run('first start', welcome);
     if (s == SIZES[0]) await run('second start', noWelcome);
     await run('home screen', home);await run('More apps', moreApps);await run('control panel', panel);await run('settings', allSettings);await run('phone alerts and overlay', alertsAndOverlay);await run('Get apps', () => getApps(s == SIZES[1]));await run('profiles', () => people(s == SIZES[0]));
-    await run('drives and people', () => drives(s == SIZES[1]));
+    await run('drives and people', () => drives(s == SIZES[1]));await run('all games', () => games(s == SIZES[1]));
+    if (s == SIZES[2]) await run('500 games', manyGames);
   }
   const visits = await freePort(), site = `http://127.0.0.1:${visits}/`;start('python3', ['-B', 'homepage.py', 'demo', visits]);await wait(() => fetch(site).then(r => r.ok), 'The home page did not start');
   await run('home page', () => homePages(site));
