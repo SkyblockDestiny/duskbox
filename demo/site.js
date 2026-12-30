@@ -1,1 +1,73 @@
-x
+// The online demo: answers the page's questions from recorded.js, where the real Duskbox would ask server.py. Nothing leaves the browser.
+(()=>{
+  const R=RECORDED,L=R.library,have=new Set(),real={error:'This part works on a real Duskbox. This is the online demo.'},ok={ok:true};
+  let sound={on:true,level:45,muted:false,out:0},layout=null,job={state:'idle'},scanning=false,ads='on',update='idle',town=null,sleepEnds=0;
+  window.demoIcon=id=>L.apps[id]?.icon||'';window.demoShot=id=>L.apps[id]?.shot||'';
+  const colors=['#355c9c,#6f9bd8','#7a3b8f,#b06fc4','#1f7a63,#52b896','#a34a2a,#dd8a5c','#37424f,#66788c','#8a2f4c,#cc6484'];
+  const tile=id=>({id:'flat-'+id,name:L.apps[id].name,sub:L.apps[id].sub,more:true,icon:'',...(demoIcon(id)&&{img:demoIcon(id)}),bg:`linear-gradient(135deg,${colors[id.length%colors.length]})`});
+  const listed=id=>{const{icon,shot,more,...a}=L.apps[id];return{...a,installed:have.has(id)}};
+  function apps(){
+    const all=[...R.apps,...[...have].map(tile)],by=Object.fromEntries(all.map(a=>[a.id,a])),out=[],seen=new Set(layout?.hidden||[]);
+    for(const page of['home','more'])for(const id of layout?.[page]||[])if(by[id]&&!seen.has(id)){seen.add(id);const{more,...a}=by[id];out.push(page=='more'?{...a,more:true}:a)}
+    return[...out,...all.filter(a=>!seen.has(a.id))];
+  }
+  function get(path,q){
+    switch(path){
+      case'apps':return apps();
+      case'glance':{const g=structuredClone(R[q.has('full')?'glance?full=1':'glance']);if(g.playing)g.playing.on=sound.on;if(g.volume)g.volume={...g.volume,level:sound.level,muted:sound.muted};g.sleep=sleepEnds>Date.now()?Math.ceil((sleepEnds-Date.now())/6e4):0;return g}
+      case'options':return{...R.options,weather:town,layout:!!layout,hidden:layout?.hidden?.length||0};
+      case'hidden':return(layout?.hidden||[]).map(id=>[...R.apps,...[...have].map(tile)].find(a=>a.id==id)).filter(Boolean);
+      case'photos':return 0;
+      case'adblock':return{state:ads};
+      case'bluetooth':return{...R.bluetooth,scanning};
+      case'update':return{...R.update,state:update};
+      case'search':{const s=(q.get('q')||'').toLowerCase();return R.shelf.filter(m=>m.title.toLowerCase().includes(s))}
+      case'towns':return real;
+      case'store-status':return job;
+      case'store-details':return L.apps[q.get('q')]?.more||{by:'',text:'',size:0,shot:false};
+      case'store':{
+        const s=(q.get('q')||'').trim().toLowerCase(),g=q.get('group')||'popular';
+        if(s)return Object.values(L.apps).filter(a=>(a.name+' '+a.sub).toLowerCase().includes(s)).sort((a,b)=>b.name.toLowerCase().startsWith(s)-a.name.toLowerCase().startsWith(s)).slice(0,12).map(a=>listed(a.id));
+        return(g=='installed'?[...have]:L.groups[g]||[]).map(listed);
+      }
+    }
+    return R[path]??real;
+  }
+  function post(path,b){
+    const act=b.action;
+    switch(path){
+      case'open':{const a=R.apps.find(a=>a.id==b.id);return{airplay:1,fcast:1}[a?.id]?{tip:a.sub,pin:a.id=='airplay'?'4827':''}:{demo:true}}
+      case'play':case'game':case'power':return{demo:true};
+      case'media':if(act=='play-pause')sound.on=!sound.on;return ok;
+      case'volume':sound.muted=act=='mute'&&!sound.muted;sound.level=Math.max(0,Math.min(100,sound.level+({up:5,down:-5}[act]||0)));return{level:sound.level,muted:sound.muted};
+      case'layout':layout=b.layout;return ok;
+      case'sleep':sleepEnds=b.minutes?Date.now()+b.minutes*6e4:0;return ok;
+      case'adblock':ads=act;return{state:ads};
+      case'weather':town=null;return ok;
+      case'update':update=act=='install'?'done':'idle';return ok;
+      case'machines':{const m=R.machines.machines.find(m=>m.name==b.id);if(m&&act!='open')m.state={start:'on',resume:'on',stop:'off',force:'off'}[act]||m.state;return act=='open'?{demo:true}:ok}
+      case'bluetooth':{scanning=act=='scan';const d=R.bluetooth.devices.find(d=>d.id==b.id),to={pair:[true,true],connect:[true,true],disconnect:[true,false],forget:[false,false]}[act];if(d&&to)[d.paired,d.connected]=to;return ok}
+      case'store':
+        if(job.state=='working')return{error:`Wait until ${job.name} is finished.`};
+        job={id:act=='update'?'update':b.id,name:L.apps[b.id]?.name||'it',action:act,state:'working',message:''};
+        setTimeout(()=>{
+          if(b.kind=='server'){const s=R['store-server'].find(s=>s.id==b.id);if(s){s.installed=act=='install';if(s.user)s.password='demo1234'}}
+          else if(act=='install'&&L.apps[b.id])have.add(b.id);else if(act=='remove')have.delete(b.id);
+          job={...job,state:'done'};
+        },2200);return ok;
+      case'jellyfin':case'remote':return act=='close'||act=='off'?ok:real;
+    }
+    return ok;
+  }
+  const outside=window.fetch.bind(window);
+  window.fetch=async(url,o={})=>{
+    if(typeof url!='string'||!url.startsWith('/api/'))return outside(url,o);
+    const u=new URL(url,'http://demo'),path=u.pathname.slice(5);
+    return new Response(JSON.stringify(o.body?post(path,JSON.parse(o.body)):get(path,u.searchParams)),{headers:{'Content-Type':'application/json'}});
+  };
+  addEventListener('DOMContentLoaded',()=>{
+    const a=document.createElement('a');a.href='https://github.com/SkyblockDestiny/duskbox';a.target='_blank';a.rel='noopener';a.tabIndex=-1;a.textContent='Online demo · Get Duskbox';
+    a.style.cssText='position:fixed;right:1.6rem;bottom:1.4rem;z-index:20;padding:.7rem 1.4rem;border-radius:3rem;background:#0008;color:#fff;font:600 1.25rem Inter,system-ui,sans-serif;text-decoration:none;backdrop-filter:blur(8px)';
+    document.body.append(a);
+  });
+})();
