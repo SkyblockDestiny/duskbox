@@ -16,6 +16,8 @@ as() { smbclient -m SMB3 -U "$1%$word" "//127.0.0.1/$2" -c "$3"; }
 
 one=$(new one) two=$(new two)
 number() { bash -c 'source nas.sh; list_drives' | grep '|empty|' | grep -v "^${2:-none}|" | grep -n "^$1|" | cut -d: -f1; }
+for n in 1 2 3 4 5 6; do bash -c 'source nas.sh; list_drives' > "/tmp/list$n" & done; wait   # lists at the same moment have to agree
+for n in 1 2 3 4 5 6; do [ "$(grep -c '|empty|' "/tmp/list$n")" -ge 2 ] || { echo "FAIL a drive went missing from a list"; cat "/tmp/list$n"; exit 1; }; done
 if printf '%s\n%s\nPhotos\nno\n' "$(number "$one")" "$(number "$two" "$one")" | bash nas.sh mirror; then echo "FAIL it went ahead without a yes"; exit 1; fi
 [ -z "$(sudo wipefs --no-act "$one")" ]
 echo "ok   nothing happens without a clear yes"
