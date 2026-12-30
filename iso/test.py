@@ -175,6 +175,9 @@ def add(kind, app_id, look):
         print("ok   installed", app_id)
 
 
+say("updating the tools that run as root")   # an older apps tool has to be replaced by the tested one
+ssh("sudo sh -c 'echo \"# old\" >> /usr/local/sbin/duskbox-apps'; sudo -n /usr/local/sbin/duskbox-root-update; echo \"exit $?\"; tail -n 1 /usr/local/sbin/duskbox-apps; "
+    "sudo cat /etc/sudoers.d/duskbox-apps; curl -sf http://127.0.0.1:8484/api/update", check=False, timeout=300)
 say("installing apps from the TV")
 add("server", "uptimekuma", "store-server")
 add("app", "org.videolan.VLC", "store?q=vlc")
