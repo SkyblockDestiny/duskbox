@@ -197,7 +197,7 @@ async function ask(path,body,patience=1500){
       if(code==410)throw Error('off');
       if(code==425&&now()<end){await nap(200);continue}
       if(code==409){if(line==on)line=null;if(moved++<3)continue} // the TV restarted: start over
-    }catch(err){if(!err)throw err;why=err.message;if(wait&&now()-start>=wait)trip=Math.max(trip,wait/2)}
+    }catch(err){if(!err)throw err;why=err.message;if(wait&&now()-start>=wait)trip=Math.max(trip,wait/2);failing=failing||now();if(link=='trying')missed()}
     if(why=='off'||now()+pause>end){missed(why=='off');throw Error('lost')}
     await nap(pause);
   }
