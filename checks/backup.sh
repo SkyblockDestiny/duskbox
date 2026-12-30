@@ -40,6 +40,22 @@ odd='st*r [x]? \ $HOME "quoted".txt'
 mkdir -p "$HOME/Media/Phone photos/library"; echo cat > "$HOME/Media/Phone photos/library/cat.jpg"
 echo movie > "$HOME/Media/Movies/film.mkv"; echo secret > "$HOME/People/sam/diary"; echo '{}' > "$HOME/.config/duskbox/settings.json"
 echo holiday > "$HOME/Drives/Films/holiday.mp4"; mkdir -p "$HOME/Drives/Films/.snapshots"; echo old > "$HOME/Drives/Films/.snapshots/old"
+# Games: their saves belong in it, the games themselves don't
+steam="$HOME/.steam/debian-installation"; pfx=pfx/drive_c/users/steamuser; retro="$HOME/.var/app/org.libretro.RetroArch/config/retroarch"; epic="$HOME/.local/share/com.epicgames.eglv2/compat/compatdata"
+put() { mkdir -p "$(dirname "$1")"; echo "$2" > "$1"; }
+put "$steam/userdata/7/220/remote/one.sav" one; put "$steam/steamapps/compatdata/220/$pfx/Saved Games/two.sav" two; put "$steam/steamapps/compatdata/220/$pfx/AppData/Local/Game/three.sav" three
+put "$epic/0a1b/$pfx/Documents/four.sav" four; put "$retro/saves/five.srm" five; put "$retro/states/six.state" six
+put "$steam/steamapps/common/Big/big.pak" big; put "$steam/steamapps/compatdata/220/pfx/drive_c/Program Files/big.exe" big; put "$steam/steamapps/compatdata/220/$pfx/AppData/Local/Temp/big.tmp" big; put "$HOME/roms/big.bin" big
+ln -s / "$steam/steamapps/compatdata/220/$pfx/Documents"; ln -s /etc "$steam/steamapps/compatdata/220/$pfx/Saved Games/link"   # Windows games get such links
+saves() {   # folder where everything came back
+  local n=0 f
+  for f in "$steam/userdata/7/220/remote/one.sav" "$steam/steamapps/compatdata/220/$pfx/Saved Games/two.sav" "$steam/steamapps/compatdata/220/$pfx/AppData/Local/Game/three.sav" "$epic/0a1b/$pfx/Documents/four.sav" "$retro/saves/five.srm" "$retro/states/six.state"; do
+    cmp "$f" "$1$f" || fail "a game save is missing: $f"; n=$((n + 1))
+  done
+  [ "$n" -eq 6 ]; [ -L "$1$steam/steamapps/compatdata/220/$pfx/Saved Games/link" ] || fail "a link was followed"
+  [ ! -e "$1$steam/steamapps/compatdata/220/$pfx/Documents" ] || fail "a link in place of a folder was followed"
+  if sudo find "$1" -name 'big.*' | grep .; then fail "a whole game was backed up"; fi
+}
 # A server app that writes to its database all the time
 sudo mkdir -p /srv/duskbox/clock/private
 docker run -d --name clock --label com.docker.compose.project.working_dir=/srv/duskbox/clock -v /srv/duskbox/clock/private:/data python:3-alpine python -c '
@@ -57,7 +73,7 @@ sleep 2
 
 key=$(bash -c 'source backup.sh; new_key'); [[ "$key" =~ ^([a-z2-9]{5}-){4}[a-z2-9]{5}$ ]] || fail "strange key"
 sudo install -d -m700 /etc/duskbox-backup; echo "$key" | sudo tee /etc/duskbox-backup/key >/dev/null   # so that this check knows it
-printf '1\ny\ny\nnot the key\n%s\n' "${key^^}" | bash backup.sh setup
+printf '1\ny\ny\n\nnot the key\n%s\n' "${key^^}" | bash backup.sh setup
 systemctl is-active duskbox-backup.timer duskbox-backup-check.timer
 [ "$(sudo stat -c '%U %a' /etc/duskbox-backup)" = "root 700" ]
 [ "$(stat -c '%U %a' /usr/local/sbin/duskbox-backup)" = "root 755" ]
@@ -75,6 +91,7 @@ for d in Shared People Media; do same "/tmp/original/$d" "${back[0]}$HOME/$d"; [
 [ "$(cat "${back[0]}$HOME/Drives/Films/holiday.mp4")" = holiday ]
 [ ! -e "${back[0]}$HOME/Drives/Films/.snapshots" ] || fail "snapshots were backed up"
 [ -f "${back[0]}$HOME/.config/duskbox/settings.json" ]
+saves "${back[0]}"
 echo "ok   everything came back, byte for byte"
 sudo cp -r "${back[0]}/srv/duskbox/clock/private" /tmp/clock; sudo chown -R "$USER:" /tmp/clock
 python3 - <<'P'
@@ -101,6 +118,14 @@ echo "ok   one file came back by itself"
 mv "$HOME/Shared" "$HOME/Shared.real"; ln -s /etc "$HOME/Shared"
 fails "it followed a link out of the shared folder"
 rm "$HOME/Shared"; mv "$HOME/Shared.real" "$HOME/Shared"
+# Game saves that can't be trusted are left out, and the rest is still backed up. So are those of a setup from before there was a choice
+mv "$steam/userdata" "$steam/userdata.real"; ln -s /etc "$steam/userdata"; sudo sed -i '/^games=/d' /etc/duskbox-backup/config
+now; report "ok"
+sudo rm "$steam/userdata"; mv "$steam/userdata.real" "$steam/userdata"
+printf '1\n%s\n1\n' "${steam#"$HOME/"}/steamapps" | bash backup.sh restore
+back=("$HOME"/Restored*); [ -f "${back[0]}$steam/steamapps/compatdata/220/$pfx/Saved Games/two.sav" ] || fail "an older setup has no game saves"; sudo rm -r "${back[0]}"
+if printf '1\n%s\n1\n' "${steam#"$HOME/"}/userdata" | bash backup.sh restore; then fail "it followed a link in place of the game saves"; fi
+echo "ok   game saves are in it, games are not, and links are not followed"
 sudo umount "$HOME/Drives/Films"
 fails "a missing drive went unnoticed"
 report "'Films' in message"
@@ -143,9 +168,9 @@ echo "ok   old backups are cleared out, and the right ones stay"
 
 # A new PC: only the drive and the written-down key are left
 sudo rm -r /etc/duskbox-backup /var/lib/duskbox-backup /var/cache/duskbox-backup
-if printf '1\nn\nn\none\ntwo\nthree\n' | bash backup.sh setup; then fail "it opened with a wrong key"; fi
+if printf '1\nn\nn\nn\none\ntwo\nthree\n' | bash backup.sh setup; then fail "it opened with a wrong key"; fi
 if sudo test -e /etc/duskbox-backup/config; then fail "a failed setup left settings behind"; fi
-printf '1\nn\ny\noops\n%s\n' "$key" | bash backup.sh setup
+printf '1\nn\ny\nn\noops\n%s\n' "$key" | bash backup.sh setup
 now
 printf '1\nShared/plain.txt\n1\n' | bash backup.sh restore
 back=("$HOME"/Restored*)
@@ -156,6 +181,7 @@ back=("$HOME"/Restored*)
 [ "$(cat "${back[0]}$HOME/Media/Phone photos/library/cat.jpg")" = cat ] || fail "phone photos were left out"
 [ ! -e "${back[0]}$HOME/Media/Movies" ] || fail "movies were backed up without asking"
 sudo rm -r "${back[0]}"
+if printf '1\n%s\n1\n' "${steam#"$HOME/"}" | bash backup.sh restore; then fail "game saves were backed up after a no"; fi
 echo "ok   phone photos are always in it"
 
 sudo systemctl start duskbox-backup-check; report "not damaged"
@@ -170,7 +196,7 @@ echo "ok   the monthly check finds damage, and the TV still knows after a restar
 sudo systemctl start ssh
 sudo ssh-keygen -q -t ed25519 -N '' -f /etc/duskbox-backup/ssh_key
 mkdir -p ~/.ssh; chmod 700 ~/.ssh; sudo cat /etc/duskbox-backup/ssh_key.pub | tee -a ~/.ssh/authorized_keys >/dev/null; chmod 600 ~/.ssh/authorized_keys
-printf '3\nlocalhost\n%s\n\noffsite/backup\ny\nn\nn\nn\n%s\n' "$USER" "$key" | bash backup.sh setup
+printf '3\nlocalhost\n%s\n\noffsite/backup\ny\nn\nn\nn\n\n%s\n' "$USER" "$key" | bash backup.sh setup
 now; report "ok and to == 'localhost' and not damaged"
 [ -f "$HOME/offsite/backup/config" ]
 printf '\nShared\n1\n' | bash backup.sh restore

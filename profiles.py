@@ -14,7 +14,7 @@ COLORS, FACES = 8, ("cat", "bear", "rabbit", "robot", "ghost", "flower", "rocket
 # Never for kids, even if someone managed to choose them: these lead to everything else on the PC
 NEVER, NEVER_DO = {"browser", "files", "settings"}, {"desktop", "store"}
 # What the page may still ask for and do in a kids profile. The apps themselves are checked when they open
-MAY_GET = re.compile(r"(state|apps|glance|shelf|games|search|options|hidden|photos|profiles)|(photo|image|game-image|store-icon)/.*")
+MAY_GET = re.compile(r"(state|apps|glance|shelf|games|all-games|game-room|search|options|hidden|photos|profiles)|(photo|image|game-image|store-icon)/.*")
 MAY_POST = {"open", "close", "home", "power", "sleep", "media", "volume", "output", "game", "play", "profiles"}
 FREE_TRIES, LONGEST = 3, 1800
 WARN, MORE = 300, 1800  # seconds before the end, and what the PIN adds

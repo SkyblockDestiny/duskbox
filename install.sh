@@ -288,7 +288,7 @@ S
   sudo docker compose -f "$dir/compose.yaml" up -d ||
     warn "Jellyfin didn't start. Restart the PC and run this setup again."
 }
-# Small root-owned tools the TV may run without a password: server apps from apps.sh's list, the browser's ad blocker, drives and people, and updating these tools
+# Small root-owned tools the TV may run without a password: server apps from apps.sh's list, the browser's ad blocker, drives and people, the home page, and updating these tools
 tv_tools() {
   local first="" rule
   [ -f /usr/local/sbin/duskbox-adblock ] || first=1
@@ -298,9 +298,12 @@ tv_tools() {
   if [ -f /usr/local/sbin/duskbox-backup ]; then sudo install -m755 "$here/backup.sh" /usr/local/sbin/duskbox-backup; fi   # only where backups are in use
   sudo install -m755 "$here/nas-tool" /usr/local/sbin/duskbox-storage   # drives, people and file sharing
   sudo install -m755 "$here/nas-care" /usr/local/sbin/duskbox-care
+  sudo install -Dm644 "$here/homepage.html" /usr/local/lib/duskbox/homepage.html
+  sudo install -m755 "$here/homepage.py" /usr/local/sbin/duskbox-homepage   # the page for phones and computers at home, off until turned on
+  if [ "$(/usr/local/sbin/duskbox-homepage status)" != off ]; then sudo /usr/local/sbin/duskbox-homepage on || warn "The home page didn't start. Turn it on again in Settings on the TV."; fi
   sudo install -m755 "$here/root-update" /usr/local/sbin/duskbox-root-update   # keeps these tools up to date too
   rule=$(mktemp)
-  echo "$USER ALL=(root) NOPASSWD: /usr/local/sbin/duskbox-apps, /usr/local/sbin/duskbox-adblock, /usr/local/sbin/duskbox-storage, /usr/local/sbin/duskbox-root-update \"\"" > "$rule"
+  echo "$USER ALL=(root) NOPASSWD: /usr/local/sbin/duskbox-apps, /usr/local/sbin/duskbox-adblock, /usr/local/sbin/duskbox-storage, /usr/local/sbin/duskbox-homepage on, /usr/local/sbin/duskbox-homepage off, /usr/local/sbin/duskbox-root-update \"\"" > "$rule"
   sudo visudo -cqf "$rule" && sudo install -m440 "$rule" /etc/sudoers.d/duskbox-apps
   rm "$rule"
 }

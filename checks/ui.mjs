@@ -7,6 +7,7 @@ import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {crc32, deflateSync} from 'node:zlib';
 
 // Bugs that are known and not fixed yet: the start of the problem's text -> what is wrong.
 // They are still printed on every run, but don't fail it. Take a line out once its bug is fixed.
@@ -55,7 +56,13 @@ const SERVER = `import sys; sys.path.insert(0, "."); sys.argv = ["server.py", "-
 import remote, server; remote.Remote.__init__.__defaults__ = (0, "127.0.0.1"); server.main()`;
 
 // ---------- talking to Chrome ----------
-let socket, calls = 0, url;
+let socket, calls = 0, url, covers = 0;
+const COVER = (() => { // one plain picture, as large as Steam's
+  const part = (name, data) => {const b = Buffer.concat([Buffer.from(name), data]), n = Buffer.alloc(4), c = Buffer.alloc(4);n.writeUInt32BE(data.length);c.writeUInt32BE(crc32(b));return Buffer.concat([n, b, c])};
+  const head = Buffer.alloc(13), rows = Buffer.alloc(901 * 1801, 90);head.writeUInt32BE(600);head.writeUInt32BE(900, 4);head.set([8, 2], 8);
+  for (let y = 0; y < 900; y++) rows[y * 1801] = 0;
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), part('IHDR', head), part('IDAT', deflateSync(rows.subarray(0, 900 * 1801))), part('IEND', Buffer.alloc(0))]).toString('base64');
+})();
 const answers = new Map();
 const send = (method, params = {}) => new Promise((ok, no) => {
   const id = ++calls, late = setTimeout(() => {answers.delete(id);no(Error(`Chrome didn't answer ${method}`))}, 15000);
@@ -65,7 +72,9 @@ const send = (method, params = {}) => new Promise((ok, no) => {
 function heard({data}) {
   const m = JSON.parse(data), p = m.params;
   if (m.id) {answers.get(m.id)?.(m);answers.delete(m.id)}
-  else if (m.method == 'Runtime.exceptionThrown') check(false, `Uncaught: ${p.exceptionDetails.exception?.description || p.exceptionDetails.text}`);
+  else if (m.method == 'Fetch.requestPaused') { // a cover, which the demo has none of
+    covers++;send('Fetch.fulfillRequest', {requestId: p.requestId, responseCode: 200, responseHeaders: [{name: 'Content-Type', value: 'image/png'}], body: COVER}).catch(() => {});
+  } else if (m.method == 'Runtime.exceptionThrown') check(false, `Uncaught: ${p.exceptionDetails.exception?.description || p.exceptionDetails.text}`);
   else if (m.method == 'Runtime.consoleAPICalled' && /error|assert/.test(p.type)) check(false, `Console: ${p.args.map(a => a.value ?? a.description).join(' ')}`);
   else if (m.method == 'Log.entryAdded' && p.entry.level == 'error') check(false, `Console: ${p.entry.text} ${(p.entry.url || '').replace(url, '')}`);
 }
@@ -305,6 +314,39 @@ async function alertsAndOverlay() {
   await says(/Steam and Epic Games are still open/, 'The overlay');await go('Close Steam');await press('Enter');await says(/Steam is closing/, 'The overlay');await look('the overlay while Steam closes');
   await ask(() => {T.rename = null});await goHome();
 }
+// The setting on the TV, and then the page itself as phones and computers see it, from its own little server
+async function homePages(site) {
+  const says = (re, what) => wait(async () => re.test((await now()).text), 'x', 4000).catch(() => check(false, `The home page setting never says ${re}, ${what}`));
+  await settings();await open('Home page');await says(/Everyone on your home network/, 'before it is on');await look('the home page, off');
+  await go('Turn on', true);await press('Enter');await says(/duskbox\.local/, 'when it is on');await says(/Everyone on your home network/, 'when it is on');await look('the home page, on');
+  await go('Done', true);await press('Enter');await must('Duskbox settings');check(/^Home page/.test((await now()).sel), 'Done on the home page lands somewhere else');await wait(async () => /^Home page On/.test((await now()).sel), 'x', 3000).catch(() => check(false, 'The settings do not say that the home page is on'));
+  await open('Home page');await go('Turn off', true);await press('Enter');await must('Duskbox settings');
+  const mobile = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  for (const [width, height, scheme, agent] of [[320, 568, 'light', mobile], [390, 844, 'dark', mobile], [1280, 800, 'light', ''], [1280, 800, 'dark', '']]) {
+    const on = `${width} wide, ${scheme}`;
+    await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});await send('Emulation.setUserAgentOverride', {userAgent: agent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140 Safari/537.36'});
+    await send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: scheme}]});await send('Page.navigate', {url: site});
+    await wait(() => ask(() => document.readyState == 'complete' && !!document.querySelector('main li')), 'The home page did not load');
+    const got = await ask(() => {
+      document.querySelectorAll('details').forEach(d => {d.dataset.was = d.open;d.open = true});
+      // How well text stands out from what is behind it. 4.5 is what the accessibility guidelines ask for
+      const light = c => c.map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0), nums = c => c.match(/[\d.]+/g).map(Number);
+      const behind = e => {for (; e; e = e.parentElement) {const c = nums(getComputedStyle(e).backgroundColor);if (c.length < 4 || c[3] == 1) return c.slice(0, 3)}return [255, 255, 255]};
+      const faint = [...document.querySelectorAll('main *')].filter(e => [...e.childNodes].some(n => n.nodeType == 3 && n.data.trim())).filter(e => {const a = light(nums(getComputedStyle(e).color).slice(0, 3)), b = light(behind(e));return (Math.max(a, b) + .05) / (Math.min(a, b) + .05) < 4.5});
+      return {wide: document.documentElement.scrollWidth - innerWidth, faint: faint.map(e => e.textContent.trim().slice(0, 40)), open: [...document.querySelectorAll('details')].filter(d => d.dataset.was == 'true').map(d => d.dataset.for) + '',
+        out: [...document.querySelectorAll('main *')].filter(e => {const r = e.getBoundingClientRect();return r.width && (r.left < 0 || r.right > innerWidth + 1)}).length, lines: [...document.querySelectorAll('ul li')].map(l => l.innerText.replace(/\s+/g, ' ')),
+        small: [...document.querySelectorAll('a,summary')].filter(e => e.offsetHeight < 44).length, stops: document.querySelectorAll('a,summary').length, icons: [...document.querySelectorAll('use')].filter(u => !document.querySelector(u.getAttribute('href'))).length,
+        outside: performance.getEntriesByType('resource').length, cookies: document.cookie, styled: getComputedStyle(document.querySelector('ul')).listStyleType == 'none'};
+    });
+    check(got.styled, 'The home page has no style', on);check(got.wide <= 0 && !got.out, 'The home page is wider than the screen', on);check(!got.faint.length, `Hard to read on the home page: ${got.faint}`, on);check(!got.small, 'Something on the home page is too small to tap', on);
+    check(!got.icons, 'An icon is missing on the home page', on);check(!got.outside && !got.cookies, 'The home page loads something else, or keeps a cookie', on);check(got.open == (agent ? 'iphone' : 'windows'), `The home page opens the steps for "${got.open}"`, on);
+    check(/^Jellyfin.*Running/.test(got.lines[0]) && got.lines.some(l => /Mealie.*Not answering/.test(l)) && got.lines.some(l => /Syncthing.*Only opens on the TV/.test(l)) && got.lines.some(l => /Phone remote/.test(l)), 'The home page does not say what is running', on);
+    const seen = new Set();
+    for (let i = 0; i < got.stops; i++) {await press('Tab');const [name, shown] = await ask(() => {const e = document.activeElement;return [e.textContent.trim(), getComputedStyle(e).outlineStyle != 'none']});seen.add(name);check(shown, `Nobody can see that "${name}" is selected`, on)}
+    check(seen.size == got.stops, `Tab reaches ${seen.size} of ${got.stops} things on the home page`, on);
+  }
+  await send('Emulation.setUserAgentOverride', {userAgent: ''});
+}
 async function longNames() {
   const name = 'Headphones with a remarkably long name that somebody typed in on their phone';
   await settings();await ask(n => {T.rename = ['Living room headphones', n]}, name);
@@ -422,6 +464,45 @@ async function drives(all) {
   }
   await goHome();
 }
+// All games: sorting, letters, where they come from, details, and starting one
+const inGrid = () => wait(async () => (await now()).id.includes('/'), 'No game gets selected');
+const toMenu = async () => {for (let i = 0; i < 6 && (await now()).id.includes('/'); i++) await press('ArrowLeft')};
+async function games(all) {
+  const names = () => ask(() => [...document.querySelectorAll('.covers .cover')].map(b => b.textContent.trim()));
+  await goHome();await open('More apps');await open('All games');await inGrid();await look('all games');
+  const list = await names();check(list.length == 30 && list[0] == 'Lanterns of Marrow Bay', `All games starts with ${list.length} games and ${list[0]}`);
+  await go(12);await look('all games, further down');
+  const {sel} = await now();await press('e');await must(sel);await look('the details of a game');await press('Escape');await must('All games');check((await now()).id.includes('/'), 'Back from the details should return to the game');
+  await toMenu();await go('Epic Games');await wait(async () => (await names()).length == 6, 'x').catch(() => check(false, 'Choosing Epic Games shows other games'));await look('the games from Epic');
+  await press('Enter');await inGrid();const epic = (await now()).sel;await press('Enter');await must(epic);await look('a game being started');check(/This is a demo/.test((await now()).text), 'A press on a game does not start it');await press('Escape');await must('More apps');
+  if (!all) return;
+  await open('All games');await inGrid();await toMenu();await go('Sort');await press('Enter');await wait(async () => (await names())[0] == 'A Quiet Avalanche', 'x').catch(() => check(false, 'Sorting by name does nothing'));
+  await open('Letters', 'Jump to a letter');await look('the letters');await go('S', true);await press('Enter');await must('All games');await inGrid();check((await now()).sel == 'Saltwind', `The letter S goes to ${(await now()).sel}`);await look('all games, at a letter');
+  await press('e');await must('Saltwind');await go('Open in Steam');await press('Enter');await wait(async () => /Steam shows this/.test((await now()).text), 'x').catch(() => check(false, 'Open in Steam does nothing'));await goHome();
+  await press('/');await must('Search');await press(...'copper');await wait(async () => /Copper Sky Epic Games game/.test((await now()).text), 'x').catch(() => check(false, 'The search does not find Epic games'));await press('Escape');await must('Home');
+  await go('Steam');await press('ArrowUp');check((await now()).id != 'steam', 'Steam has no shelf');await go('All games', true);await look('the Steam shelf');await press('Enter');await must('All games');await inGrid();await toMenu();
+  await go('Sort');await press('Enter');await goHome();
+  // RetroArch is open already
+  await ask(() => {T.rename = ['"running": []', '"running": ["retroarch"]']});await open('More apps');await open('All games');await inGrid();await go('Snake in the Garden');await press('Enter');await must('Snake in the Garden');
+  await wait(async () => /one game at a time/.test((await now()).text), 'x').catch(() => check(false, 'A second RetroArch game closes the first without asking'));check((await now()).sel == 'Cancel', 'Closing a game should start on Cancel');await look('a second RetroArch game');
+  await ask(() => {T.rename = null});await goHome();
+}
+async function manyGames() {
+  await load();await still();await send('Fetch.enable', {patterns: [{urlPattern: '*/api/game-image/*'}]});covers = 0;
+  await ask(() => {T.rename = ['"games": [', '"games": [' + Array.from({length: 500}, (_, n) => JSON.stringify({from: 'steam', id: String(1000 + n), title: 'Pretend game ' + (n + 1), at: 2e9 - n, sub: 'Played today', minutes: 90, size: 5e9, image: true})).join(', ') + ', ']});
+  await open('More apps');await open('All games');await inGrid();await look('500 games');
+  const count = () => ask(() => [document.querySelectorAll('.covers .cover').length, document.querySelectorAll('.covers img').length, document.querySelectorAll('.covers .done').length]);
+  let [games, pics, done] = await count();check(games == 530, `${games} games instead of 530`);check(done > 11 && pics < 90 && covers < 90, `${pics} pictures are loaded at once, and ${covers} were asked for`);
+  const slow = await ask(async () => { // the time that one press takes, with everything it draws
+    const took = [];for (let i = 0; i < 40; i++) {const t = performance.now();move(0, 1);document.body.offsetHeight;took.push(performance.now() - t);await new Promise(r => setTimeout(r, 30))}
+    return took.sort((a, b) => a - b)[36];
+  });
+  check(slow < 40, `A press takes ${Math.round(slow)} ms with 500 games`);
+  await still();await look('500 games, far down');[games, pics, done] = await count();check(pics < 90 && done > 11, `${pics} pictures stay in memory, and ${done} show`);
+  const {sel} = await now();await toMenu();check(!(await now()).id, `Left from ${sel} doesn't lead back to the menu`);await press('ArrowRight');check((await now()).id.includes('/'), 'Right from the menu doesn\'t lead to the games');
+  check(await ask(() => document.querySelector('.covers').scrollTop > 1000), 'Going to the menu and back loses the place');
+  await goHome();await ask(() => {T.rename = null});await send('Fetch.disable');await load();
+}
 async function screensaver() {
   const idle = async () => (await now()).layer == 'idle', was = (await now()).sel;
   await press('m');await must('Control panel');await go('Screen off', true);await press('Enter');await must('Screensaver');
@@ -472,8 +553,11 @@ try {
     await resize(s);await load('?welcome');await run('first start', welcome);
     if (s == SIZES[0]) await run('second start', noWelcome);
     await run('home screen', home);await run('More apps', moreApps);await run('control panel', panel);await run('settings', allSettings);await run('phone alerts and overlay', alertsAndOverlay);await run('Get apps', () => getApps(s == SIZES[1]));await run('profiles', () => people(s == SIZES[0]));
-    await run('drives and people', () => drives(s == SIZES[1]));
+    await run('drives and people', () => drives(s == SIZES[1]));await run('all games', () => games(s == SIZES[1]));
+    if (s == SIZES[2]) await run('500 games', manyGames);
   }
+  const visits = await freePort(), site = `http://127.0.0.1:${visits}/`;start('python3', ['-B', 'homepage.py', 'demo', visits]);await wait(() => fetch(site).then(r => r.ok), 'The home page did not start');
+  await run('home page', () => homePages(site));
   await resize(SIZES[1]);await load('', false); // from here on with every animation, as on the TV
   await run('opening an app', opening);await run('search', search);await run('long names', longNames);await run('moving and hiding', editing);await run('screensaver', screensaver);await run('random presses', random);
 

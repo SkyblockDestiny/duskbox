@@ -488,15 +488,17 @@ class SteamTest(TempTest):
         self.put("disk/steamapps/appmanifest_9.acf", manifest(9, "Some new tool", now))
         self.put("disk/steamapps/common/9/toolmanifest.vdf")
         self.put(root + "userdata/1/config/localconfig.vdf", f'"UserLocalConfigStore" {{ "Software" {{ "valve" {{ "Steam" {{ "Apps" {{ "620" {{ "LastPlayed" "{now}" }} "400" {{ "cloud" {{ }} }} }} }} }} }} }}')
-        self.put(root + "appcache/librarycache/220_header.jpg", "old")
-        self.put(root + "appcache/librarycache/400/library_600x900.jpg", "tall")
-        self.put(root + "appcache/librarycache/400/header.jpg", "new")
-        self.put(root + "appcache/librarycache/620/0a1b/library_header.jpg", "newest")
+        jpg = lambda text: b"\xff\xd8\xff\xc0\0\x11\x08\0\xd7\x01\xcc" + text  # as much of a JPEG as says how large it is
+        for name, text in (("220_header", b"old"), ("400/library_600x900", b"tall"), ("400/header", b"new"), ("620/0a1b/library_header", b"newest")):
+            f = self.dir / root / "appcache/librarycache" / (name + ".jpg")
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(jpg(text))
         (self.dir / ".steam/steam").symlink_to(self.dir / root)
         g = steam.Games(self.dir)
         self.assertEqual(g.list(), [{"id": "620", "title": "Portal 2", "sub": "Played today", "image": True}, {"id": "400", "title": "Portal", "sub": "Played 3 days ago", "image": True},
                                     {"id": "220", "title": "Half-Life 2", "sub": "Installed", "image": True}])
-        self.assertEqual([g.image(i) for i in ("620", "400", "220", "10")], [(b"newest", "image/jpeg"), (b"new", "image/jpeg"), (b"old", "image/jpeg"), None])
+        self.assertEqual([g.image(i) for i in ("620", "400", "220", "10")], [(jpg(b"newest"), "image/jpeg"), (jpg(b"new"), "image/jpeg"), (jpg(b"old"), "image/jpeg"), None])
+        self.assertEqual(g.image("400", steam.COVER), (jpg(b"tall"), "image/jpeg"))
 
     def test_no_steam(self):
         self.assertEqual(steam.Games(self.dir).list(), [])

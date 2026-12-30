@@ -9,7 +9,7 @@ REPO = "SkyblockDestiny/duskbox"
 SOURCE = Path("/var/lib/duskbox/source")
 BIN = Path("/usr/local/sbin")
 TOOLS = {"duskbox-apps": "apps.sh", "duskbox-adblock": "adblock.sh", "duskbox-care": "nas-care", "duskbox-storage": "nas-tool", "duskbox-vm-backup": "vm-backup.sh",
-         "duskbox-backup": "backup.sh", "duskbox-root-update": "root-update"}
+         "duskbox-backup": "backup.sh", "../lib/duskbox/homepage.html": "homepage.html", "duskbox-homepage": "homepage.py", "duskbox-root-update": "root-update"}
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LC_ALL": "C", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
 
 
@@ -19,6 +19,8 @@ def git(*args):
 
 def sound(f):
     """Whether a tool can at least be read by the program that runs it"""
+    if f.suffix == ".html":
+        return True
     if "python" in f.read_text().split("\n", 1)[0]:
         try:
             compile(f.read_text(), str(f), "exec")
@@ -47,13 +49,15 @@ def main():
             continue
         if not sound(new):
             sys.exit(f"{source} has a mistake, so the old one stays")
-        with tempfile.NamedTemporaryFile(dir=BIN, prefix=f".{name}.", delete=False) as f:
+        with tempfile.NamedTemporaryFile(dir=old.parent, prefix=f".{old.name}.", delete=False) as f:
             f.write(new.read_bytes())
-        os.chmod(f.name, 0o755)
+        os.chmod(f.name, 0o644 if old.suffix == ".html" else 0o755)
         os.replace(f.name, old)
         print("updated", name)
         if name == "duskbox-adblock" and subprocess.run([str(old), "status"], env=ENV, capture_output=True, text=True).stdout.strip() == "on":
             subprocess.run([str(old), "on"], env=ENV, check=True)  # with its newest list
+        if name == "duskbox-homepage" and subprocess.run([str(old), "status"], env=ENV, capture_output=True, text=True).stdout.strip() != "off":
+            subprocess.run([str(old), "on"], env=ENV)
 
 
 if __name__ == "__main__":

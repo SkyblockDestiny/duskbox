@@ -29,7 +29,7 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 | On the TV | |
 |---|---|
 | **Streaming** | Jellyfin, YouTube, Netflix, Disney+, Prime Video, Spotify and more, with TV-style controller navigation and an on-screen keyboard |
-| **Games** | Your recent Steam games on the home screen, Epic Games with a Rocket League tile, and RetroArch |
+| **Games** | Every installed game from Steam, Epic Games and RetroArch on one page. Your recent Steam games on the home screen, and a Rocket League tile |
 | **App library** | Thousands of apps from Flathub, with icons, categories and search |
 | **Continue watching and search** | Pick up any Jellyfin film or episode, and search apps and your library at once |
 | **Profiles** | Everyone gets their own home screen, wallpaper, weather, Jellyfin account and streaming site sign-ins |
@@ -43,7 +43,8 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 |---|---|
 | **File sharing** | Shared and private folders for Windows, Mac, iPhone and Android, and Time Machine for Macs |
 | **Safe storage** | Mirrored drives, repair when one breaks, and hourly snapshots. Get deleted files back from the TV, with the controller |
-| **Backups** | An encrypted copy every night on another drive or computer, and a warning on the TV if one fails |
+| **Backups** | An encrypted copy every night on another drive or computer, and a warning on the TV if one fails. Game saves are in it too, never whole games |
+| **Home page** | One page for every phone and computer at home, with Jellyfin, your server apps and how to open the shared folders |
 | **Server apps** | Immich for phone photos, Home Assistant, AdGuard Home, Paperless-ngx, Kavita, Mealie and more, installed from the TV |
 | **Phone alerts** | A failing drive, a backup that stopped or overheating reaches your phone through the free ntfy app. Off until you turn it on, and messages never contain names, files or addresses |
 | **Ad blocking** | In the browser, and for every device on your Wi-Fi |
@@ -57,8 +58,12 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
     <td width="50%"><img src="docs/store.png" alt="App library"><br><sub>App library</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/games.png" alt="Recent Steam games"><br><sub>Steam games</sub></td>
+    <td><img src="docs/games.png" alt="All games"><br><sub>All your games on one page</sub></td>
     <td><img src="docs/panel.png" alt="Control panel"><br><sub>Control panel</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/profiles.png" alt="Profiles"><br><sub>Profiles, with a kids mode</sub></td>
+    <td><img src="docs/drives.png" alt="Drives and people"><br><sub>Drives and mirrors</sub></td>
   </tr>
   <tr>
     <td><img src="docs/sharing.png" alt="File sharing"><br><sub>File sharing</sub></td>
@@ -152,6 +157,7 @@ Open the control panel, then **Settings**:
 - **Jellyfin account:** shows a code to enter under Quick Connect in Jellyfin, so you never type a password on the TV.
 - **Phone remote:** scan the QR code with your phone. It is off until you turn it on, works only on your home network, and each phone pairs with a one-time code. What you press and type is encrypted, but the page itself comes over plain HTTP, so use it on a network you trust. A paired phone can do whatever a keyboard and mouse on the TV could.
 - **Ad blocker:** on by default in the browser, and off on streaming sites, because several refuse to play with one.
+- **Home page:** turn it on under Settings > Home page, then open `http://<pc name>.local` on any device at home. Everyone on your home network can see it without a password, but it only shows what there is and how to open it.
 - **Weather:** pick your town. Only its coordinates are sent, to [Open-Meteo](https://open-meteo.com).
 - **Controllers and headphones:** pair and connect Bluetooth devices.
 - **File sharing:** shows how to open the shared folders from your other devices. **Drives and people** adds drives and mirrors, replaces a broken drive, turns sharing on and gives people their own login. `bash nas.sh` does the same in a terminal, and Time Machine: see the [guide](docs/INSTALL.md#5-share-files-at-home).
@@ -201,9 +207,11 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `server.py` | Opens apps, switches windows and reads server stats. Only this PC can reach it |
 | `features.js`, `extras.py` | Search, Continue watching, sound, weather, layout |
 | `alerts.py`, `alerts.js` | Phone alerts, and the frame rate display for games |
+| `homepage.py`, `homepage.html`, `homepage.js` | The home page for phones and computers, and its setting on the TV |
 | `profiles.py`, `profiles.js` | Profiles for everyone at home, and kids mode |
 | `remote.py`, `remote.html` | The phone remote |
 | `pad.py` | Turns the controller into whatever each app understands |
+| `games.js`, `games.py` | All games on one page, from Steam, Epic Games and RetroArch |
 | `system.py`, `steam.py`, `bluetooth.py`, `bus.py` | Health, updates, your games, pairing, and news from KDE about open windows |
 | `ambient.js` | The screensaver |
 | `store.py`, `apps.sh` | Installing apps from the TV, and server apps |

@@ -3,7 +3,7 @@ import re, shutil, subprocess, tempfile, unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PAGE, FEATURES = (HERE / "index.html").read_text(), "".join((HERE / f).read_text() for f in ("features.js", "alerts.js", "storage.js"))
+PAGE, FEATURES = (HERE / "index.html").read_text(), "".join((HERE / f).read_text() for f in ("features.js", "alerts.js", "storage.js", "homepage.js", "games.js"))
 PROFILES = (HERE / "profiles.js").read_text()
 BOTH = PAGE + FEATURES + PROFILES
 
@@ -38,7 +38,7 @@ class NamesTest(unittest.TestCase):
     def test_no_page_replaces_a_function_of_another(self):
         """All these files share one space, so the same name twice quietly breaks the first one"""
         seen = {}
-        for f in ("features.js", "alerts.js", "profiles.js", "storage.js", "ambient.js"):
+        for f in ("features.js", "alerts.js", "profiles.js", "storage.js", "homepage.js", "ambient.js", "games.js"):
             for name in re.findall(r"^(?:async )?function\*? (\w+)", (HERE / f).read_text(), re.M):
                 self.assertNotIn(name, seen, f"{f} and {seen.get(name)} both have {name}()")
                 seen[name] = f

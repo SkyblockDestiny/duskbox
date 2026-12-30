@@ -241,13 +241,13 @@ class KidsTest(Case):
         self.kid("netflix")
         before = self.file.read_text()
         for path, body in (("store", {"action": "install", "kind": "app", "id": "org.videolan.VLC"}), ("store", {"action": "remove", "kind": "app", "id": "x"}), ("layout", {"layout": None}),
-                           ("weather", {"town": None}), ("jellyfin", {"action": "disconnect", "who": "first"}), ("jellyfin", {"action": "connect"}), ("adblock", {"action": "off"}),
+                           ("weather", {"town": None}), ("jellyfin", {"action": "disconnect", "who": "first"}), ("jellyfin", {"action": "connect"}), ("adblock", {"action": "off"}), ("homepage", {"action": "on"}),
                            ("bluetooth", {"action": "scan"}), ("update", {"action": "restart"}), ("update", {"action": "auto-on"}), ("recover", {"place": "x", "at": 0, "path": "y"}), ("welcome", {}),
                            ("machines", {"action": "stop", "id": "x"}), ("remote", {"action": "pair"}), ("remote", {"action": "off"}), ("power", {"action": "restart"}), ("power", {"action": "shutdown"}),
                            ("something-new", {}), ("profiles", {"action": "pin", "pin": "1111"}), ("profiles", {"action": "add", "name": "x"}), ("profiles", {"action": "remove", "id": "first"}),
                            ("profiles", {"action": "edit", "id": self.p.who, "minutes": 0}), ("profiles", {"action": "edit", "id": self.p.who, "app": "steam", "on": True}), ("profiles", {"action": "apps"})):
             self.assertIn("error", call(path, body), (path, body))
-        for path in ("store", "store-server", "store-status", "store-details?q=x", "bluetooth", "update", "sharing", "recover", "machines", "adblock", "towns?q=oslo", "stats", "something-new"):
+        for path in ("store", "store-server", "store-status", "store-details?q=x", "bluetooth", "update", "sharing", "recover", "machines", "adblock", "homepage", "towns?q=oslo", "stats", "something-new"):
             self.assertIn("error", call(path), path)
         self.assertEqual(self.file.read_text(), before)
         self.assertEqual(call("search?q=night"), [])

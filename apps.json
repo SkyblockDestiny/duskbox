@@ -56,6 +56,7 @@
    "url": "https://music.youtube.com/", "pad": "web", "background": true},
   {"id": "retroarch", "name": "RetroArch", "sub": "Classic console games", "more": true, "icon": "arcade", "bg": "linear-gradient(135deg,#1d2b2a,#2f7d6b)",
    "cmd": ["flatpak", "run", "org.libretro.RetroArch", "--fullscreen"], "match": "retroarch", "pad": "native"},
+  {"id": "allgames", "name": "All games", "sub": "Everything from Steam, Epic Games and RetroArch", "more": true, "icon": "more", "bg": "linear-gradient(135deg,#3a2a6b,#b0507c)", "action": "games"},
   {"id": "store", "name": "Get apps", "sub": "Add more apps", "more": true, "icon": "plus", "bg": "#ffffff2e", "action": "store"},
   {"id": "machine", "name": "Virtual machine", "sub": "", "internal": true, "icon": "server", "bg": "#101418",
    "cmd": ["virt-viewer", "--connect=qemu:///system", "--full-screen", "--auto-resize=always"], "match": "virt-viewer", "pad": "mouse"}

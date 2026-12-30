@@ -16,6 +16,7 @@ state=/var/lib/duskbox-backup  # what happened last
 work=/run/duskbox-backup       # the private view goes here
 paused=/run/duskbox-backup.paused why=/run/duskbox-backup.why lock=/run/duskbox-backup.lock
 apps=/srv/duskbox
+junk=(Temp CrashDumps D3DSCache NVIDIA)   # what Windows programs keep in AppData/Local that nobody needs back
 names=(--host duskbox --tag duskbox)   # the same after a reinstall or a new PC name
 die() { echo "$*" >&2; [ -z "${inside:-}" ] || echo "$*" > "$why"; exit 1; }
 r() { restic --retry-lock 5m "${options[@]}" "$@"; }
@@ -70,10 +71,38 @@ hold() {   # folder, second place
     [ "$(stat -c %d:%i .)" = "$(stat -c %d:%i -- "$2")" ] && cd /
 }
 
+# Where games keep what you did in them: Steam's folder for each person, the usual places on what a Windows game takes for its own PC
+# (from Steam, also on other drives, and from Epic), and what RetroArch saved. Leaves them in $found, never a game itself.
+# The owner can change all of this at any moment, so backup() still has to hold each one
+real() { [ "$(cd -P -- "$1" 2>/dev/null && env pwd -P)" = "$1" ]; }   # a folder, without a link anywhere on the way
+saves() {
+  local d users part n=0 steam=("$home/.steam/debian-installation" "$home/.local/share/Steam") spots=()
+  found=()
+  for d in "${steam[@]/%//userdata}" "$home/.var/app/org.libretro.RetroArch/config/retroarch"/{saves,states}; do if real "$d"; then found+=("$d"); fi; done
+  while read -r d; do
+    case " ${drives[*]-}" in *" $d:"*) continue ;; esac   # all of it is in the backup already
+    [ -z "$d" ] || { [ -n "$uuid" ] && [ "$(uuid_of "$home/Drives/$d")" = "$uuid" ]; } || steam+=("$home/Drives/$d/SteamLibrary")
+  done < <(extra_drives)
+  for d in "${steam[@]/%//steamapps/compatdata}" "$home/.local/share/com.epicgames.eglv2/compat/compatdata"; do if real "$d"; then spots+=("$d"); fi; done
+  [ "${#spots[@]}" -gt 0 ] || return 0
+  for users in "${spots[@]/%//*/pfx/drive_c/users}"; do
+    while IFS= read -r -d '' d; do
+      n=$((n + 1)); [ "$n" -le 1000 ] || { echo "There are too many games to look at, so the saves of some are left out." >&2; return 0; }
+      for part in steamuser/{Documents,"Saved Games",AppData/Roaming,AppData/Local,AppData/LocalLow} Public/Documents; do if real "$d/$part"; then found+=("$d/$part"); fi; done
+    done < <(IFS=; for d in $users; do printf '%s\0' "$d"; done)
+  done
+}
+saves_size() {   # of what is in $found, in bytes
+  [ "${#found[@]}" -gt 0 ] || { echo 0; return; }
+  { printf '%s\0' "${found[@]}" | du -scB1 --files0-from=- "${junk[@]/#/--exclude=*/AppData/Local/}" 2>/dev/null || true; } | tail -n1 | cut -f1
+}
+large() { [ "$1" -gt 5000000000 ]; }
+
 settings() {
   [ -f "$etc/config" ] || die "Backups aren't set up yet. Run: bash backup.sh setup"
+  games=yes   # for a setup from before there was a choice
   # shellcheck disable=SC1090,SC1091
-  source "$etc/config"   # only root can write it. Sets owner, home, to, uuid, folder, media and drives
+  source "$etc/config"   # only root can write it. Sets owner, home, to, uuid, folder, media, games and drives
   export RESTIC_PASSWORD_FILE="$etc/key" RESTIC_CACHE_DIR=/var/cache/duskbox-backup
   options=()
 }
@@ -162,7 +191,7 @@ databases() {
 }
 
 backup() {
-  local view="$work/view" src entry paths=() missing="" rc=0
+  local view="$work/view" src entry paths=() missing="" rc=0 found=()
   open_to; unlock
   mkdir "$view"
   local wanted=("$home/Shared" "$home/People" "$home/.config/duskbox" "$home/server" "$apps")
@@ -180,9 +209,16 @@ backup() {
     cd /
     missing+="${missing:+, }${entry%%:*}"
   done
+  if [ "$games" = yes ]; then
+    saves
+    if large "$(saves_size)"; then echo "The game saves take more than 5 GB. To leave them out, run: bash backup.sh setup"; fi
+    for src in "${found[@]}"; do   # one that turned into a link is left out. That is no reason to go without a backup
+      if hold "$src" "$view$src" && { [ -z "$uuid" ] || [ "$(uuid_of "$view$src")" != "$uuid" ]; }; then paths+=("$src"); else cd /; echo "Left out: $src"; fi
+    done
+  fi
   [ "${#paths[@]}" -gt 0 ] || die "There is nothing to back up."
   printf '%s\n' "$home/Shared/Deleted files" "$home/Media/Deleted files" "$home/People/*/Deleted files" "$home/server/jellyfin/cache" \
-    "$home/Drives/*/.snapshots" "$home/Drives/*/TimeMachine" "$home/Drives/*/lost+found" "$home/Drives/*/duskbox-backup" > "$work/skip"
+    "$home/Drives/*/.snapshots" "$home/Drives/*/TimeMachine" "$home/Drives/*/lost+found" "$home/Drives/*/duskbox-backup" "${junk[@]/#/pfx/drive_c/users/steamuser/AppData/Local/}" > "$work/skip"
   databases
   # From here on, these places show only what was checked above, under their usual names
   if [ -d "$view$home" ]; then mount --rbind "$view$home" "$home"; fi
@@ -371,8 +407,8 @@ setup() {
   [ -n "$owner" ] && [ "$(id -u "$owner")" -ge 1000 ] || die "Run this as your normal user."
   home=$(realpath "$(getent passwd "$owner" | cut -d: -f6)")
   [[ "$home" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Your home folder has special characters in its name, which this can't handle."
-  local d n most yes spots=() others=()
-  to="" uuid="" folder="" media=no drives=()
+  local d n most yes spots=() others=() found=()
+  to="" uuid="" folder="" media=no games=yes drives=()
   if ! command -v restic >/dev/null || ! command -v ssh-copy-id >/dev/null; then
     DEBIAN_FRONTEND="${DEBIAN_FRONTEND:-readline}" apt-get install -y --no-install-recommends restic openssh-client </dev/null
   fi
@@ -381,8 +417,8 @@ setup() {
 This makes a locked copy of your files every night, somewhere else. If a drive breaks or you delete something, you can get it back.
 
   In it:      the Shared and People folders, photos from your phones, Duskbox's settings, and those of Jellyfin and your server apps
-  You choose: the rest of the Media folder, and each extra drive
-  Not in it:  Mac backups, "Deleted files", snapshots, games, installed programs, and virtual machines (vm.sh backs those up)
+  You choose: the rest of the Media folder, each extra drive, and what you saved in games
+  Not in it:  Mac backups, "Deleted files", snapshots, the games themselves, installed programs, and virtual machines (vm.sh backs those up)
 
 It keeps one backup a day for a week, one a week for five weeks and one a month for a year. After the first, only changes take up room.
 
@@ -416,7 +452,12 @@ S
     read -rp "Include the drive $d, with $(df --output=used -h "$home/Drives/$d" | tail -n1 | tr -d ' ') on it? [Y/n] " yes
     if [[ ! "$yes" =~ ^[Nn] ]]; then drives+=("$d:$(uuid_of "$home/Drives/$d")"); fi
   done
-  (umask 077; declare -p owner home to uuid folder media drives | sed -E 's/^declare -[-a-zA-Z]+ //' > "$etc/config"; touch "$etc/key")
+  echo "Looking at your game saves..."
+  saves; n=$(saves_size)
+  if large "$n"; then echo "NOTE: they take more than 5 GB, so the first backup needs more time and room. Some games keep more than saves in there."; fi
+  read -rp "Include game saves from Steam, Epic Games and RetroArch? They take $(numfmt --to=si "$n") now. The games themselves are never included. [Y/n] " yes
+  if [[ "$yes" =~ ^[Nn] ]]; then games=no; fi
+  (umask 077; declare -p owner home to uuid folder media games drives | sed -E 's/^declare -[-a-zA-Z]+ //' > "$etc/config"; touch "$etc/key")
   choose_key
 
   [ "$self" -ef "$tool" ] || install -m755 "$self" "$tool"
