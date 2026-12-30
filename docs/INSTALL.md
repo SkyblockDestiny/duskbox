@@ -135,6 +135,6 @@ Restart afterwards. Or open the control panel, then Settings > Updates. For ever
 ## Good to know
 
 - The PC signs in by itself with no password, so anyone holding the controller is using your account. Browser logins are stored without a separate password.
-- The phone remote uses your home network without encryption. Only paired phones can use it, but don't type important passwords with it.
+- A paired phone can do anything a keyboard and mouse on the PC could, so only pair phones you trust. If the PC's address changes, phones must pair again; reserving its address in your router avoids that.
 - YouTube uses [VacuumTube](https://flathub.org/apps/rocks.shy.VacuumTube), an unofficial app that shows YouTube's TV interface.
 - Netflix, Disney+ and similar services often limit Linux to 720p or 1080p.
