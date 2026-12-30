@@ -213,6 +213,10 @@ For a child, open their profile and turn on **Kids profile**. Choose a PIN, the 
 - **Forgot the PIN?** Run `duskbox forget-pin` on the PC or over SSH. Open apps close, and you can choose a new one.
 
 
+### Language
+
+Duskbox asks for your language at the first start. To change it, open the control panel, then **Settings > Language**. Each profile has its own. The phone remote, phone alerts and the installer are only in English.
+
 ### Comfort and screen readers
 
 **Settings > Comfort** has larger text, high contrast, less motion and evening dimming. In a kids profile it is in the control panel. Everyone's profile keeps its own choices. Dimming only changes Duskbox's own pages, not videos, games or other apps.
