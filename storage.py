@@ -1,0 +1,147 @@
+"""Drives, mirrors and people from the TV. nas-tool does the work as root and checks everything itself; this only passes it on."""
+import json, re, subprocess, threading, time
+from pathlib import Path
+
+from system import disks, failing_drives, log, quiet
+
+TOOL = "/usr/local/sbin/duskbox-storage"
+REPORT, PEOPLE = Path("/run/duskbox/mirror.json"), Path("/etc/samba/duskbox-people")
+# What the TV may ask for: which of its answers become arguments, and whether a password goes along
+ACTIONS = {"add": (("drive", "name"), False), "prepare": (("name", "drive"), False), "mirror": (("name", "drive", "second"), False), "replace": (("name", "drive"), False),
+           "continue": ((), False), "share": ((), True), "password": (("name",), True), "add-person": (("name",), True), "remove-person": (("name",), False)}
+SETUP = "The TV isn't allowed to do this yet. Run the installer again."
+
+
+def pretend():
+    tb = 10**12
+    drive = lambda i, use, size, model, link, **more: {"id": i, "use": use, "size": size, "model": model, "link": link, "fs": "", "label": "", "why": "", **more}
+    mine = lambda name, size, free, models, **more: {"name": name, "fs": "btrfs", "open": True, "size": size, "free": free, "mirror": len(models) > 1, "missing": False, "errors": 0, "failing": False, "models": models, **more}
+    return {"on": True, "people": ["sam"], "unfinished": "", "copy": None,
+            "mine": [mine("Films", 8 * tb, 31 * tb // 10, ["WD Red Plus", "WD Red Plus"]), mine("Photos", 4 * tb, 18 * tb // 10, ["Seagate IronWolf"], mirror=True, missing=True)],
+            "found": [drive("a1", "files", 1 * tb, "Samsung T7", "USB", fs="exfat", label="Holiday"), drive("b2", "empty", 4 * tb, "Seagate IronWolf", "SATA"), drive("c3", "empty", 4 * tb, "Toshiba N300", "SATA"),
+                      drive("d4", "no", 64 * 10**9, "SanDisk Ultra", "USB", why="It has partitions, so it isn't empty.")]}
+
+
+class Storage:
+    def __init__(self, demo=False):
+        self.demo, self.lock = pretend() if demo else None, threading.Lock()
+        self.job = {"state": "idle"}
+
+    # ---------- what there is ----------
+    def look(self):
+        if self.demo:
+            return self.demo
+        r = self.run("drives", timeout=90)
+        if isinstance(r, str):
+            return {"error": r}
+        try:
+            out = json.loads(r.stdout)
+            bad = [plain(n) for n in failing_drives(disks())]
+            for d in out["mine"]:
+                d["failing"] = any(plain(n) in bad for n in (d["name"], *d["models"]))
+            out["found"] = [{k: d[k] for k in ("id", "use", "size", "model", "link", "fs", "label", "why")} for d in out["found"] if d["use"] != "busy"]
+        except (ValueError, KeyError, TypeError):
+            return {"error": "The drives couldn't be read. Try again."}
+        try:
+            people = PEOPLE.read_text().split()
+        except OSError:
+            people = []
+        return {**out, "on": quiet("systemctl", "is-active", "smbd") == "active", "people": people, "copy": self.copy()}
+
+    def copy(self):
+        """How far the replacement of a mirror's drive is"""
+        if self.demo:
+            return self.demo["copy"]
+        try:
+            c = json.loads(REPORT.read_text())
+            c = {"name": str(c["name"]), "state": str(c["state"]), "percent": float(c["percent"]), "message": str(c["message"])}
+            if c["state"] == "working" and time.time() - REPORT.stat().st_mtime > 120:
+                c["state"], c["message"] = "failed", "It stopped halfway. Your files are still on the other drive. Try again."
+            return c
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def status(self):
+        return {**self.job, "copy": self.copy()}
+
+    # ---------- doing it ----------
+    @staticmethod
+    def run(*args, word=None, timeout=3600):
+        """The tool's answer, or in words why it refused. The password only goes through a pipe, and is never logged"""
+        try:
+            r = subprocess.run(["sudo", "-n", TOOL, *args], input=word + "\n" if word else "", capture_output=True, text=True, errors="replace", timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as err:
+            log(f"storage: {type(err).__name__}")
+            return "It took too long. Try again." if isinstance(err, subprocess.TimeoutExpired) else SETUP
+        if not r.returncode:
+            return r
+        said = r.stderr.strip().splitlines() or [""]
+        if r.returncode == 2:  # the tool's own way to say no
+            return said[-1]
+        log(f"storage: {args[0]}: {r.stderr.strip()[-800:]}")
+        return SETUP if any(line.startswith("sudo:") for line in said) else "Something went wrong. Try again, or look at the messages with: duskbox logs"
+
+    def act(self, action, body):
+        if action not in ACTIONS:
+            return {"error": "Unknown action."}
+        wants, secret = ACTIONS[action]
+        args, word = [body.get(k) for k in wants], body.get("password") if secret else None
+        if action == "password" and not args[0]:
+            args = []  # the one for the shared folders
+        if not all(isinstance(a, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,15}", a) for a in args):
+            return {"error": "Use 1 to 16 letters and numbers for the name."}
+        if secret and not (isinstance(word, str) and 8 <= len(word) <= 100 and word.strip() and word.isprintable()):
+            return {"error": "Use a password of 8 characters or more."}
+        with self.lock:
+            if self.job["state"] == "working":
+                return {"error": "Wait until the last change is finished."}
+            self.job = {"state": "working", "message": ""}
+        threading.Thread(target=self.work, args=(self.job, action, args, word), daemon=True).start()
+        return {"ok": True}
+
+    def work(self, job, action, args, word):
+        try:
+            if self.demo:
+                r = self.play(action, args)
+            else:
+                r = self.run("prepare" if action == "mirror" else action, *args, word=word)
+            job["message"] = r if isinstance(r, str) else ""
+        except Exception as err:
+            log(f"storage: {type(err).__name__}")  # no more than that, because a password may be in there
+            job["message"] = "Something went wrong."
+        job["state"] = "failed" if job["message"] else "done"
+
+    def play(self, action, args):
+        """The demo: the same steps with pretend drives"""
+        time.sleep(1)
+        d = self.demo
+        used = [f for f in d["found"] if f["id"] in args]
+        if action in ("add", "prepare", "mirror"):
+            name = args[1] if action == "add" else args[0]
+            if any(m["name"].lower() == name.lower() for m in d["mine"]):
+                return f"There already is something called {name}. Choose another name."
+            d["mine"].append({"name": name, "fs": used[0]["fs"] or "btrfs", "open": True, "size": used[0]["size"], "free": used[0]["size"] * (4 if action == "add" else 9) // 10,
+                              "mirror": action == "mirror", "missing": False, "errors": 0, "failing": False, "models": [u["model"] for u in used]})
+        elif action == "replace":
+            m = next(m for m in d["mine"] if m["name"] == args[0])
+            m["models"].append(used[0]["model"])
+            threading.Thread(target=self.fill, args=(m,), daemon=True).start()
+            d["copy"] = {"name": m["name"], "state": "working", "percent": 0, "message": ""}
+        elif action == "add-person":
+            if args[0] in d["people"]:
+                return f"There already is a {args[0]} on this PC."
+            d["people"].append(args[0])
+        elif action == "remove-person":
+            d["people"].remove(args[0])
+        d["found"] = [f for f in d["found"] if f not in used]
+
+    def fill(self, m):
+        for n in range(0, 100, 7):
+            self.demo["copy"] = {"name": m["name"], "state": "working", "percent": n, "message": ""}
+            time.sleep(.4)
+        m["missing"] = False
+        self.demo["copy"] = {"name": m["name"], "state": "done", "percent": 100, "message": ""}
+
+
+def plain(text):
+    return re.sub(r"[^a-z0-9]", "", str(text).lower())

@@ -6,6 +6,11 @@ from pathlib import Path
 ROOTS = (".steam/debian-installation", ".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam")
 TOOLS = re.compile(r"proton( \d|$| -| (experimental|hotfix|next|easyanticheat|battleye|voice))|steam linux runtime|steamworks |steam controller|steamvr$", re.I)
 ART = ("library_header", "header", "library_hero", "library_600x900", "library_capsule")  # the best fit for a wide card first
+# The performance overlay: what a game gets to see for each choice. Steam and Epic hand it on to their games, where Vulkan loads MangoHud because of it.
+# Off is nothing at all, so games then start exactly as they would without it. Like this, MangoHud also ignores its own settings files
+OVERLAY = {"off": {}, "fps": {"MANGOHUD": "1", "MANGOHUD_CONFIG": "fps_only,font_size=32"},
+           "details": {"MANGOHUD": "1", "MANGOHUD_CONFIG": "cpu_temp,gpu_temp,ram,vram,font_size=32"}}
+LAYER = Path("/usr/share/vulkan/implicit_layer.d/MangoHud.x86_64.json")
 TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])|//[^\n]*')
 
 

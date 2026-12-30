@@ -6,6 +6,7 @@
 #   duskbox home       go to the home screen
 #   duskbox update     get the newest version
 #   duskbox backup     save your settings to ~/Backups
+#   duskbox forget-pin remove the kids PIN and go to the first profile (open apps close)
 set -Euo pipefail
 app="$HOME/.local/share/duskbox"
 problems=0
@@ -97,5 +98,8 @@ case "${1:-doctor}" in
   home) python3 "$app/server.py" home >/dev/null && echo "The TV shows the home screen." ;;
   update) update ;;
   backup) backup ;;
-  *) sed -n '2,8p' "$0" ;;
+  forget-pin)   # stopped meanwhile, because it keeps the settings in memory
+    systemctl --user stop duskbox; python3 "$app/server.py" forget-pin && echo "The kids PIN is gone. Choose a new one under Settings > Profiles."
+    systemctl --user start duskbox ;;
+  *) sed -n '2,9p' "$0" ;;
 esac
