@@ -608,7 +608,7 @@ def care():
     """Snapshots and checks for extra drives, and clearing out old deleted files"""
     units = ETC / "systemd/system"
     for job, timer in (("hourly", "OnBootSec=5min\nOnCalendar=hourly"), ("scrub", "OnCalendar=*-*-01 04:30\nPersistent=true")):
-        put(units / f"duskbox-care-{job}.service", f"[Unit]\nDescription=Duskbox drives, {job}\n\n[Service]\nType=oneshot\nNice=10\nIOSchedulingClass=idle\nExecStart={CARE} {job} {owner.pw_name}\n")
+        put(units / f"duskbox-care-{job}.service", f"[Unit]\nDescription=Duskbox drives, {job}\nStartLimitIntervalSec=0\n\n[Service]\nType=oneshot\nNice=10\nIOSchedulingClass=idle\nExecStart={CARE} {job} {owner.pw_name}\n")
         put(units / f"duskbox-care-{job}.timer", f"[Unit]\nDescription=Duskbox drives, every {'hour' if job == 'hourly' else 'month'}\n\n[Timer]\n{timer}\n\n[Install]\nWantedBy=timers.target\n")
     run("systemctl", "daemon-reload")
     run("systemctl", "enable", "--now", "duskbox-care-hourly.timer", "duskbox-care-scrub.timer")
