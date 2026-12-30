@@ -30,7 +30,7 @@
 - 🔔 **Quiet warnings:** when a disk fills up, something overheats or a restart is due
 - ⬆️ **Updates from the couch:** the old version comes back by itself if something goes wrong
 - 🕹️ **A controller for everything:** streaming sites get TV-style navigation and an on-screen keyboard
-- 📱 **Phone remote:** D-pad, touchpad, typing and volume, with no app to install
+- 📱 **Phone remote:** D-pad, touchpad, live typing, apps, volume and sleep timer, with no app to install
 - 🎨 **Make it yours:** move or hide tiles, six wallpaper modes, or your own photos
 - 🖥️ **Work mode:** a full Linux desktop, one tile away
 - 📡 **Home server:** Jellyfin keeps serving your other devices in the background
@@ -92,7 +92,7 @@ Games get the controller untouched. In the browser and on the desktop, the left 
 Open the control panel, then **Settings**:
 
 - **Jellyfin account:** shows a code to enter under Quick Connect in Jellyfin, so you never type a password on the TV.
-- **Phone remote:** scan the QR code with your phone. It is off until you turn it on, works only on your home network, and each phone pairs with a one-time code.
+- **Phone remote:** scan the QR code with your phone. It is off until you turn it on, works only on your home network, and each phone pairs with a one-time code. What you press and type is encrypted, but the page itself comes over plain HTTP, so use it on a network you trust. A paired phone can do whatever a keyboard and mouse on the TV could.
 - **Weather:** pick your town. Only its coordinates are sent, to [Open-Meteo](https://open-meteo.com).
 - **Controllers and headphones:** pair and connect Bluetooth devices.
 - **File sharing:** shows how to open the shared folders from your other devices. `bash nas.sh add-drive` adds more space.

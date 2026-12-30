@@ -246,7 +246,7 @@ async function phoneRemote(done=()=>prefs('phone')){
   const draw=async()=>{const r=await api('remote',{action:'pair'});if(gone)return;
     if(r.error)return put(box,`<p class="say">${esc(r.error)}</p>`);
     const joined=phones!=null&&r.phones>phones;phones=r.phones;
-    put(box,`${r.qr?`<img alt="" src="data:image/svg+xml,${encodeURIComponent(r.qr)}">`:''}<div><p class="say">${joined?'<b>Phone connected.</b> Add another:':r.qr?'Scan with your phone’s camera, or open:':'On your phone, open:'}</p><p class="url">${esc(r.url)}</p><div class="code">${esc(r.code)}</div><p class="say small">Your phone must be on the same network. ${phones} connected.</p></div>`)};
+    put(box,`${r.qr?`<img alt="" src="data:image/svg+xml,${encodeURIComponent(r.qr)}">`:''}<div><p class="say">${joined?'<b>Phone connected.</b> Add another:':r.qr?'Scan with your phone’s camera, or open:':'On your phone, open:'}</p><p class="url">${esc(r.url)}</p><div class="code">${esc(r.code)}</div><p class="say small">Your phone must be on the same network. ${phones} paired.</p></div>`)};
   await draw();if(!ok())return void api('remote',{action:'close'});
   timer=setInterval(draw,3000);
   view('Phone remote',[box,row(button('pill','Done',done),button('pill','Forget phones',()=>api('remote',{action:'forget'}).then(draw)),button('pill','Turn off',()=>api('remote',{action:'off'}).then(done)))],
