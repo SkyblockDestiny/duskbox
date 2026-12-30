@@ -22,6 +22,7 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- what went right and wrong ----------
 const problems = new Map(), used = new Set();
+const untranslated = new Set();
 let checks = 0, part = '', size = '', failed = 0;
 const known = text => Object.keys(KNOWN).find(k => text.startsWith(k));
 function check(good, text, on = '') {
@@ -98,8 +99,9 @@ async function press(...keys) {
 // ---------- helpers that live in the page ----------
 function inPage() {
   const T = globalThis.T = {}, $ = s => document.querySelector(s), has = c => document.body.classList.contains(c);
-  // Every piece of text in there, also while it is still fading in
-  const words = e => {if (!e) return '';const out = [];for (const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); w.nextNode();) out.push(w.currentNode.data.trim());return out.filter(Boolean).join(' ') || e.getAttribute('aria-label') || ''};
+  // Every piece of text in there, also while it is still fading in. In another language, the English it was translated from, so all checks work there too
+  const words = e => {if (!e) return '';if (document.documentElement.lang != 'en') return LANGUAGE.english(e) || e.getAttribute('aria-label') || '';const out = [];for (const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); w.nextNode();) out.push(w.currentNode.data.trim());return out.filter(Boolean).join(' ') || e.getAttribute('aria-label') || ''};
+  T.words = words;
   // Counts what is still loading, and can put another name in the server's answers
   let busy = 0;const real = fetch;T.rename = null;
   globalThis.fetch = (...a) => {busy++;return real(...a).then(async r => T.rename ? new Response((await r.text()).replaceAll(...T.rename)) : r).finally(() => setTimeout(() => busy--))};
@@ -265,13 +267,31 @@ async function load(query = '', calm = true) {
 }
 
 // ---------- the parts of the test ----------
-async function welcome() {
+async function welcome(language = 'English') {
+  await must('Language');await look('choosing a language');await go(language, true);await press('Enter');
   await must('Welcome to Duskbox');
   await look('the welcome page');
   await open('Pair a controller', 'Controllers and headphones');await still();await go('Done', true);await press('Enter');await must('Welcome to Duskbox');
   for (const [press_, title] of [['Next', 'Your movies and shows'], ['Not now', 'Weather'], ['Not now', 'Phone remote'], ['Not now', 'All set']]) {await open(press_, title, true);await look(`the welcome page "${title}"`)}
   await press('Escape');await must('Phone remote');await open('Not now', 'All set', true);
   await press('Enter');await must('Home');await selected('after the welcome');
+}
+// The main pages once more in German, whose words are long. Texts that are missing in its file, or were put together in a way that can't be translated, are listed
+async function german() {
+  await welcome('Deutsch');await home();await moreApps();await panel();await allSettings();await alertsAndOverlay();
+  await goHome();await ask(() => {allGames()});await wait(() => ask(() => document.querySelectorAll('.covers .cover').length > 20), 'The games do not show in German');await still();await look('all games');
+  check(await ask(() => [...document.querySelectorAll('.cover')].some(b => b.textContent.trim() == 'Chess')) && await ask(() => document.querySelector('#view h2').textContent) == 'Alle Spiele', 'The games page is not in German, or a title is');
+  await inGrid();await press('e');await must('Lanterns of Marrow Bay');check(await ask(() => /^Lanterns of Marrow Bay.*Zuletzt gespielt.*Abspielen/s.test(document.querySelector('#view').textContent)), 'The details of a game are not in German, or its title is');await look('the details of a game');await goHome();
+  await ask(() => {comfort()});await still();await look('the Comfort page');await goHome();
+  // Names that are also words of the interface stay as they are
+  const shown = (name, where) => ask((t, w) => [...document.querySelectorAll(w)].some(e => e.textContent == t), name, where);
+  await ask(() => {T.rename = ['Living room headphones', 'Weather']});await settings();await open('Controllers and headphones');await still();
+  check(await shown('Weather', '.item span'), 'The name of a device is translated');await go('Weather', false);await press('Enter');await still();check(await shown('Weather', '#view h2'), 'The name of a device is translated in its title');
+  await goHome();await ask(() => {T.rename = ['Night of the Living Dead', 'Search'];return loadShelves()});await go('Jellyfin');await press('ArrowUp');await still();
+  check(await shown('Search', '.card span') && await shown('Search', '#hero h1'), 'The title of a film is translated');check(await shown('1968 · noch 38 Min.', '#hero p'), 'What is left of a film is not translated');
+  await ask(() => {T.rename = null;return loadShelves()});
+  for (const t of await ask(() => [...LANGUAGE.missing])) untranslated.add(t);
+  check(await ask(() => document.documentElement.lang + document.querySelector('#prefs').textContent) == 'deEinstellungen', 'The page is not in German');
 }
 async function noWelcome() {
   await load();await still();check((await now()).title == 'Home', 'The welcome comes back after it was finished');
@@ -323,9 +343,9 @@ async function panel() {
 // Opens everything in a list, and what those lists open in turn, checking that Back returns to the same place each time
 async function explore(name, deep) {
   await look(`"${name}"`);
-  const {count, title} = await now(), items = await ask(() => T.buttons().map(b => b.classList.contains('item') ? b.querySelector('span')?.textContent : ''));
+  const {count, title} = await now(), items = await ask(() => T.buttons().map(b => b.classList.contains('item') ? T.words(b.querySelector('span')) : ''));
   if (count <= 16) for (let i = 0; i < count && (await now()).title == title; i++) {await go(i);await look(`"${name}"`)}
-  if (deep) for (const item of items.filter(Boolean)) {
+  if (deep && title != 'Language') for (const item of items.filter(Boolean)) { // choosing a language is tried on its own
     if (item == 'DualSense Wireless Controller') continue; // selecting this one pairs it straight away
     await go(item);const before = (await now()).text;await press('Enter');
     let after;for (const end = Date.now() + 1500; Date.now() < end; await pause(20)) {after = await now();if (after.title != title || after.text != before) break}
@@ -586,7 +606,7 @@ async function comfortPage() {
   await goTo('strongtrue');await press('Enter');check(await strong(), 'High contrast does not turn on');
   await goTo('from22');await press('Enter');check(await ask(() => getComputedStyle(document.querySelector('#evening')).visibility == 'visible'), 'Choosing an hour does not show the dimming');
   check(await ask(() => [[20, 19], [20, 20], [20, 23], [20, 5], [20, 6], [0, 23], [0, 3]].map(a => +isEvening(...a)).join('')) == '0111000', 'The evening is at the wrong hours');
-  await press('Escape');await must('Duskbox settings');check(/Extra large text, High contrast/.test((await now()).sel), 'The settings do not say what was chosen');
+  await press('Escape');await must('Duskbox settings');check(/Extra large text · High contrast/.test((await now()).sel), 'The settings do not say what was chosen');
   // Somebody else, here a child, starts with the normal look and chooses for themselves
   await goHome();await ask(async () => {await profile('pin', {pin: '2580'});const {id} = await profile('add', {name: 'Robin'});await profile('edit', {id, kid: true});await profile('edit', {id, app: 'netflix', on: true});await profile('switch', {id});await state()});
   await soon(() => times(1), 'Another profile gets the same text size');check(!await strong(), 'Another profile gets high contrast too');await still();
@@ -671,6 +691,8 @@ try {
   socket = new WebSocket(page.webSocketDebuggerUrl);socket.onmessage = heard;await new Promise((ok, no) => {socket.onopen = ok;socket.onerror = no});
   for (const d of ['Page', 'Runtime', 'Log']) await send(d + '.enable');
   await send('Emulation.setFocusEmulationEnabled', {enabled: true});
+  // English to begin with, also on a computer that speaks something else
+  await send('Emulation.setUserAgentOverride', {userAgent: await ask(() => navigator.userAgent), acceptLanguage: 'en-US'});
   await send('Page.addScriptToEvaluateOnNewDocument', {source: `(${inPage})()`});
   const resize = ([width, height]) => {size = `${width}x${height}`;return send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false})};
 
@@ -694,7 +716,8 @@ try {
   await likes({strong: true}, 'Lagoon', true);await run('high contrast on a white photo', measured('high contrast on a white photo', tour));
   await likes({strong: true, from: 1, soft: 'lot'}, 'Lagoon', true);await run('high contrast in the evening', measured('high contrast in the evening', few));
   await resize(SIZES[1]);await likes({});await run('Comfort', comfortPage);await run('screen reader', reader);
-  await load('', false); // from here on with every animation, as on the TV
+  for (const s of SIZES) {await resize(s);await load('?welcome');await run('German', german)}
+  await resize(SIZES[1]);await load('?welcome', false);await must('Language');await go('English', true);await press('Enter');await goHome();await load('', false); // from here on with every animation, as on the TV
   await run('opening an app', opening);await run('search', search);await run('long names', longNames);await run('moving and hiding', editing);await run('screensaver', screensaver);await run('random presses', random);
 
   const bad = [];
@@ -705,6 +728,7 @@ try {
   for (const k in KNOWN) if (!used.has(k)) console.log(`\nLooks fixed, so take it out of KNOWN: ${KNOWN[k]}`);
   for (const b of bad) console.log(`\nPROBLEM  ${b}`);
   for (const [look, l] of Object.entries(lowest)) console.log(`Lowest contrast with ${look}: ${Object.entries(l).map(([k, v]) => `${v.ratio.toFixed(2)} for ${k} text ('${v.text}' on ${v.what})`).join(', ')}`);
+  if (untranslated.size) console.log(`\nStill English in German: ${[...untranslated].join(' | ')}`);
   console.log(`\n${checks} checks in ${Math.round((Date.now() - began) / 1000)} s: ${bad.length} new problems, ${used.size} known bugs`);
   code = bad.length ? 1 : 0;
 } catch (e) {for (const [text, where] of problems) console.log(`PROBLEM  ${text} (${[...where][0]})`);console.error(`The test could not run: ${e.stack}`)}
