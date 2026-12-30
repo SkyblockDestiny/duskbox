@@ -18,10 +18,10 @@ timemachine=/etc/samba/duskbox-timemachine   # the folder Macs back up to
 login=family   # what people type to connect. It can open the shared folders and nothing else on this PC
 drives="$HOME/Drives"
 
-ask_password() {   # leaves it in $password
+ask_password() {   # what it is for. Leaves it in $password
   local again
   while :; do
-    read -rsp "Choose a password for shared files (8 characters or more): " password; echo
+    read -rsp "Choose a password for ${1:-shared files} (8 characters or more): " password; echo
     [ "${#password}" -ge 8 ] || { echo "That's too short."; continue; }
     read -rsp "Type it again: " again; echo
     [ "$password" = "$again" ] && return

@@ -24,6 +24,8 @@ Object.assign(ICONS,{
  close:S('<path d="m6 6 12 12M18 6 6 18"/>'),
  hide:S('<path d="M4 4.500 20 20M9.500 6a9 9 0 0 1 2.500-.4c6 0 9.500 6.400 9.500 6.400a16 16 0 0 1-3 3.700M6.300 8A16 16 0 0 0 2.500 12S6 18.400 12 18.400a9 9 0 0 0 3.500-.7"/>'),
  move:S('<path d="M12 3v18M3 12h18M9.500 5.500 12 3l2.500 2.500M9.500 18.500 12 21l2.500-2.500M5.500 9.500 3 12l2.500 2.500M18.500 9.500 21 12l-2.500 2.500"/>'),
+ tick:S('<path d="m5 12.500 4.500 4.500L19 7.500"/>'),star:S('<path d="m12 3.500 2.600 5.500 6 .8-4.400 4.200 1.100 6-5.300-2.900L6.700 20l1.100-6L3.400 9.800l6-.8z"/>'),book:S('<path d="M5 4.500h10.500a3 3 0 0 1 3 3v12H8a3 3 0 0 1-3-3z M5 16.500a3 3 0 0 1 3-3h10.500"/>'),
+ shield:S('<path d="M12 3 5 5.500v6c0 4.500 3 7.800 7 9.500 4-1.700 7-5 7-9.500v-6z"/><path d="m9 12 2.200 2.200L15.200 10"/>'),
  update:S('<path d="M12 3.500v11M7.500 10.500 12 15l4.500-4.500M4.500 20h15"/>')
 });
 const el=(tag,cls,html)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e};
@@ -103,47 +105,76 @@ function openSearch(){
   split.append(t.wrap,out);view('Search',[split],{first:t.first});typing=t;hints();
 }
 
-// ---------- getting apps ----------
-const gridBack=()=>{closeView()};
-function getApps(at='app'){
-  const list=el('div','list');
-  list.append(setting('plus','Apps for the TV','',()=>storeApps()),setting('server','Apps for the server','',()=>storeServer()));
-  view('Get apps',[list,Object.assign(el('p','say small','TV apps come from Flathub and get a tile here. Server apps run in the background, for all your devices.'),{style:'margin-top:1.4rem'})],{first:list.children[at=='server'?1:0],up:gridBack});
+// ---------- the app library ----------
+const GROUPS=[['installed','tick','Installed'],['popular','star','Popular'],['games','pad','Games'],['video','play','Video & music'],['internet','browser','Internet'],
+  ['work','files','Work'],['art','picture','Art & design'],['learning','book','Learning'],['server','server','For the server']];
+const appPic=a=>`<span class="pic app"><img alt="" loading="lazy" src="/api/store-icon/${esc(a.id)}" onerror="this.replaceWith('${esc(a.name[0]).replace(/[^\w&;#]/g,'')}')"></span>`;
+const appHit=(a,up)=>{const b=button('hit',`${a.port?`<span class="pic app">${ICONS.server}</span>`:appPic(a)}<span><b>${esc(a.name)}</b><small>${a.installed&&up.group!='installed'?'Installed':esc(a.sub)}</small></span>`,()=>storeItem(a,a.port?'server':'app',up));b.dataset.id=a.id;return b};
+// group: the category to show. at: the app to go back to
+function library(group='popular',at){
+  const menu=el('div','list'),out=el('div','results'),split=el('div','split lib');let asked=0,timer;
+  const fill=async g=>{
+    clearTimeout(timer);const mine=++asked;for(const b of menu.children)b.classList.toggle('on',b.dataset.id==g);
+    out.scrollTop=0;out.replaceChildren(el('p','none','Loading…'));
+    const found=await api(g=='server'?'store-server':'store?group='+g);if(mine!=asked||!out.isConnected)return;
+    if(!Array.isArray(found)||!found.length)return out.replaceChildren(el('p','none',esc(found.error||(g=='installed'?'Nothing yet. Apps you add show up here.':'Nothing found'))));
+    const up=Object.assign(id=>library(g,id),{group:g});
+    out.replaceChildren(...found.map(a=>appHit(a,up)));
+    if(g=='installed')out.append(button('hit',`<span class="pic app">${ICONS.update}</span><span><b>Update all</b><small>Get the newest versions</small></span>`,async()=>{const r=await api('store',{action:'update'});
+      r.error?tellView('Update apps',r.error,()=>library(g)):storeWait({id:'update',name:'Update apps'},'app','update',()=>library(g))}));
+    if(at){const b=[...out.children].find(b=>b.dataset.id==at);at=null;if(b&&menu.contains(sel))pick(b)}
+  };
+  menu.append(setting('search','Search','',()=>storeSearch()));
+  for(const [id,icon,name] of GROUPS){
+    const b=setting(icon,name,'',()=>{const f=out.querySelector('button');if(f)pick(f)});b.dataset.id=id;
+    b.onpick=()=>{if(b.classList.contains('on'))return;clearTimeout(timer);timer=setTimeout(()=>fill(id),180)};menu.append(b); // moving past a category doesn't load it
+  }
+  const first=[...menu.children].find(b=>b.dataset.id==group);first.classList.add('on');
+  split.append(menu,out);view('Apps',[split],{first,onclose:()=>clearTimeout(timer)});fill(group);
 }
-const appPic=a=>`<span class="pic">${esc(a.name[0])}</span>`;
-function storeApps(){
+function storeSearch(){
   const out=el('div','results'),split=el('div','split');let asked=0;
-  const fill=async q=>{
-    const mine=++asked,found=await api('store'+(q?'?q='+encodeURIComponent(q):''));if(mine!=asked||!out.isConnected)return;
+  const t=typer('Search for an app',async q=>{
+    const mine=++asked;if(!q)return out.replaceChildren();
+    const found=await api('store?q='+encodeURIComponent(q));if(mine!=asked||!out.isConnected)return;
     const was=sel?.closest('.results');out.scrollTop=0;
     if(!Array.isArray(found)||!found.length)out.replaceChildren(el('p','none',esc(found.error||'Nothing found')));
-    else out.replaceChildren(...found.map(a=>button('hit',`${appPic(a)}<span><b>${esc(a.name)}</b><small>${a.installed?'Installed':esc(a.sub)}</small></span>`,()=>storeItem(a,'app',storeApps))));
+    else out.replaceChildren(...found.map(a=>appHit(a,storeSearch)));
     if(was)pick(out.querySelector('button')||t.first);
-  };
-  const t=typer('Search for an app',fill,()=>out.querySelector('.hit')?.click());
-  split.append(t.wrap,out);view('Apps for the TV',[split],{first:t.first,up:()=>getApps()});typing=t;hints();out.append(el('p','none','Loading…'));fill('');
-}
-async function storeServer(at){
-  const ok=still(),found=await api('store-server',null,20);if(!ok())return;
-  if(!Array.isArray(found))return tellView('Apps for the server',found.error||'Nothing found',()=>getApps('server'));
-  const list=el('div','list');
-  list.append(...found.map(a=>{const b=setting('server',a.name,a.installed?'Installed':a.sub,()=>storeItem(a,'server',()=>storeServer(a.id)));b.dataset.id=a.id;return b}));
-  view('Apps for the server',[list],{up:()=>getApps('server'),first:[...list.children].find(b=>b.dataset.id==at)});
+  },()=>out.querySelector('.hit')?.click());
+  split.append(t.wrap,out);view('Search apps',[split],{first:t.first,up:()=>library()});typing=t;hints();
 }
 function storeItem(a,kind,up){
-  const where=a.installed&&a.port?`Open it on a computer or phone, at port ${a.port} of this PC’s address. Whoever opens it first chooses its password.`:'';
-  const start=action=>async()=>{const r=await api('store',{action,kind,id:a.id});if(r.error)return tellView(a.name,r.error,()=>storeItem(a,kind,up));storeWait(a,kind,action,up)};
-  const remove=()=>confirmView(`Remove ${a.name}?`,kind=='server'?'It stops running. Its data stays on this PC.':'Its tile goes away too.','Remove',start('remove'),()=>storeItem(a,kind,up));
-  view(a.name,[say(a.sub),...(where?[el('p','say small',where)]:[]),
-    ...(kind=='app'&&!a.installed&&!a.official?[el('p','say small','Packaged by volunteers, not by the people who make it.')]:[]),
-    row(a.installed?button('pill','Remove',remove):button('pill','Install',start('install')),button('pill','Back',up))],{up});
+  const back=()=>up(a.id),again=()=>storeItem(a,kind,up),tile=kind=='app'&&a.installed&&tileOf('flat-'+a.id);
+  const start=action=>async()=>{const r=await api('store',{action,kind,id:a.id});if(r.error)return tellView(a.name,r.error,again);storeWait(a,kind,action,up)};
+  const remove=()=>confirmView(`Remove ${a.name}?`,a.id=='adguard'?'First set your router’s DNS back to automatic, or your devices lose the internet.':kind=='server'?'It stops running. Its data stays on this PC.':'Its tile goes away too.','Remove',start('remove'),again);
+  const facts=el('p','say small'),text=el('div'),about=el('div','about plain');
+  text.append(say(a.sub),facts,row(...(tile?[button('pill','Open',()=>{closeView();launch(appList.find(x=>x.id=='flat-'+a.id),tile)})]:[]),
+    a.installed?button('pill','Remove',remove):button('pill','Install',start('install')),button('pill','Back',back)));
+  about.append(text);view(a.name,[about],{up:back});
+  if(kind=='server'){
+    if(a.id=='adguard'){facts.innerHTML=a.installed?`In your router’s settings, set the DNS server to <b>${esc(a.address)}</b>, and have the router always give this PC that address.<br><br>To see what it blocks, open port ${a.port} on a computer or phone. Sign in as <b>duskbox</b> with <b>${esc(a.password)}</b>.<br><br>`:'';
+      facts.append('While this PC is off, devices that use it have no internet. Setting the router’s DNS back to automatic undoes it. Ads inside YouTube and streaming apps mostly get through.');return}
+    if(a.installed)facts.textContent=`Open it on a computer or phone, at port ${a.port} of this PC’s address. Whoever opens it first chooses its password.`;
+    return}
+  const by=a.installed||a.official?'':'packaged by volunteers, not by its makers';facts.textContent=by?by[0].toUpperCase()+by.slice(1)+'.':'';
+  api('store-details?q='+encodeURIComponent(a.id)).then(d=>{
+    if(!about.isConnected||d.error)return;
+    if(d.text)text.firstChild.textContent=d.text;
+    facts.textContent=[d.by&&'By '+d.by,d.size&&(d.size>=1e9?(d.size/1e9).toFixed(1)+' GB':Math.ceil(d.size/1e6)+' MB'),by].filter(Boolean).join('  ·  ');
+    if(d.shot){const i=new Image;i.className='shot';i.alt='';i.onload=()=>{if(about.isConnected){about.classList.remove('plain');about.append(i)}};i.src='/api/store-shot/'+a.id}
+  });
 }
 function storeWait(a,kind,action,up){
-  const text=say(action=='install'?'Installing. Big apps can take a few minutes, and you can leave this page.':'Removing…');
-  const timer=setInterval(async()=>{const j=await api('store-status');if(!text.isConnected||j.id!=a.id||j.state=='working')return;
+  const text=say(action=='remove'?'Removing…':action=='update'?'Updating. You can leave this page.':'Installing. Big apps can take a few minutes, and you can leave this page.');
+  const done=()=>a.id=='adguard'&&action=='install'?api('store-server').then(l=>{const now=Array.isArray(l)&&l.find(x=>x.id==a.id);now?.installed?storeItem(now,kind,up):up(a.id)}):up(a.id);
+  const timer=setInterval(async()=>{const j=await api('store-status');if(!text.isConnected||j.id!=a.id||j.state=='working'||j.error)return;
     clearInterval(timer);if(kind=='app')await rebuild();
-    tellView(a.name,j.state=='done'?(action=='install'?(kind=='app'?'Installed. You’ll find it under More apps.':`Installed. Give it a minute, then open port ${a.port} of this PC’s address on a computer or phone.`):'Removed.'):j.message,up)},1500);
-  view(a.name,[text,row(button('pill','Back',up))],{up,onclose:()=>clearInterval(timer)});
+    const good=action=='remove'?'Removed.':action=='update'?'Everything is up to date.':kind=='app'?'Installed. You’ll find it under More apps.':a.id=='adguard'?'Installed. One step is left, in your router. Choose OK to see it.':`Installed. Give it a minute, then open port ${a.port} of this PC’s address on a computer or phone.`;
+    const t=j.state=='done'&&action=='install'&&kind=='app'&&tileOf('flat-'+a.id);
+    if(t)view(a.name,[say(good),row(button('pill','Open',()=>{closeView();launch(appList.find(x=>x.id==t.dataset.id),t)}),button('pill','Done',done))],{up:done});
+    else tellView(a.name,j.state=='done'?good:j.message,done)},1500);
+  view(a.name,[text,el('div','wait','<i></i>'),row(button('pill','Back',done))],{up:done,onclose:()=>clearInterval(timer)});
 }
 
 // ---------- shelves: what an app was last doing, above its tile in the dock ----------
@@ -242,6 +273,9 @@ async function prefs(at){
   const files=add('files','files','File sharing','',()=>sharing());
   add('cast','cast','Cast to this TV','',()=>casting());
   const boxes=add('machines','server','Virtual machines','',()=>machines());
+  const ads=add('ads','shield','Ad blocker','',async()=>{const r=await api('adblock',{action:ads.lastChild.textContent=='On'?'off':'on'});
+    if(r.error)return tellView('Ad blocker',r.error,()=>prefs('ads'));ads.value_(r.state=='on'?'On':'Off')});
+  api('adblock').then(r=>ads.value_(r.state=='on'?'On':r.state=='off'?'Off':'Not set up'));
   add('weather','sun','Weather',o.weather||'Off',()=>o.weather?confirmView('Weather',`Showing the weather for ${o.weather}.`,'Turn off',()=>api('weather',{town:null}).then(()=>{glance();prefs('weather')}),()=>prefs('weather'),['Change town',()=>pickTown()]):pickTown());
   add('wall','picture','Wallpaper',wall,()=>wallpapers());
   const mute=add('sounds','bell','Menu sounds',sounds?'On':'Off',()=>{const now=store('sounds')=='off';store('sounds',now?'on':'off');mute.value_(now?'On':'Off');snd('open')});
