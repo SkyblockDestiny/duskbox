@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: python3 -m unittest -v
-      - run: for f in features.js profiles.js alerts.js storage.js homepage.js ambient.js games.js comfort.js controller/navigate.js controller/background.js; do node --check $f; done
+      - run: for f in features.js profiles.js alerts.js storage.js homepage.js ambient.js games.js languages.js comfort.js controller/navigate.js controller/background.js; do node --check $f; done
       - run: shellcheck -S warning -e SC1091 install.sh nas.sh vm.sh vm-backup.sh apps.sh duskbox iso/build.sh checks/nas.sh checks/vm.sh checks/apps.sh checks/drives.sh iso/late.sh adblock.sh checks/jellyfin.sh checks/installer.sh backup.sh checks/backup.sh checks/homepage.sh
       - run: bash checks/installer.sh
       - run: python3 -m py_compile nas-care nas-tool root-update homepage.py

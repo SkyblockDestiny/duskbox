@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["demo/**", "index.html", "features.js", "profiles.js", "alerts.js", "storage.js", "storage.py", "ambient.js", "games.js", "comfort.js", "homepage.js", "games.py", "steam.py", "store.py", "extras.py", "apps.json", ".github/workflows/demo.yml"]
+    paths: ["demo/**", "index.html", "features.js", "profiles.js", "alerts.js", "storage.js", "storage.py", "ambient.js", "games.js", "comfort.js", "languages.js", "languages/**", "server.py", "homepage.js", "games.py", "steam.py", "store.py", "extras.py", "apps.json", ".github/workflows/demo.yml"]
 permissions:
   contents: read
   pages: write
