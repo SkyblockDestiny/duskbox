@@ -358,6 +358,7 @@ async function sharing(done=()=>prefs('files')){
     el('p','say small',s.folders.map(f=>`${esc(f.name)}: ${f.free>=1000?(f.free/1000).toFixed(1)+' TB':f.free+' GB'} free`).join(' &nbsp;·&nbsp; ')),
     ...(s.drives||[]).map(d=>el('p','say small',`<b>${esc(d.name)}</b>: `+[d.closed?'can’t be opened. A drive is missing or broken':d.missing?'one of its two drives is missing':d.errors?'reporting errors':d.mirror?'mirrored on two drives':'',
       d.snapshots?`${d.snapshots} snapshots, newest ${ago(d.newest)}`:''].filter(Boolean).join(' &nbsp;·&nbsp; '))),
+    el('p','say small','<b>Backups</b>: '+(!s.backup?'off. To turn them on, open a terminal and run: bash ~/duskbox/backup.sh setup':(s.backup.ok?'every night to ':'the last one failed, to ')+esc(s.backup.to)+(s.backup.last?`, last one ${ago(s.backup.last)}`:', none finished yet'))),
     row(button('pill','Done',done))],{up:done});
 }
 const ago=t=>{const m=Math.max(0,Math.round(Date.now()/6e4-t/60));return m<60?`${m} min ago`:m<2880?`${Math.round(m/60)} h ago`:`${Math.round(m/1440)} days ago`};
@@ -455,14 +456,15 @@ async function updates(done=()=>prefs('update')){
     show('restart',p('Restarting Duskbox…')+'<div class="wait"><i></i></div>');const r=await post('restart');if(r.error&&!r.down)return failed(r.error);
     await new Promise(r=>setTimeout(r,4000));while(!(await api('state',0,5)).running)await new Promise(r=>setTimeout(r,1500));location.reload();
   };
+  const byItself=u=>button('pill',u.auto?'Turn off automatic updates':'Turn on automatic updates',async()=>{await post(u.auto?'auto-off':'auto-on');was='';look()});
   const look=async()=>{
     const u=await api('update',0,45);if(gone||was=='restart')return;
     if(u.state=='working'){show('working',p('Installing…')+p(u.message||'You can keep using Duskbox while this runs.','small')+'<div class="wait"><i></i></div>',ok('Close'));timer=setTimeout(look,2000)}
     else if(u.state=='done')show('done',p('The new version is ready.')+p(u.message||'Restart Duskbox to start using it. Open apps will close.','small'),button('pill','Restart now',restart),ok('Later'));
     else if(u.state=='failed')failed(u.message);
     else if(u.error)show('error',p(u.error),button('pill','Try again',()=>{was='';return look()}),ok('OK'));
-    else if(u.available)show('new',p(`A new version is ready${u.latest?', from '+u.latest:''}.`)+(u.notes?.length?`<ul class="notes">${u.notes.slice(0,8).map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:'')+(u.current?p(`You have the one from ${u.current}.`,'small'):''),button('pill','Install',install),ok('Not now'));
-    else show('none',p(u.message||'Duskbox is up to date.')+(u.current?p(`This version is from ${u.current}.`,'small'):''),ok('OK'));
+    else if(u.available)show('new',p(`A new version is ready${u.latest?', from '+u.latest:''}.`)+(u.notes?.length?`<ul class="notes">${u.notes.slice(0,8).map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:'')+(u.current?p(`You have the one from ${u.current}.`,'small'):''),button('pill','Install',install),ok('Not now'),byItself(u));
+    else show('none',p(u.message||'Duskbox is up to date.')+(u.current?p(`This version is from ${u.current}.`,'small'):'')+p(u.auto?'New versions install by themselves while nobody uses the TV.':'Automatic updates are off.','small'),ok('OK'),byItself(u));
   };
   show('',p('Checking…'),ok('Close'));acts.append(ok('Close'));pick(acts.firstChild);look();
 }

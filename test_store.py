@@ -150,6 +150,16 @@ class CareTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 care.folder(Path(d) / "drive")
 
+    def test_backup_warnings(self):
+        now = int(system.time.time())
+        good = {"to": "Backup", "ok": True, "message": "", "last": now, "since": 0, "damaged": False}
+        for change, want in (({}, []), ({"ok": False, "message": "Full"}, ["backup"]), ({"last": now - 4 * 86400}, ["backup"]), ({"damaged": True}, ["backup-damaged"])):
+            h = system.Health()
+            with mock.patch.object(system, "backup", lambda: {**good, **change}), mock.patch.object(system, "disks", lambda: []), mock.patch.object(system, "temps", lambda: {}), \
+                    mock.patch.object(system, "restart_pending", lambda: False), mock.patch.object(system, "failing_drives", lambda d: []), mock.patch.object(system, "care", lambda: []):
+                h.step(1000)
+            self.assertEqual([n["id"] for n in h.notices], want)
+
     def test_report_reaches_the_tv(self):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "drives.json"

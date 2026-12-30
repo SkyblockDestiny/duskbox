@@ -690,10 +690,11 @@ class UpdatesTest(TempTest):
         first = self.release("exit 1", "First")
         self.git(self.dir, "clone", "-q", str(self.repo), str(self.source))
         self.put("here/source", f"{self.source}\n"), self.put("here/version", first + "\n"), self.put("here/server.py", "old")
-        for name, new in (("REPO", str(self.repo)), ("log", lambda *a: None), ("starts", lambda folder: (folder / "server.py").read_text() != "broken")):
+        for name, new in (("REPO", str(self.repo)), ("tested", lambda: self.passed or self.git(self.repo, "rev-parse", "HEAD")), ("ROOT_UPDATE", "/nowhere"), ("log", lambda *a: None), ("starts", lambda folder: (folder / "server.py").read_text() != "broken")):
             p = mock.patch.object(system, name, new)
             p.start()
             self.addCleanup(p.stop)
+        self.passed = None
         self.u = system.Updates(self.here, self.dir / "data")
 
     def installer(self, content, code=0):
@@ -710,6 +711,7 @@ class UpdatesTest(TempTest):
         self.assertRegex(got["current"], r"^\d{1,2} [A-Z]\w\w \d{4}$")
 
     def test_saying_why_it_cannot_look(self):
+        self.passed = "0" * 40
         self.repo.rename(self.dir / "moved")
         self.assertIn("internet", self.u.status()["message"])
         (self.here / "source").unlink()
@@ -740,6 +742,51 @@ class UpdatesTest(TempTest):
         (self.here / "source").unlink()
         self.assertIn("installer", self.install()["message"])
         self.assertEqual((self.here / "server.py").read_text(), "old")
+
+    def test_only_tested_versions(self):
+        self.passed = self.git(self.repo, "rev-parse", "HEAD")
+        self.release(self.installer("untested"), "Untested")
+        self.assertFalse(self.u.status()["available"])
+        self.passed = "0" * 40  # not part of the main version
+        self.u.check()
+        self.assertFalse(self.u.info["available"])
+
+    def test_updating_by_itself(self):
+        restarts, on, busy, now = [], True, False, time.monotonic
+        self.u.auto, self.u.busy = lambda: on, lambda: busy
+        act = self.u.act
+        self.u.act = lambda a: restarts.append(a) if a == "restart" else act(a)
+        self.release(self.installer("new"), "Better menus")
+        self.u.check()
+        on = False
+        self.assertIn("ready", self.u.news(now(), unused=True)["title"])
+        on, busy = True, True
+        self.assertIsNone(self.u.news(now(), unused=True))
+        busy = False
+        self.assertIsNone(self.u.news(now(), unused=False))
+        self.assertEqual((self.u.state, (self.here / "server.py").read_text()), ("idle", "old"))
+        self.u.news(now(), unused=True)
+        self.assertTrue(wait_for(lambda: self.u.state == "done", 20))
+        self.u.news(now(), unused=False)
+        self.assertEqual(restarts, [])
+        self.u.news(now(), unused=True)
+        self.assertEqual(restarts, ["restart"])
+        after = system.Updates(self.here, self.dir / "data", auto=lambda: True)
+        after.check()
+        self.assertEqual(after.news(now()), {"title": "Duskbox was updated", "text": "Better menus."})
+
+    def test_a_bad_update_is_not_tried_over_and_over(self):
+        self.u.auto = lambda: True
+        self.release(self.installer("half", 1), "Bad")
+        self.u.check()
+        self.u.news(time.monotonic(), unused=True)
+        self.assertTrue(wait_for(lambda: self.u.state == "failed", 20))
+        with mock.patch.object(self.u, "act") as act:
+            self.assertIn("couldn't", self.u.news(time.monotonic(), unused=True)["title"])
+            act.assert_not_called()
+            self.u.checked += 7 * 3600
+            self.u.news(time.monotonic() + 7 * 3600, unused=True)
+            act.assert_called_with("install")
 
     def test_restart_waits_for_open_apps(self):
         self.u.busy = lambda: True

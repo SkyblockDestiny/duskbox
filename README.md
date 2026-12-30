@@ -41,6 +41,7 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 |---|---|
 | **File sharing** | Shared and private folders for Windows, Mac, iPhone and Android, and Time Machine for Macs |
 | **Safe storage** | Mirrored drives, repair when one breaks, and hourly snapshots to get deleted files back |
+| **Backups** | An encrypted copy every night on another drive or computer, and a warning on the TV if one fails |
 | **Server apps** | Immich for phone photos, Home Assistant, AdGuard Home, Paperless-ngx, Kavita, Mealie and more, installed from the TV |
 | **Ad blocking** | In the browser, and for every device on your Wi-Fi |
 | **Virtual machines** | Run Windows or another Linux beside it, with a web control panel and nightly backups |
@@ -116,7 +117,7 @@ Duskbox is young. This is what is tested, and what isn't yet:
 
 | | |
 |---|---|
-| ✅ **Tested automatically** | A complete install from the USB image on a virtual PC, up to the home screen. File sharing, mirrors with a broken drive, snapshots, server apps, Jellyfin's setup, virtual machine backups, window switching and a simulated controller, all on real Linux |
+| ✅ **Tested automatically** | A complete install from the USB image on a virtual PC, up to the home screen. File sharing, mirrors with a broken drive, snapshots, backups and getting files back, server apps, Jellyfin's setup, virtual machine backups, window switching and a simulated controller, all on real Linux |
 | 🧪 **Built, but not yet tried on real hardware** | A physical PC and TV, 4K and HDR, the NVIDIA driver, real controllers, Bluetooth, casting, games, and signed-in streaming services |
 | ❌ **Can't work** | Fortnite, whose anti-cheat refuses this kind of system, and casting from the Netflix or Disney+ app, which needs a device certified by Google |
 
@@ -153,7 +154,7 @@ Open the control panel, then **Settings**:
 - **File sharing:** shows how to open the shared folders from your other devices. `bash nas.sh` also adds drives, mirrors, people and Time Machine: see the [guide](docs/INSTALL.md#5-share-files-at-home).
 - **Cast to this TV:** how to send things here from each kind of phone.
 - **Virtual machines:** start, stop and open them on the TV. Set them up with `bash vm.sh setup`.
-- **Updates:** see what's new and install it. Duskbox looks for updates on GitHub twice a day.
+- **Updates:** Duskbox updates itself while nobody uses the TV, and tells you what changed. It only installs versions that passed every test on GitHub, and goes back to the old one if something goes wrong. You can turn this off.
 - **Your own wallpapers:** put pictures in `Pictures/Duskbox`, then choose Your photos under Wallpaper.
 
 The control panel also has a sleep timer, what's playing, and a switch between sound outputs.
@@ -202,6 +203,7 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `adblock.sh` | The browser's ad blocker, uBlock Origin Lite |
 | `duskbox` | The terminal command: `duskbox doctor` checks your setup and explains what to fix |
 | `nas.sh`, `nas-care` | File sharing, drives, mirrors and people; hourly snapshots and drive checks |
+| `backup.sh` | Encrypted nightly backups with restic, and getting files back |
 | `vm.sh`, `vm-backup.sh`, `machines.py` | Virtual machines, containers and their backups |
 | `controller/` | Chrome extension that adds TV navigation to streaming sites. It sends nothing anywhere |
 | `install.sh` | Sets up Debian |

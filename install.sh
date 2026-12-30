@@ -286,15 +286,17 @@ S
   sudo docker compose -f "$dir/compose.yaml" up -d ||
     warn "Jellyfin didn't start. Restart the PC and run this setup again."
 }
-# Two small root-owned tools the TV may run without a password: server apps from apps.sh's list, and the browser's ad blocker
+# Small root-owned tools the TV may run without a password: server apps from apps.sh's list, the browser's ad blocker, and updating these tools
 tv_tools() {
   local first="" rule
   [ -f /usr/local/sbin/duskbox-adblock ] || first=1
   sudo install -m755 "$here/apps.sh" /usr/local/sbin/duskbox-apps
   sudo install -m755 "$here/adblock.sh" /usr/local/sbin/duskbox-adblock
   if [ -n "$first" ] || [ "$(/usr/local/sbin/duskbox-adblock status)" = on ]; then sudo /usr/local/sbin/duskbox-adblock on; fi   # stays off if you turned it off
+  if [ -f /usr/local/sbin/duskbox-backup ]; then sudo install -m755 "$here/backup.sh" /usr/local/sbin/duskbox-backup; fi   # only where backups are in use
+  sudo install -m755 "$here/root-update" /usr/local/sbin/duskbox-root-update   # keeps these tools up to date too
   rule=$(mktemp)
-  echo "$USER ALL=(root) NOPASSWD: /usr/local/sbin/duskbox-apps, /usr/local/sbin/duskbox-adblock" > "$rule"
+  echo "$USER ALL=(root) NOPASSWD: /usr/local/sbin/duskbox-apps, /usr/local/sbin/duskbox-adblock, /usr/local/sbin/duskbox-root-update \"\"" > "$rule"
   sudo visudo -cqf "$rule" && sudo install -m440 "$rule" /etc/sudoers.d/duskbox-apps
   rm "$rule"
 }
@@ -506,6 +508,8 @@ S
   else echo "  3. To share folders later, type: bash $folder/nas.sh setup"; fi
   cat <<S
   4. Only if you want to reach this PC when you're away: sudo tailscale up
+  5. To back up your files every night, to a second drive or another computer:
+     bash $folder/backup.sh setup
 
   If anything seems off, type: duskbox doctor
 S

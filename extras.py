@@ -6,7 +6,7 @@ from machines import Machines
 from store import Store
 from bluetooth import Bluetooth
 from steam import Games
-from system import care, Health, Updates, quiet
+from system import backup, care, Health, Updates, quiet
 
 
 def fetch(url, body=None, headers=None, timeout=8, raw=False):
@@ -311,7 +311,7 @@ class Extras:
         self.machines = Machines()
         self.store = Store(hub, self.settings)
         self.steam, self.bt = Games(), Bluetooth()
-        self.updates = Updates(Path(__file__).resolve().parent, busy=lambda: bool(hub.running))
+        self.updates = Updates(Path(__file__).resolve().parent, busy=lambda: bool(hub.running), auto=lambda: self.settings.get("autoupdate") is not False)
         has_server = lambda: bool(self.jellyfin.login) or (Path.home() / "server/jellyfin/compose.yaml").exists()
         self.health = Health(self.jellyfin.url, has_server, self.updates)
         self.demo_state = {"on": True, "level": 45, "muted": False, "out": 0}
@@ -414,7 +414,8 @@ class Extras:
         folders = [("Shared", 420), ("Media", 420), ("Drives/Films", 3100)] if self.hub.demo else self.folders() if on else []
         return {"on": on, "host": "duskbox" if self.hub.demo else socket.gethostname(), "login": "family",
                 "folders": [{"name": n, "free": f} for n, f in folders],
-                "drives": [{"name": "Films", "mirror": True, "missing": False, "errors": 0, "snapshots": 31, "newest": int(time.time()) - 1500}] if self.hub.demo else care()}
+                "drives": [{"name": "Films", "mirror": True, "missing": False, "errors": 0, "snapshots": 31, "newest": int(time.time()) - 1500}] if self.hub.demo else care(),
+                "backup": {"to": "Backup", "ok": True, "last": int(time.time()) - 5 * 3600} if self.hub.demo else backup()}
 
     @staticmethod
     def folders(home=None):
@@ -447,7 +448,7 @@ class Extras:
     def update(self):
         if self.hub.demo:
             return {"current": "29 Dec 2026", "latest": "2 Jan 2027", "available": True, "notes": ["Steam games on the home screen", "Pair controllers from the couch"],
-                    "state": self.demo_state.get("update", "idle"), "message": ""}
+                    "state": self.demo_state.get("update", "idle"), "message": "", "auto": self.settings.get("autoupdate") is not False}
         return self.updates.status()
 
     def get(self, path, query):
@@ -580,6 +581,9 @@ class Extras:
                     self.demo_state.setdefault("bluetooth", {})[body.get("id")] = changes[act]
                 return {"ok": True}
             return self.bt.act(act, body.get("id"))
+        if path == "update" and act in ("auto-on", "auto-off"):
+            self.settings.set("autoupdate", act == "auto-on")
+            return {"ok": True}
         if path == "update":  # install, restart
             if self.hub.demo:
                 self.demo_state["update"] = "done" if act == "install" else "idle"

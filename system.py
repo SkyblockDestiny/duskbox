@@ -5,6 +5,8 @@ from pathlib import Path
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "duskbox-data"
 REPO = "https://github.com/SkyblockDestiny/duskbox.git"
 SERVICE = "duskbox.service"
+TESTED = "https://api.github.com/repos/SkyblockDestiny/duskbox/actions/workflows/check.yml/runs?branch=main&event=push&status=success&per_page=1"
+ROOT_UPDATE = "/usr/local/sbin/duskbox-root-update"
 
 
 def log(*a):
@@ -135,6 +137,15 @@ def care(path=Path("/run/duskbox/drives.json")):
         return []
 
 
+def backup(path=Path("/run/duskbox/backup.json")):
+    """What backup.sh last reported, or nothing while backups are off"""
+    try:
+        b = json.loads(path.read_text())
+        return {"to": str(b["to"]), "ok": bool(b["ok"]), "message": str(b["message"]), "last": int(b["last"]), "since": int(b["since"]), "damaged": bool(b["damaged"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def failing_drives(mounted, ext4=Path("/sys/fs/ext4")):
     """Names of drives with errors: from the filesystem itself, and from UDisks, which reads SMART data for us"""
     names = {os.path.basename(os.path.realpath(d["dev"])): d["name"] for d in mounted}
@@ -212,8 +223,17 @@ class Health:
                     out.append({"id": f"mirror-{d['name']}", "title": "A mirrored drive is missing", "text": f"{d['name']} still works, but with one drive. Replace the broken one soon: bash nas.sh replace-drive"})
                 elif d["errors"]:
                     out.append({"id": f"care-{d['name']}", "title": "A drive is reporting errors", "text": f"Copy anything important off {d['name']} soon, and think about replacing the drive."})
-            if self.updates and self.updates.news(now):
-                out.append({"id": "update", "title": "A Duskbox update is ready", "text": "You can install it from Settings."})
+            b = self.every("backup", 600, backup, now)
+            if b and b["damaged"]:
+                out.append({"id": "backup-damaged", "title": "Your backup may be damaged", "text": f"The monthly check found a problem with the backup on {b['to']}. Look at it soon: bash backup.sh status"})
+            if b and not b["ok"]:
+                out.append({"id": "backup", "title": "The last backup didn't work", "text": b["message"]})
+            elif b and time.time() - max(b["last"], b["since"]) > 3 * 86400:
+                out.append({"id": "backup", "title": "No new backup for 3 days", "text": f"Check that {b['to']} is connected, then run: bash backup.sh now"})
+            # The page asks for news every few seconds, except while the screensaver is on
+            told = self.updates and self.updates.news(now, unused=now - self.asked > 180)
+            if told:
+                out.append({"id": "update", **told})
         self.notices = out
 
     def warm(self, now_temps, now):
@@ -272,9 +292,23 @@ def starts(folder):
         p.wait()
 
 
+def tested():
+    """The newest version that passed every check on GitHub, or None"""
+    try:
+        req = urllib.request.Request(TESTED, headers={"User-Agent": "Duskbox"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            sha = json.load(r)["workflow_runs"][0]["head_sha"]
+        return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return None
+
+
 class Updates:
-    def __init__(self, here, data=DATA, busy=lambda: False):
-        self.here, self.data, self.busy = here, data, busy
+    EVERY, REST = 15 * 60, 6 * 3600  # how often to look, and how long to wait after an update that didn't work
+
+    def __init__(self, here, data=DATA, busy=lambda: False, auto=lambda: False):
+        self.here, self.data, self.busy, self.auto = here, data, busy, auto
+        self.target, self.wait_until = None, 0
         self.lock, self.state, self.message = threading.Lock(), "idle", ""
         self.checked, self.checking = None, None
         self.info = {"current": "", "latest": "", "available": False, "notes": []}
@@ -313,14 +347,17 @@ class Updates:
         self.checked = time.monotonic()
         problem = self.trouble(changes=False)
         if not problem:
-            if self.git("fetch", "--quiet", "origin", "main", timeout=60) is None:
+            new = tested()
+            if not new or self.git("fetch", "--quiet", "origin", "main", timeout=60) is None:
                 problem = "Couldn't look for updates. Check the internet connection."
+            else:  # only what is really part of the main version
+                self.target = new if self.git("merge-base", "--is-ancestor", new, "refs/remotes/origin/main") is not None else None
             self.compare()
         if self.state == "idle":
             self.message = problem
 
     def compare(self):
-        new, m = self.git("rev-parse", "refs/remotes/origin/main"), re.match(r"[0-9a-f]{7,40}\b", text(self.here / "version"))
+        new, m = self.target, re.match(r"[0-9a-f]{7,40}\b", text(self.here / "version"))
         now = self.git("rev-parse", "--verify", "--quiet", (m[0] if m else "HEAD") + "^{commit}")
         if not new:
             return
@@ -342,16 +379,31 @@ class Updates:
             t = self.checking
         t.join(wait)
 
-    def news(self, now):
-        """For the notices: checks by itself twice a day"""
-        if self.checked is None or now - self.checked > 12 * 3600:
+    def news(self, now, unused=False):
+        """Looks for updates now and then. With automatic updates on, it also installs them while nobody uses the TV. Returns what to tell the owner"""
+        if self.checked is None or now - self.checked > self.EVERY:
             self.look()
-        return self.info["available"] and self.state != "done"
+        elif self.auto() and unused and not self.busy():
+            if self.state == "done":
+                self.act("restart")
+            elif self.info["available"] and self.state != "working" and now >= self.wait_until:
+                self.act("install")
+        if self.auto() and self.wait_until > now:
+            return {"title": "Duskbox couldn't update itself", "text": self.message or "The old version is still in use. It tries again later."}
+        if not self.auto() and self.info["available"] and self.state != "done":
+            return {"title": "A Duskbox update is ready", "text": "You can install it from Settings."}
+        try:
+            last = json.loads((self.data / "updated.json").read_text())
+            if self.state != "done" and time.time() - last["at"] < 86400:
+                return {"title": "Duskbox was updated", "text": ". ".join(last["notes"][:3]) + "."}
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return None
 
     def status(self):
         if self.checked is None or time.monotonic() - self.checked > 600:
             self.look(6)  # usually long enough for the first answer to be the real one
-        return {**self.info, "state": self.state, "message": self.message}
+        return {**self.info, "state": self.state, "message": self.message, "auto": self.auto()}
 
     def act(self, action):
         if action == "restart":
@@ -371,6 +423,7 @@ class Updates:
         return {"ok": True}
 
     def install(self):
+        notes = self.info["notes"]
         try:
             problem = self.trouble() or self.replace()
         except Exception as err:
@@ -381,11 +434,20 @@ class Updates:
         except Exception as err:
             log(f"update check failed: {err!r}")
         self.checked = time.monotonic()
+        self.wait_until = self.checked + self.REST if problem else 0
+        if not problem:
+            try:
+                (self.data / "updated.json").write_text(json.dumps({"at": time.time(), "notes": notes or ["The newest version is installed"]}))
+            except OSError as err:
+                log(f"update: {err}")
+            if Path(ROOT_UPDATE).exists():  # the tools that run as root update themselves, from their own copy
+                quiet("sudo", "-n", ROOT_UPDATE, timeout=600)
         self.message = problem or "The update is installed. Restart Duskbox to use it."
         self.state = "failed" if problem else "done"
 
     def replace(self):
-        if self.git("pull", "--ff-only", "--quiet", "origin", "main", timeout=180) is None:
+        self.check()  # there may be a newer one by now
+        if not self.target or self.git("merge", "--ff-only", "--quiet", self.target, timeout=180) is None:
             return "Couldn't download the update. Check the internet connection and try again."
         source, saved = Path(text(self.here / "source")), self.data / "previous"
         shutil.rmtree(saved, ignore_errors=True)
