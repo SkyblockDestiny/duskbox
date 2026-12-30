@@ -68,7 +68,7 @@ class RecoverTest(unittest.TestCase):
         self.assertIn("error", self.r.put("drive:Films", self.at, ""))
 
     def test_a_full_drive_changes_nothing(self):
-        with mock.patch.object(recover.shutil, "disk_usage", lambda d: mock.Mock(free=10)):
+        with mock.patch.object(recover.shutil, "disk_usage", lambda d: mock.Mock(free=10, total=1000)):
             self.put("drive:Films", self.at, "Trips")
         self.assertEqual(self.r.status()["state"], "failed")
         self.assertIn("space", self.r.status()["message"])

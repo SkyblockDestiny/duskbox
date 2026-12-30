@@ -132,7 +132,8 @@ class Recover:
             above = live.parent
             while not above.exists():
                 above = above.parent
-            if shutil.disk_usage(above).free < size + 10**9:
+            room = shutil.disk_usage(above)
+            if room.free < size + min(10**9, room.total // 50):  # and a little to spare
                 raise Wrong("There isn't enough free space to put it back.")
             live.parent.mkdir(parents=True, exist_ok=True)
             to = self.free_name(live, at)
