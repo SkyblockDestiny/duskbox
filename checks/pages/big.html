@@ -1,0 +1,2 @@
+<!DOCTYPE html><title>A huge page</title><link rel="stylesheet" href="page.css"><main></main>
+<script>document.querySelector('main').innerHTML = Array.from({length: 1500}, (_, r) => '<div class="line" style="margin:10px 0">' + Array.from({length: 20}, (_, c) => `<div><span><a class="card" id="r${r}c${c}" href="#">${r} ${c}</a></span></div>`).join('') + '</div>').join('');</script>

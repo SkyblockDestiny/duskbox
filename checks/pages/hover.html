@@ -1,0 +1,12 @@
+<!DOCTYPE html><title>Controls that need a pointer</title><link rel="stylesheet" href="page.css">
+<style>.item { position: relative; width: 200px } .extra { display: none } .item:hover .extra { display: block; position: absolute; left: 10px; bottom: 10px }
+.faint { opacity: 0 } .item:hover .faint { opacity: 1 }</style>
+<main><div class="line">
+  <div class="item"><a class="card" id="one" href="#">CSS</a><button class="extra" id="add">Add to list</button></div>
+  <div class="item" id="script"><a class="card" id="two" href="#">Script</a></div>
+  <div class="item"><a class="card" id="three" href="#">Faint</a><button class="faint" id="faint">Remove it</button></div>
+</div></main>
+<script>
+script.onmouseenter = () => script.insertAdjacentHTML('beforeend', '<button id="late" style="position:absolute;left:10px;top:10px">Trailer</button>');
+script.onmouseleave = () => document.getElementById('late').remove();
+</script>

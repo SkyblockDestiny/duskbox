@@ -1,0 +1,7 @@
+<!DOCTYPE html><title>Shadow roots</title><link rel="stylesheet" href="page.css">
+<main><div class="line"><a class="card" id="plain" href="#">Plain</a><x-card></x-card><div id="host"></div></div></main>
+<script>
+const css = '<style>a{display:grid;width:200px;height:120px;background:#345;color:#fff}</style>';
+customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({mode: 'open'}).innerHTML = css + '<a id="inner" href="#">Custom</a>'; } });
+host.attachShadow({mode: 'open'}).innerHTML = css + '<a id="div" href="#">In a div</a>';
+</script>
