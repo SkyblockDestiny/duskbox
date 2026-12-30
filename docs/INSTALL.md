@@ -1,40 +1,76 @@
 # Install Duskbox
 
-From an empty PC to the home screen. You need a USB stick (2 GB or more, **it will be erased**), a keyboard, an internet cable if possible, and your phone.
+From an empty PC to the home screen. You don't need to know Linux. You need:
 
-## 1. Make the Debian USB stick
+- a USB stick of 2 GB or more. **Everything on it will be erased**
+- a keyboard, for the setup only
+- an internet cable to your router if possible. Wi-Fi can work too
+- another computer to make the USB stick, and your phone
+
+**The drive you choose in the new PC is erased too.** Copy anything you want to keep first.
+
+## 1. Make the USB stick
 
 On any computer:
 
-1. Download Debian 13 from [debian.org/download](https://www.debian.org/download). The file ends in `amd64-netinst.iso`.
-2. Get [balenaEtcher](https://etcher.balena.io), open it, pick the Debian file, pick the USB stick, and press **Flash**.
+1. Download **duskbox.iso** from the [download page](https://github.com/SkyblockDestiny/duskbox/releases/tag/usb-image). It is Debian, the Linux system underneath, with Duskbox added.
+2. Get [balenaEtcher](https://etcher.balena.io) and open it.
+3. Pick the file you downloaded, pick the USB stick, and press **Flash**.
 
-## 2. Set up the BIOS
+## 2. Change four settings in the BIOS
 
-Turn the new PC on while tapping **Delete**, then set:
+The BIOS is the PC's own settings screen. Turn the new PC on while tapping **Delete**, and look for these. The names differ a little on each PC.
 
 | Setting | Value | Why |
 |---|---|---|
 | Secure Boot | Off | The NVIDIA driver needs this |
 | Integrated graphics | On | Jellyfin uses it, leaving the graphics card free for games |
-| EXPO | On | Runs the RAM at its full 6000 MHz |
-| Restore on AC power loss | On | The server comes back after a power cut |
+| EXPO | On | Runs the memory at its full speed |
+| Restore on AC power loss | On | The PC comes back after a power cut |
 
-Plug the TV into the **graphics card**, not the motherboard.
+Save and exit, usually with **F10**. Plug the TV into the **graphics card**, not the motherboard.
 
-## 3. Install Debian
+## 3. Install
 
-Start from the USB stick (usually **F8, F11 or F12** for the boot menu) and choose **Install**. The defaults are fine except:
+### Part one: Debian
+
+1. Put the USB stick in and turn the PC on while tapping the key for the boot menu, usually **F8, F11 or F12**. Choose the USB stick.
+2. **Install Duskbox** is already selected. Press **Enter**.
+3. Answer its questions: your language, your Wi-Fi if you don't use a cable, a name and a password. **Write the user name and password down.** You need them in part two.
+4. When it asks about the drive, choose **Guided - use entire disk**, then the right drive. Check its name and size, because **that drive is erased**. The last question asks if it may write the changes. Only there choose **Yes**.
+5. When it says it's done, take the USB stick out and let it restart.
+
+### Part two: Duskbox
+
+You now see only text. That's how it should look.
+
+1. Type your user name and press **Enter**, then your password and press **Enter**. Nothing shows while you type a password.
+2. Press **Enter** to start. If there is no internet yet, it explains how to connect.
+3. Answer the questions. Just pressing Enter picks the suggested answer.
+
+   | Question | What it means | Suggested |
+   |---|---|---|
+   | Shared folders | Phones and computers at home can open and save files on this PC. You choose a password | Yes |
+   | Films and shows | You choose a password for Jellyfin, which plays your own films | A different password |
+   | Steam | For PC games. Steam shows its maker's agreement when you make an account | Yes |
+   | Virtual machines | Runs other systems, such as Windows, in a window. Most people don't need it | No |
+
+4. Check the list of your choices and press **Enter**. Nothing is changed before this. Then type the password you sign in with once more.
+5. Wait. It shows which step it's at, and a counter that keeps moving. The downloads are big, so on a slow connection this can take more than an hour.
+6. At the end it shows **this PC's address**. Write it down, then press **Enter** to restart. The home screen opens by itself.
+
+If it stops with a problem, it says what to do. Running it again is safe, and it continues with what is missing.
+
+<details>
+<summary><b>Or start from plain Debian</b></summary>
+
+Use the `amd64-netinst.iso` from [debian.org/download](https://www.debian.org/download) and choose **Install**. The defaults are fine except:
 
 - **Root password:** leave it **empty**. This gives your own user permission to install things.
-- **Partitioning:** "Guided - use entire disk". This erases that disk.
+- **Partitioning:** "Guided - use entire disk" and "All files in one partition". This erases that disk.
 - **Software selection:** untick everything except **SSH server** and **standard system utilities**.
 
-When it restarts, remove the stick and sign in. You'll see only text, which is right.
-
-## 4. Install Duskbox
-
-Type these one at a time:
+After the restart, sign in and type these one at a time:
 
 ```bash
 sudo apt update && sudo apt install -y git
@@ -45,22 +81,18 @@ git clone https://github.com/SkyblockDestiny/duskbox.git
 ```
 
 ```bash
-cd duskbox && bash install.sh
+bash ~/duskbox/install.sh
 ```
 
-Answer `y`, choose a password for shared files, and accept Steam's licence if it asks. When it finishes:
+Then continue with step 3 of part two. Use a cable, because plain Debian has no simple way to change the Wi-Fi from here.
 
-```bash
-sudo reboot
-```
+</details>
 
-The home screen opens by itself.
+## 4. Finish setting up
 
-## 5. Finish setting up
-
-1. **Jellyfin, straight away:** on any device at home, open `http://<pc address>:8096`. The address is in the control panel under Server. The first person to open it becomes its admin.
+1. **Jellyfin:** open `http://<pc address>:8096` on any device at home and sign in with your user name and the Jellyfin password you chose. The installer showed the address at the end, and the control panel shows it under Server. If the page asks you to set it up instead, do that straight away, because the first person to open it becomes its admin.
 2. **Picture:** Settings > Display. Choose 3840x2160 at 60 Hz and turn on HDR. Turn on your TV's enhanced HDMI mode for that port too.
-3. **Jellyfin video conversion:** Dashboard > Playback > VAAPI, then pick the AMD device. `ls -l /dev/dri/by-path` shows which `renderD` number is which graphics chip.
+3. **Jellyfin video conversion:** already on for AMD graphics. To check or change it: Dashboard > Playback > VAAPI, then pick the AMD device. `ls -l /dev/dri/by-path` shows which `renderD` number is which graphics chip.
 4. **Continue watching:** in the control panel, open Settings > Jellyfin account and enter the code it shows in Jellyfin under your profile > Quick Connect.
 5. **Phone remote:** Settings > Phone remote, then scan the code with your phone.
 6. **Streaming apps:** open each one and sign in. Press **Y** for the on-screen keyboard, or use a real one.
@@ -68,7 +100,7 @@ The home screen opens by itself.
 
 The first start also walks you through the controls. You can skip it.
 
-## 6. Share files at home
+## 5. Share files at home
 
 The PC has three shared folders: **Shared** for anything, **Media** for Jellyfin, and **Drives** for extra disks. Sign in as **family** with the password you chose.
 
@@ -97,19 +129,37 @@ Mirrors and snapshots don't help against fire, theft or a power surge. Keep a co
 
 ### Add apps
 
-On the TV, open **More apps > Get apps**. **Apps for the TV** come from [Flathub](https://flathub.org) and get their own tile. **Apps for the server** run in the background for all your devices.
+On the TV, open **More apps > Get apps**. Pick a category or search. Apps come from [Flathub](https://flathub.org) and get their own tile under More apps. The ones under **For the server** run in the background for all your devices.
 
-In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add homeassistant` installs one. Open each new app soon after adding it, because whoever opens it first chooses its password.
+In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add homeassistant` installs one. For most apps Duskbox makes the first account, and the TV shows its name and password. Open Home Assistant, Navidrome, Audiobookshelf and Uptime Kuma soon after adding them, because whoever opens those first chooses the password.
 
 | Name | What it does |
 |---|---|
+| `adguard` | Blocks ads and trackers for every device on your Wi-Fi |
 | `homeassistant` | Lights, plugs, sensors and other smart home things |
+| `immich` | Backs up the photos on your phones, into Media > Phone photos |
+| `paperless` | Scans and letters you can search. Put files in Shared > Paperless inbox |
+| `mealie` | Recipes, meal plans and shopping lists |
+| `kavita` | Books and comics, from Media > Books and Media > Comics |
+| `stirlingpdf` | Merges, splits, signs and converts PDFs. Uses 1 to 3 GB of memory |
+| `freshrss` | News from the sites you choose |
+| `linkding` | Your bookmarks in one place |
 | `navidrome` | Your own music, streamed to your phone |
 | `audiobookshelf` | Audiobooks and podcasts |
 | `syncthing` | Keeps folders the same on your devices |
 | `uptimekuma` | Tells you when a website or device is down |
 
 Control panel > Server on the TV shows whether they're running.
+
+Look at your photos in Media > Phone photos, but don't move, rename or delete them there: Immich loses track of them. Delete them in Immich instead. Paperless removes files from its inbox once it has taken them in. Kavita wants a folder for each book or series. Removing an app keeps its data and password.
+
+### Block ads on your whole network
+
+1. On the TV, open **More apps > Get apps > For the server > AdGuard Home** and install it.
+2. In your router's settings, reserve this PC's address, so it never changes.
+3. Set the router's **DNS server** to that address. The TV shows it, along with AdGuard's password.
+
+While the PC is off, devices that use it have no internet. Setting the router's DNS back to automatic undoes everything. It can't block ads that come from the same servers as the videos, such as YouTube's and most in streaming apps.
 
 ### Cast from your phone
 
@@ -120,7 +170,7 @@ Control panel > Server on the TV shows whether they're running.
 
 Netflix, Disney+ and similar only cast to devices Google has approved, which a home-built PC can't be.
 
-## 7. Virtual machines and containers
+## 6. Virtual machines and containers
 
 If you know Proxmox, this covers the same everyday jobs, but beside the TV interface instead of in place of it. If you skipped it during the install:
 
@@ -140,7 +190,7 @@ With 16 GB of memory, plan on one or two small machines while you also play game
 
 Not included from Proxmox: clusters of several PCs, moving running machines between PCs, and ZFS.
 
-## 8. Reach it from elsewhere
+## 7. Reach it from elsewhere
 
 - **Anywhere:** run `sudo tailscale up`, sign in, and install [Tailscale](https://tailscale.com/download) on your other devices. Don't open ports on your router.
 - **Terminal:** `ssh you@<pc address>`
@@ -185,7 +235,9 @@ duskbox doctor
 
 | Problem | Try |
 |---|---|
-| The installer stopped | Read the last lines, then run `bash install.sh` again. Repeating it is safe |
+| The installer stopped | Do what it says on the screen, then run `bash ~/duskbox/install.sh` again. Repeating it is safe |
+| It stops at the same step again | `tail -n 30 ~/duskbox-install.log` shows the reason at the end |
+| No internet during the setup | Use a cable, or run `sudo nmtui connect` and choose your Wi-Fi |
 | Black screen after restarting | Press Ctrl + Alt + F3, sign in, run `nvidia-smi`. If that fails, check that Secure Boot is off |
 | The home screen doesn't appear | `journalctl --user -u duskbox` |
 | An app doesn't open | `tail ~/.local/share/duskbox-data/apps.log` |
