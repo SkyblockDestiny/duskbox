@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Turns a minimal Debian 13 install into the Duskbox PC. Safe to run again, for example to update.
 #   ./install.sh            everything
+#   ./install.sh --yes      everything, without asking anything
 #   ./install.sh --ui-only  only update the TV interface (add --no-root to do it without sudo, as the in-app updater does)
 set -Eeuo pipefail
 trap 'echo; echo "Stopped at line $LINENO. Fix the problem above and run this again; finished steps are safe to repeat." >&2' ERR
@@ -219,11 +220,12 @@ configure_system() {
 
 main() {
   check_system
-  local arg only="" no_root=""
+  local arg only="" no_root="" unattended=""
   for arg in "$@"; do
     case "$arg" in
       --ui-only) only=1 ;;
       --no-root) no_root=1 ;;
+      --yes) unattended=1 ;;   # no questions, and without the optional parts
       *) die "Unknown option: $arg" ;;
     esac
   done
@@ -238,17 +240,21 @@ This sets up Duskbox for the user "$USER":
 
 It is meant for a fresh Debian 13 install.
 S
-  read -rp "Continue? [y/N] " yes
-  [[ "$yes" =~ ^[Yy] ]] || exit 0
-  # Asked now, so the rest can run by itself
-  local password=""
-  read -rp "Share folders with your other devices at home? [Y/n] " yes
+  local yes password="" machines=""
+  if [ -n "$unattended" ]; then
+    export DEBIAN_FRONTEND=noninteractive
+    yes=n
+  else
+    read -rp "Continue? [y/N] " yes
+    [[ "$yes" =~ ^[Yy] ]] || exit 0
+    # Asked now, so the rest can run by itself
+    read -rp "Share folders with your other devices at home? [Y/n] " yes
+    read -rp "Add virtual machines and a web control panel, like Proxmox? You can also do this later. [y/N] " machines
+  fi
   if [[ ! "$yes" =~ ^[Nn] ]]; then
     source "$here/nas.sh"
     ask_password
   fi
-  local machines
-  read -rp "Add virtual machines and a web control panel, like Proxmox? You can also do this later. [y/N] " machines
   install_base; install_nvidia; install_apps; install_server; install_remote; install_ui; configure_system
   if [ -n "$password" ]; then printf '%s\n' "$password" | bash "$here/nas.sh" setup --password-stdin; fi
   if [[ "$machines" =~ ^[Yy] ]]; then bash "$here/vm.sh" setup; fi
