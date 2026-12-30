@@ -1,1 +1,13 @@
-{}
+{
+  "manifest_version": 3,
+  "name": "Duskbox controller",
+  "description": "TV-style controller navigation for streaming sites. Runs only in full-screen Duskbox apps and sends nothing anywhere.",
+  "version": "1.0",
+  "minimum_chrome_version": "120",
+  "permissions": ["scripting"],
+  "host_permissions": ["https://*/*"],
+  "background": {"service_worker": "background.js"},
+  "content_scripts": [
+    {"matches": ["https://*/*"], "js": ["navigate.js"], "run_at": "document_start", "all_frames": true, "match_about_blank": true}
+  ]
+}
