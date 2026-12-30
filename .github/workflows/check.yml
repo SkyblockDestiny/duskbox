@@ -10,7 +10,8 @@ jobs:
       - uses: actions/checkout@v5
       - run: python3 -m unittest -v
       - run: for f in features.js ambient.js controller/navigate.js controller/background.js; do node --check $f; done
-      - run: shellcheck -S warning -e SC1091 install.sh nas.sh vm.sh vm-backup.sh apps.sh duskbox iso/build.sh checks/nas.sh checks/vm.sh checks/apps.sh checks/drives.sh iso/late.sh adblock.sh checks/jellyfin.sh
+      - run: shellcheck -S warning -e SC1091 install.sh nas.sh vm.sh vm-backup.sh apps.sh duskbox iso/build.sh checks/nas.sh checks/vm.sh checks/apps.sh checks/drives.sh iso/late.sh adblock.sh checks/jellyfin.sh checks/installer.sh
+      - run: bash checks/installer.sh
       - run: python3 -m py_compile nas-care
 
   debian-packages:
@@ -54,7 +55,7 @@ jobs:
           sudo sh adblock.sh on
           xvfb-run -a google-chrome-stable --no-first-run --no-sandbox --remote-debugging-port=9333 --user-data-dir="$RUNNER_TEMP/ads" about:blank >/dev/null 2>&1 &
           sleep 8
-          node checks/adblock.mjs 9333
+          node checks/adblock.mjs 9333 || { ls "$RUNNER_TEMP"/ads/*/Extensions; exit 1; }
 
   controller:
     name: Pretend controller on Linux
@@ -100,12 +101,20 @@ jobs:
       - run: sudo apt-get update && DEBIAN_FRONTEND=noninteractive bash checks/vm.sh
 
   server-apps:
-    name: Server apps
+    name: Server apps (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: small
+            apps: navidrome audiobookshelf syncthing uptimekuma homeassistant adguard kavita freshrss linkding
+          - part: big
+            apps: immich paperless mealie stirlingpdf
     steps:
       - uses: actions/checkout@v5
-      - run: bash checks/apps.sh
+      - run: bash checks/apps.sh ${{ matrix.apps }}
 
   drives:
     name: Mirrors, snapshots, people and Time Machine
@@ -122,3 +131,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash checks/jellyfin.sh
+
+  navigation:
+    name: TV navigation in Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: {node-version: 22}
+      - run: node checks/navigate.mjs
