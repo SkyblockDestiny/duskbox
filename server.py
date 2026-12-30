@@ -183,7 +183,7 @@ class Hub:
         self.turn, self.wanted = threading.Lock(), None
         self.windows, self.home_at = None, None  # [(pid, class)], or None if KWin isn't telling us; when home became the active window
         self.gaming = False  # a game that an app such as the Epic launcher started is the active window
-        self.pins = {}
+        self.pins, self.later = {}, {}  # later: the game that an app opens with, once it has closed and starts again
         self.guard = None  # the profiles, which say what may be opened now and where web apps keep their sign-ins
         self.extra, self.given = lambda app_id: {}, {}  # what to add to a program's environment, and what the running ones got
         self.nudge = threading.Event()
@@ -270,7 +270,7 @@ class Hub:
 
     # ---------- opening and closing ----------
     def open(self, app_id, link=""):
-        """link: something to hand to the program, such as steam://rungameid/220"""
+        """link: something to hand to the program, such as steam://rungameid/220. A list of words is for a program that only listens when it starts"""
         with self.lock:
             app = self.apps.get(app_id)
             if not app:
@@ -295,13 +295,13 @@ class Hub:
                 if not app:
                     return {"error": "That app isn't set up."}
             self.error, self.home_at = "", None
-            if app.get("action") == "store":
+            if app.get("action") in ("store", "games"):
                 return {"error": "Open that on the TV."}
             if app.get("action") == "desktop":
                 self.front = app_id
             else:
                 if self.closing.get(app_id) is not None:  # check() opens it as soon as it has gone
-                    self.closing[app_id], self.front = True, app_id
+                    self.closing[app_id], self.front, self.later[app_id] = True, app_id, link
                     self.changed()
                     return told
                 now, proc, pids = time.monotonic(), self.running.get(app_id), self.pids(app_id)
@@ -309,10 +309,17 @@ class Hub:
                     self.signal(app_id, signal.SIGKILL)
                     pids = set()
                 own = self.own(app_id, pids) if proc else []
+                if isinstance(link, list) and (pids or own):  # AllGames asked first whether it may close
+                    self.close(app_id)
+                    if app_id not in self.closing:
+                        return {"error": f"{app['name']} is still open. Close it first."}
+                    self.closing[app_id], self.front, self.later[app_id] = True, app_id, link
+                    self.changed()
+                    return told
                 try:
                     if not pids and not own:
                         env = self.extra(app_id)
-                        self.running[app_id] = self.spawn(app_command(app, self.guard and self.guard.web()) + ([link] if link else []), env)
+                        self.running[app_id] = self.spawn(app_command(app, self.guard and self.guard.web()) + (link if isinstance(link, list) else [link] if link else []), env)
                         self.given[app_id] = env
                         self.started[app_id] = now
                         self.seen.pop(app_id, None)
@@ -464,7 +471,7 @@ class Hub:
                     self.error = f"{self.apps[app_id]['name']} stopped unexpectedly."
             if self.front and not again:
                 leave = leave or self.strayed(now)
-        if again and "error" in self.open(again):
+        if again and "error" in self.open(again, self.later.pop(again, "")):
             leave = True
         if leave:
             self.home()
@@ -593,7 +600,8 @@ class Stats:
 
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/features.js": ("features.js", "text/javascript; charset=utf-8"),
          "/alerts.js": ("alerts.js", "text/javascript; charset=utf-8"), "/profiles.js": ("profiles.js", "text/javascript; charset=utf-8"), "/storage.js": ("storage.js", "text/javascript; charset=utf-8"), "/ambient.js": ("ambient.js", "text/javascript; charset=utf-8"),
-         "/homepage.js": ("homepage.js", "text/javascript; charset=utf-8"), "/logo.svg": ("logo.svg", "image/svg+xml")}
+         "/homepage.js": ("homepage.js", "text/javascript; charset=utf-8"), "/games.js": ("games.js", "text/javascript; charset=utf-8"),
+         "/logo.svg": ("logo.svg", "image/svg+xml")}
 
 
 def make_handler(hub, stats, port, extras, remote):

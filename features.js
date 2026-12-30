@@ -94,16 +94,16 @@ function openSearch(){
     const mine=++asked;out.scrollTop=0;if(!q){out.replaceChildren();return}
     const s=q.toLowerCase(),starts=a=>a.name.toLowerCase().startsWith(s);
     const apps=appList.filter(a=>a.name.toLowerCase().includes(s)||s.length>3&&a.sub?.toLowerCase().includes(s)).sort((a,b)=>starts(b)-starts(a)).slice(0,4);
-    const games=(shelves.steam||[]).filter(g=>g.title.toLowerCase().includes(s));
+    const games=findGames(s);
     const was=sel?.closest('.results');
     out.replaceChildren(...apps.map(a=>hit(`<span class="pic" style="background:${esc(a.bg)};color:${esc(a.fg||'#fff')}">${a.icon||esc(a.name[0])}</span>`,a.name,'App',()=>{const b=tileOf(a.id);closeView();if(b)launch(a,b)})),
-      ...games.map(g=>hit(`<span class="pic"${g.image?` style="background-image:url(${SHELF.steam.card(g)})"`:''}>${g.image?'':ICONS.steam}</span>`,g.title,'Steam game',()=>SHELF.steam.open(g))));
+      ...games.map(g=>hit(`<span class="pic"${g.image?` style="background-image:url(${gamePic(g)})"`:''}>${g.image?'':gameIcon(g)}</span>`,g.title,gameFrom(g)+' game',()=>startGame(g))));
     if(was)pick(out.querySelector('button')||t.first);
     const found=await api('search?q='+encodeURIComponent(q));if(mine!=asked||!out.isConnected)return;
     if(Array.isArray(found))out.append(...found.map(i=>hit(`<span class="pic"${i.image?` style="background-image:url(/api/image/${esc(i.id)}/card)"`:''}></span>`,i.title,[i.sub,i.kind=='Series'?'Series':''].filter(Boolean).join(' · '),()=>SHELF.jellyfin.open(i))));
     if(!out.children.length)out.append(el('p','none',found.error?esc(found.error):'Nothing found'));
   },()=>out.querySelector('.hit')?.click());
-  split.append(t.wrap,out);view('Search',[split],{first:t.first});typing=t;hints();
+  split.append(t.wrap,out);view('Search',[split],{first:t.first});typing=t;hints();loadGames();
 }
 
 // ---------- the app library ----------
@@ -199,7 +199,7 @@ const loadShelves=()=>Promise.all(Object.keys(SHELF).map(async id=>{
 }));
 function fillShelf(id){
   const box=$('#shelf'),cards=[...box.children],at=cards.indexOf(sel),was=sel?.dataset.id;shelfOf=id;
-  box.replaceChildren(...shelves[id].slice(0,5).map((i,n)=>{
+  box.replaceChildren(...(SHELF[id].end&&shelves[id].length?[...shelves[id].slice(0,4),SHELF[id].end]:shelves[id].slice(0,5)).map((i,n)=>{
     const b=button('card',`<div class="art" style="--bg:linear-gradient(135deg,hsl(${200+n*37} 34% 30%),hsl(${230+n*37} 40% 15%))"><span>${esc(i.title)}</span>${i.image?`<img alt="" src="${SHELF[id].card(i)}">`:''}${i.progress?`<i style="--v:${+i.progress}%"></i>`:''}</div>`,()=>SHELF[id].open(i,b));
     const img=b.querySelector('img');if(img){img.onerror=()=>img.remove();img.onload=()=>{if(Math.abs(img.naturalWidth/img.naturalHeight-16/9)>.3)img.className='whole'}}
     b.dataset.id=i.id;b.setAttribute('aria-label',i.sub?`${i.title}. ${i.sub}`:i.title);

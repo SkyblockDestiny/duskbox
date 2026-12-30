@@ -3,6 +3,7 @@ import json, os, re, shutil, socket, threading, time, urllib.error, urllib.parse
 from pathlib import Path
 
 from alerts import Alerts
+from games import AllGames
 from machines import Machines
 from profiles import Own, Profiles
 from recover import Recover
@@ -321,6 +322,7 @@ class Extras:
         self.recover = Recover(hub.demo)
         self.storage = Storage(hub.demo)
         self.steam, self.bt = Games(), Bluetooth()
+        self.library = AllGames(hub, self.profiles, self.steam)
         self.updates = Updates(Path(__file__).resolve().parent, busy=lambda: bool(hub.running), auto=lambda: self.settings.get("autoupdate") is not False)
         has_server = lambda: bool(self.jellyfin.login) or (Path.home() / "server/jellyfin/compose.yaml").exists()
         self.health = Health(self.jellyfin.url, has_server, self.updates)
@@ -409,9 +411,7 @@ class Extras:
     # ---------- games, Bluetooth and updates ----------
     def games(self):
         if self.hub.demo:
-            return [{"id": str(n), "title": t, "sub": s, "image": False} for n, (t, s) in enumerate((
-                ("Hollow Knight", "Played today"), ("Stardew Valley", "Played yesterday"), ("Portal 2", "Played 3 days ago"),
-                ("Hades", "Installed"), ("Celeste", "Installed")), 1)]
+            return [{k: g[k] for k in ("id", "title", "sub", "image")} for g in self.library.demo()[:5]]
         return self.steam.list()
 
     def bluetooth(self):
@@ -534,6 +534,10 @@ class Extras:
             return (self.own.get("layout") or {}).get("hidden", [])
         if path == "games":
             return self.games()
+        if path == "all-games":
+            return self.library.look()
+        if path == "game-room":
+            return self.library.room(query.get("from", [""])[0], q)
         if path == "bluetooth":
             return self.bluetooth()
         if path == "update":
@@ -579,6 +583,9 @@ class Extras:
         m = re.fullmatch(r"game-image/(\d{1,10})", path)
         if m:
             return self.steam.image(m[1]) or (b"", "image/png")
+        m = re.fullmatch(r"game-image/(steam|retroarch)/([0-9a-f]{1,16})", path)
+        if m:
+            return self.library.image(m[1], m[2]) or (b"", "image/png")
         m = re.fullmatch(r"store-(icon|shot)/([\w.-]+)", path)
         if m:
             return self.store.picture(m[1], m[2]) or (b"", "image/png")
@@ -645,12 +652,7 @@ class Extras:
             self.settings.set("welcomed", True)
             return {"ok": True}
         if path == "game":
-            if self.hub.demo:
-                return {"demo": True}
-            game = str(body.get("id"))
-            if not re.fullmatch(r"[0-9]{1,10}", game):
-                return {"error": "That game isn't installed."}
-            return self.hub.open("steam", f"steam://rungameid/{game}")
+            return self.library.open(body.get("from") or "steam", body.get("id"), act, bool(body.get("sure")))
         if path == "adblock":
             return self.adblock(act)
         if path == "homepage":

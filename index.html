@@ -349,7 +349,7 @@ async function opening(id,a,from,text,path,body,demoText){
 }
 function launch(a,b){
   if(moving)return moveDone();
-  snd('open');if(a.action=='more')return openAll();if(a.action=='store')return library();
+  snd('open');if(a.action=='more')return openAll();if(a.action=='store')return library();if(a.action=='games')return allGames();
   opening(a.id,a,b.querySelector('.art'),'Opening…','open',{id:a.id},`This is a demo. On the TV PC, ${a.name} opens here.`);
 }
 function openAll(){turn++;B.classList.remove('far','shelf');B.classList.add('all','deep');pick($('#all .tile'));loud()}
@@ -420,7 +420,7 @@ function rows(){
   return out;
 }
 // Layout positions, not painted ones, so a press halfway through an animation still goes where it should
-const mid=e=>{let x=e.offsetWidth/2,y=e.offsetHeight/2;for(let p=e;p;p=p.offsetParent){x+=p.offsetLeft;y+=p.offsetTop}return[x,y]};
+const mid=e=>{let x=e.offsetWidth/2,y=e.offsetHeight/2;for(let p=e;p;p=p.offsetParent){x+=p.offsetLeft;y+=p.offsetTop-(p==e?0:p.scrollTop)}return[x,y]};
 function toward(dx,dy){
   const [x,y]=mid(sel),near=(a,b)=>Math.abs(mid(a)[0]-x)-Math.abs(mid(b)[0]-x);
   if(grid()){
@@ -430,8 +430,8 @@ function toward(dx,dy){
     if(dy>0&&sel.classList.contains('card'))return tileOf(shelfOf); // a shelf belongs to its app
     return g[r+dy]?.toSorted(near)[0];
   }
-  let best,bs=1e9;
-  for(const e of scope()){if(e==sel)continue;const[a,b]=mid(e),al=(a-x)*dx+(b-y)*dy,off=Math.abs((a-x)*dy)+Math.abs((b-y)*dx);
+  let best,bs=1e9;const covers=e=>!!e.closest('.covers'); // up and down stay among the games, or among what is beside them
+  for(const e of scope()){if(e==sel||(dy&&covers(e)!=covers(sel)))continue;const[a,b]=mid(e),al=(a-x)*dx+(b-y)*dy,off=Math.abs((a-x)*dy)+Math.abs((b-y)*dx);
     if(al<8||(dx&&off>al))continue;const s=al+off*(dx?3:.4);if(s<bs){bs=s;best=e}}
   return best||(dx>0&&sel.closest('.keys')?$('.results button'):null);
 }
@@ -445,10 +445,10 @@ let quietAt;const loud=()=>{B.classList.remove('quiet');clearTimeout(quietAt);qu
 function hints(){ // only what applies to the selection
   const k=HINT[last],t=[];if(!k)return;
   if(moving)t.push([last=='pad'?'D-pad':'Arrows','Move'],[k[0],'Done',0]);
-  else if(inView()){t.push([k[0],'Select',0],[k[1],'Back',1]);if(typing&&last=='pad')t.push(['X','Delete'],...(typing.space?[['Y','Space']]:[]))}
+  else if(inView()){t.push([k[0],'Select',0],[k[1],'Back',1]);if(typing&&'also'in typing){if(typing.also)t.push([k[4],typing.also,4])}else if(typing&&last=='pad')t.push(['X','Delete'],...(typing.space?[['Y','Space']]:[]))}
   else if(on('panel'))t.push([k[0],'Select',0],[k[1],'Close',1]);
   else{
-    t.push([k[0],sel?.classList.contains('card')?'Play':'Open',0]);
+    t.push([k[0],sel?.classList.contains('card')&&sel.dataset.id!='all-games'?'Play':'Open',0]);
     if(on('all'))t.push([k[1],'Back',1]);
     if(sel?.classList.contains('running'))t.push([k[2],'Close app',2]);
     if(sel?.classList.contains('tile')&&sel.dataset.id!='more'&&!on('kid'))t.push([k[4],'Edit',4]);
@@ -527,6 +527,7 @@ let beats=0;setInterval(()=>{if(!awake())return;beats++;state();if($('#health'))
 <script src="/storage.js"></script>
 <script src="/homepage.js"></script>
 <script src="/ambient.js"></script>
+<script src="/games.js"></script>
 <script>
 (async()=>{
   tick();mode('key');wake();

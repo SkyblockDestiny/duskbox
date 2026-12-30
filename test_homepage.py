@@ -188,19 +188,24 @@ class LimitTest(SiteCase):
 class LookTest(unittest.TestCase):
     def listen(self, answer):
         s = socket.create_server(("127.0.0.1", 0))
+        s.settimeout(.05)
         self.addCleanup(s.close)
+        done = threading.Event()
 
         def serve():
-            while True:
+            while not done.is_set():
                 try:
                     c, _ = s.accept()
-                except OSError:
-                    return
+                except TimeoutError:
+                    continue
                 with c:
                     c.recv(100)
                     if answer:
                         c.sendall(answer)
-        threading.Thread(target=serve, daemon=True).start()
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        self.addCleanup(t.join, 5)  # before the socket closes: Linux gives its number to the next one, and this would answer there
+        self.addCleanup(done.set)
         return s.getsockname()[1]
 
     def test_what_answers(self):
