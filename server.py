@@ -287,6 +287,8 @@ class Hub:
                 if not app:
                     return {"error": "That app isn't set up."}
             self.error, self.home_at = "", None
+            if app.get("action") == "store":
+                return {"error": "Open that on the TV."}
             if app.get("action") == "desktop":
                 self.front = app_id
             else:
@@ -525,7 +527,7 @@ class Stats:
     def apps(root=None):
         """What apps.sh added, and whether it answers"""
         out = []
-        for f in sorted((root or Path.home() / "server").glob("*/duskbox.json")):
+        for f in sorted((root or Path("/srv/duskbox")).glob("*/duskbox.json")):
             try:
                 app = json.loads(f.read_text())
                 port = int(app["port"])

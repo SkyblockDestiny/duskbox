@@ -3,12 +3,14 @@
 #   bash apps.sh list            what there is, and what is running
 #   bash apps.sh add NAME        install and start one
 #   bash apps.sh update [NAME]   get the newest version of one, or of all
-#   bash apps.sh remove NAME     stop one (its data stays in ~/server/NAME)
+#   bash apps.sh remove NAME     stop one (its data stays in /srv/duskbox/NAME)
+# The TV uses it too, as /usr/local/sbin/duskbox-apps. It runs as root there without asking for a password, so everything it starts
+# is defined in this file or in /srv/duskbox, which only root can change.
 set -Eeuo pipefail
-root="$HOME/server"
+root=/srv/duskbox
 names=(homeassistant navidrome audiobookshelf syncthing uptimekuma)
 die() { echo "$*" >&2; exit 1; }
-compose() { sudo docker compose -f "$root/$1/compose.yaml" "${@:2}"; }
+compose() { docker compose -f "$root/$1/compose.yaml" "${@:2}"; }
 
 about() {   # sets title, port, what
   case "$1" in
@@ -22,7 +24,7 @@ about() {   # sets title, port, what
 }
 
 definition() {
-  local me; me="$(id -u):$(id -g)"
+  local me; me="$(id -u "$owner"):$(id -g "$owner")"
   case "$1" in
     homeassistant) cat <<S
 services:
@@ -48,6 +50,7 @@ S
 services:
   audiobookshelf:
     image: ghcr.io/advplyr/audiobookshelf:latest
+    user: "$me"
     ports: ["13378:80"]
     volumes: ["./config:/config", "./metadata:/metadata", "$HOME/Media/Audiobooks:/audiobooks", "$HOME/Media/Podcasts:/podcasts"]
     restart: unless-stopped
@@ -57,7 +60,7 @@ S
 services:
   syncthing:
     image: syncthing/syncthing:latest
-    environment: ["PUID=$(id -u)", "PGID=$(id -g)"]
+    user: "$me"
     network_mode: host   # so that your devices find each other at home
     volumes: ["./data:/var/syncthing", "$HOME/Shared:/var/syncthing/Shared"]
     restart: unless-stopped
@@ -75,15 +78,18 @@ S
   esac
 }
 
+mine() { local d; for d; do install -d -o "$owner" -g "$(id -g "$owner")" "$dir/$d"; done; }   # this app runs as the owner
+theirs() { local d; for d; do runuser -u "$owner" -- mkdir -p "$HOME/$d"; done; }
+
 add() {
   local title port what dir="$root/$1"
   about "$1"
-  mkdir -p "$dir"
+  install -d -m755 "$root" "$dir"
   case "$1" in
     homeassistant) mkdir -p "$dir/config" ;;
-    navidrome) mkdir -p "$dir/data" "$HOME/Media/Music" ;;
-    audiobookshelf) mkdir -p "$dir/config" "$dir/metadata" "$HOME/Media/Audiobooks" "$HOME/Media/Podcasts" ;;
-    syncthing) mkdir -p "$dir/data" "$HOME/Shared" ;;
+    navidrome) mine data; theirs Media/Music ;;
+    audiobookshelf) mine config metadata; theirs Media/Audiobooks Media/Podcasts ;;
+    syncthing) mine data; theirs Shared ;;
     uptimekuma) mkdir -p "$dir/data" ;;
   esac
   [ -f "$dir/compose.yaml" ] || definition "$1" > "$dir/compose.yaml"   # never undoes changes you made to it
@@ -102,11 +108,27 @@ list() {
   done
 }
 
+json() {
+  local n title port what up sep=""
+  printf '['
+  for n in "${names[@]}"; do
+    about "$n"
+    up=false; [ ! -f "$root/$n/duskbox.json" ] || up=true
+    printf '%s{"id": "%s", "name": "%s", "sub": "%s", "port": %s, "installed": %s}' "$sep" "$n" "$title" "${what^}" "$port" "$up"
+    sep=", "
+  done
+  echo ']'
+}
+
 main() {
-  [ "$(id -u)" -ne 0 ] || die "Run this as your normal user, not root."
+  if [ "$(id -u)" -ne 0 ]; then exec sudo bash "$0" "$@"; fi
+  owner=${SUDO_USER:-}
+  [ -n "$owner" ] && [ "$(id -u "$owner")" -ge 1000 ] || die "Run this as your normal user."
+  HOME=$(getent passwd "$owner" | cut -d: -f6)
   local n
   case "${1:-list}" in
     list) list ;;
+    json) json ;;
     add) add "${2:?Which one? See: bash apps.sh list}" ;;
     remove)
       about "${2:?Which one? See: bash apps.sh list}"
