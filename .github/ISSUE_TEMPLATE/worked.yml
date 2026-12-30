@@ -1,0 +1,13 @@
+name: It works on my PC
+description: Tell others which hardware runs Duskbox
+labels: [hardware]
+body:
+  - type: textarea
+    attributes:
+      label: Your hardware
+      description: Processor, graphics card, TV, controller, Wi-Fi or cable
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What works, and what doesn't?

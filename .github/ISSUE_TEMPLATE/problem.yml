@@ -1,0 +1,25 @@
+name: Something doesn't work
+description: Tell us what went wrong
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Where?
+      options: [Installing, The home screen, A streaming site, Games, A controller or headphones, File sharing or drives, Server apps, Virtual machines, Something else]
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Your PC
+      description: Processor, graphics card, and controller if it matters
+  - type: textarea
+    attributes:
+      label: What does "duskbox doctor" say?
+      description: Run it in a terminal and paste the result. Remove anything private first.
+      render: text
