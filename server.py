@@ -601,13 +601,27 @@ class Stats:
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/features.js": ("features.js", "text/javascript; charset=utf-8"),
          "/alerts.js": ("alerts.js", "text/javascript; charset=utf-8"), "/profiles.js": ("profiles.js", "text/javascript; charset=utf-8"), "/storage.js": ("storage.js", "text/javascript; charset=utf-8"), "/ambient.js": ("ambient.js", "text/javascript; charset=utf-8"),
          "/homepage.js": ("homepage.js", "text/javascript; charset=utf-8"), "/games.js": ("games.js", "text/javascript; charset=utf-8"),
-         "/comfort.js": ("comfort.js", "text/javascript; charset=utf-8"), "/logo.svg": ("logo.svg", "image/svg+xml")}
+         "/comfort.js": ("comfort.js", "text/javascript; charset=utf-8"), "/logo.svg": ("logo.svg", "image/svg+xml"), "/languages.js": ("languages.js", "text/javascript; charset=utf-8"),
+         **{f"/languages/{f.name}": (f"languages/{f.name}", "application/json") for f in (HERE / "languages").glob("*.json")}}
+
+
+def languages():
+    """The languages there are, each by its own name. A file with a mistake in it is left out"""
+    found = {"en": "English"}
+    for f in sorted((HERE / "languages").glob("*.json")):
+        try:
+            name = json.loads(f.read_text(encoding="utf-8")).get("_name")
+            found.update({f.stem: str(name)} if name else {})
+        except (OSError, ValueError, AttributeError) as err:
+            log(f"{f} has a mistake, so this language is left out: {err}")
+    return found
 
 
 def make_handler(hub, stats, port, extras, remote):
     ready = {}  # installing an update replaces the files, but this process stays the old version until it restarts
     if not hub.demo:
         ready = {path: (HERE / name).read_bytes() for path, (name, _) in FILES.items()}
+        ready["index"] = json.dumps(languages()).encode()
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
@@ -634,6 +648,8 @@ def make_handler(hub, stats, port, extras, remote):
             if not self.allowed():
                 return self.reply({"error": "forbidden"}, 403)
             page = self.path.split("?")[0]
+            if page == "/languages/index.json":
+                return self.reply(ready.get("index") or languages())
             if page in FILES:
                 name, kind = FILES[page]
                 return self.reply(ready.get(page) or (HERE / name).read_bytes(), kind=kind)

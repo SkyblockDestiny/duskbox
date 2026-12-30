@@ -691,7 +691,7 @@ class UpdatesTest(TempTest):
         self.git(self.repo, "init", "-qb", "main")
         first = self.release("exit 1", "First")
         self.git(self.dir, "clone", "-q", str(self.repo), str(self.source))
-        self.put("here/source", f"{self.source}\n"), self.put("here/version", first + "\n"), self.put("here/server.py", "old")
+        self.put("here/source", f"{self.source}\n"), self.put("here/version", first + "\n"), self.put("here/server.py", "old"), self.put("here/languages/de.json", "{}")
         for name, new in (("REPO", str(self.repo)), ("tested", lambda: self.passed or self.git(self.repo, "rev-parse", "HEAD")), ("ROOT_UPDATE", "/nowhere"), ("log", lambda *a: None), ("starts", lambda folder: (folder / "server.py").read_text() != "broken")):
             p = mock.patch.object(system, name, new)
             p.start()
@@ -700,7 +700,7 @@ class UpdatesTest(TempTest):
         self.u = system.Updates(self.here, self.dir / "data")
 
     def installer(self, content, code=0):
-        return f'[ "$*" = "--ui-only --no-root" ] || exit 9\necho {content} > "{self.here}/server.py"; touch "{self.here}/new.py"\ngit -C "{self.source}" rev-parse HEAD > "{self.here}/version"\nexit {code}\n'
+        return f'[ "$*" = "--ui-only --no-root" ] || exit 9\necho {content} > "{self.here}/server.py"; touch "{self.here}/new.py"; mkdir -p "{self.here}/languages"; echo {{}} > "{self.here}/languages/new.json"\ngit -C "{self.source}" rev-parse HEAD > "{self.here}/version"\nexit {code}\n'
 
     def install(self):
         self.assertEqual(self.u.act("install"), {"ok": True})
@@ -731,6 +731,7 @@ class UpdatesTest(TempTest):
             self.release(script, "Bad")
             got = self.install()
             self.assertEqual((got["state"], got["available"], (self.here / "server.py").read_text(), (self.here / "new.py").exists()), ("failed", True, "old", False))
+            self.assertEqual([f.name for f in (self.here / "languages").iterdir()], ["de.json"])
             self.assertIn("old version", got["message"])
 
     def test_refusing(self):

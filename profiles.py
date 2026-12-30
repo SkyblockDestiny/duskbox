@@ -232,7 +232,8 @@ class Profiles:
     def state(self):
         with self.settings.lock:
             p, left = self.now, self.left()
-            return {"who": p["id"], "name": p["name"], "many": len(self.all()) > 1, "kid": bool(p.get("kid")), "locked": self.locked, "left": None if left is None else round(left)}
+            return {"who": p["id"], "name": p["name"], "many": len(self.all()) > 1, "kid": bool(p.get("kid")), "locked": self.locked, "left": None if left is None else round(left),
+                    "language": Own(self.settings, p["id"]).get("language", "")}
 
     def look(self):
         with self.settings.lock:
@@ -241,7 +242,7 @@ class Profiles:
                 q = {k: p.get(k) for k in ("id", "name", "color", "face", "kid")}
                 if not self.limited:
                     login = Own(self.settings, p["id"]).get("jellyfin")
-                    q |= {"apps": p.get("apps", []), "minutes": p.get("minutes", 0), "jellyfin": login and login["name"]}
+                    q |= {"language": Own(self.settings, p["id"]).get("language", ""), "apps": p.get("apps", []), "minutes": p.get("minutes", 0), "jellyfin": login and login["name"]}
                 out.append(q)
             return {"now": self.who, "locked": self.locked, "pin": bool(self.data.get("pin")), "list": out}
 
@@ -321,9 +322,10 @@ class Profiles:
             if len(d["list"]) >= MOST:
                 return {"error": f"There is room for {MOST} profiles."}
             who = secrets.token_hex(4)
-            town = Own(self.settings, self.who).get("weather")  # most likely they live here too
+            mine = Own(self.settings, self.who)  # most likely they live here too, and speak the same language
+            own = {"weather": mine.get("weather") and dict(mine.get("weather")), "language": mine.get("language")}
             d["list"].append({"id": who, "name": "", "color": 0, "face": "smile", "kid": False, "apps": [], "minutes": 0})
-            d.setdefault("own", {})[who] = {"weather": dict(town)} if town else {}
+            d.setdefault("own", {})[who] = {k: v for k, v in own.items() if v}
             self.edit(who, {"name": "New", **{k: body[k] for k in ("name", "color", "face") if k in body}})
             return {"ok": True, "id": who}
 

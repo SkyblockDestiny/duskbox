@@ -276,6 +276,7 @@ async function prefs(at){
   const ok=still(),o=await api('options');if(!ok())return;
   if(o.error)return view('Duskbox settings',[say(o.error),row(button('pill','OK',closeView))]);
   const list=el('div','list'),sounds=store('sounds')!='off',add=(id,...a)=>{const b=setting(...a);b.dataset.id=id;list.append(b);return b};
+  add('language','language','Language',LANGUAGE.name,()=>chooseLanguage());
   add('jellyfin','jellyfin','Jellyfin account',o.jellyfin||'Not connected',()=>o.jellyfin?confirmView('Disconnect Jellyfin?','Continue watching and library search will stop until you connect again.','Disconnect',()=>api('jellyfin',{action:'disconnect'}).then(loadShelves).then(()=>prefs('jellyfin')),()=>prefs('jellyfin')):connectJellyfin());
   const devices=add('devices','bluetooth','Controllers and headphones','',()=>bluetooth());
   add('people','people','Profiles',me.many?me.name:'',()=>profiles());
@@ -285,7 +286,7 @@ async function prefs(at){
   const page=add('homepage','browser','Home page','',()=>homePage());api('homepage').then(r=>page.value_(homePageState(r)));
   add('cast','cast','Cast to this TV','',()=>casting());
   const boxes=add('machines','server','Virtual machines','',()=>machines());
-  const ads=add('ads','shield','Ad blocker','',async()=>{const r=await api('adblock',{action:ads.lastChild.textContent=='On'?'off':'on'});
+  const ads=add('ads','shield','Ad blocker','',async()=>{const r=await api('adblock',{action:ads.lastChild.was=='On'?'off':'on'});
     if(r.error)return tellView('Ad blocker',r.error,()=>prefs('ads'));ads.value_(r.state=='on'?'On':'Off')});
   api('adblock').then(r=>ads.value_(r.state=='on'?'On':r.state=='off'?'Off':'Not set up'));
   add('overlay','pad','Performance overlay',OVERLAY[o.overlay]||'Off',()=>overlay());
@@ -527,7 +528,7 @@ async function welcome(step=0){
     ['Phone remote',[say('Use your phone to type, move the pointer and change the volume. There is no app to install.')],['Set it up',()=>phoneRemote(go(4))],['Not now',go(4)]],
     ['All set',[say('You can change any of this later in the control panel, under Settings.')],['Go to the home screen',finish]]
   ],[title,body,...acts]=pages[step];
-  view(title,[...body,row(...acts.map(a=>button('pill',...a))),el('div','steps',pages.map((_,n)=>`<i class="${n==step?'on':''}"></i>`).join(''))],{up:step?go(step-1):finish});
+  view(title,[...body,row(...acts.map(a=>button('pill',...a))),el('div','steps',pages.map((_,n)=>`<i class="${n==step?'on':''}"></i>`).join(''))],{up:step?go(step-1):firstLanguage});
 }
 
 // ---------- moving and hiding tiles ----------
@@ -559,7 +560,7 @@ function moveTile(dx,dy){
   if(dy>0&&j>last&&Math.floor(last/5)>Math.floor(i/5))j=last; // into a shorter last row
   if(j<0||j>last)return;
   const at=t=>[t.offsetLeft+(t.offsetParent?.offsetLeft||0),t.offsetTop+(t.offsetParent?.offsetTop||0)],was={};all('.tile').forEach(t=>was[t.dataset.id]=at(t));
-  page.splice(i,1);page.splice(j,0,a);appList=[...page,...appList.filter(x=>!!x.more!=!!a.more)];build(appList);pick(tileOf(moving));snd('move');announce(`${a.name}, place ${j+1} of ${page.length}`);
+  page.splice(i,1);page.splice(j,0,a);appList=[...page,...appList.filter(x=>!!x.more!=!!a.more)];build(appList);pick(tileOf(moving));snd('move');const spot=j+1;announce(`${a.name}, place ${spot} of ${page.length}`);
   if(!calm)all('.tile').forEach(t=>{const o=was[t.dataset.id],n=at(t);if(o&&(o[0]!=n[0]||o[1]!=n[1]))t.animate([{transform:`translate(${o[0]-n[0]}px,${o[1]-n[1]}px)`},{transform:'none'}],{duration:280,easing:'cubic-bezier(.2,.8,.2,1)'})});
 }
 function moveDone(){const id=moving;moving=null;B.classList.remove('moving');hints();saveLayout().then(()=>rebuildAt(id))}

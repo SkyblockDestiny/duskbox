@@ -159,6 +159,7 @@ Open the control panel, then **Settings**:
 - **Ad blocker:** on by default in the browser, and off on streaming sites, because several refuse to play with one.
 - **Home page:** turn it on under Settings > Home page, then open `http://<pc name>.local` on any device at home. Everyone on your home network can see it without a password, but it only shows what there is and how to open it.
 - **Comfort:** larger text, high contrast, less motion, and a softer, warmer picture in the evening. Everyone's profile keeps its own. It also helps screen readers: see the [guide](docs/INSTALL.md#comfort-and-screen-readers).
+- **Languages:** English, German and Spanish, and each profile can have its own. The last two were translated by a computer and need a native speaker's eye. Adding a language takes one text file and no code: see [Translate Duskbox](CONTRIBUTING.md#translate-duskbox).
 - **Weather:** pick your town. Only its coordinates are sent, to [Open-Meteo](https://open-meteo.com).
 - **Controllers and headphones:** pair and connect Bluetooth devices.
 - **File sharing:** shows how to open the shared folders from your other devices. **Drives and people** adds drives and mirrors, replaces a broken drive, turns sharing on and gives people their own login. `bash nas.sh` does the same in a terminal, and Time Machine: see the [guide](docs/INSTALL.md#5-share-files-at-home).
@@ -209,6 +210,7 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `features.js`, `extras.py` | Search, Continue watching, sound, weather, layout |
 | `alerts.py`, `alerts.js` | Phone alerts, and the frame rate display for games |
 | `homepage.py`, `homepage.html`, `homepage.js` | The home page for phones and computers, and its setting on the TV |
+| `languages/`, `languages.js`, `tools/languages.py` | Translations, what shows them, and what checks them |
 | `comfort.js` | Text size, contrast, motion, evening dimming, and what a screen reader is told |
 | `profiles.py`, `profiles.js` | Profiles for everyone at home, and kids mode |
 | `remote.py`, `remote.html` | The phone remote |

@@ -146,6 +146,7 @@ async function editProfile(id,at){
     }
   }
   if(id!=r.now)add('jellyfin','jellyfin','Jellyfin account',p.jellyfin||'Not connected',()=>p.jellyfin?confirmView('Disconnect Jellyfin?',`Continue watching and library search stop for ${p.name}.`,'Disconnect',()=>api('jellyfin',{action:'disconnect',who:id}).then(()=>again('jellyfin')),()=>again('jellyfin')):connectJellyfin(()=>again('jellyfin'),id));
+  if(id!=r.now)add('language','language','Language',LANGUAGE.list[p.language]||'',()=>chooseLanguage(()=>again('language'),id,p.language));
   if(id!='first'&&id!=r.now)add('remove','close','Remove','',()=>confirmView(`Remove ${p.name}?`,'Their home screen and their sign-ins for streaming sites are deleted from this PC. This can’t be undone.','Remove',async()=>{
     const x=await profile('remove',{id});if(x.error)return tellView(p.name,x.error,()=>again('remove'));try{delete localStorage['wall-'+id];delete localStorage['comfort-'+id]}catch{}state();profiles()},()=>again('remove')));
   view(p.name,[list,...(p.kid?[say('Settings, the desktop, the browser and other profiles need the PIN. Inside an app, the app’s own rules apply: YouTube shows all of YouTube, so use the kids accounts of the apps too.','small')]:[])],{up,first:[...list.children].find(b=>b.dataset.id==at)});

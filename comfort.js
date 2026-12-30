@@ -12,7 +12,7 @@ document.head.append(el('style','',`
 .comfy .say{margin-bottom:1.2rem}
 .big.view.low header{opacity:0;visibility:hidden}.big .label{white-space:normal}
 .big .tile .art{flex-direction:column;gap:.3vw;padding:0 .6rem;text-align:center;line-height:1.15}.big .tile .art svg,.big .tile .art img{width:2.3vw;height:2.3vw}.big .tile .art span{line-height:1.12}
-.big .lib .results{grid-template-columns:repeat(2,minmax(0,1fr))}.big .lib .covers{grid-template-columns:repeat(4,minmax(0,1fr));height:min(43.2rem,100vh - 22rem)}.big .lib .list{gap:.3rem}.big .lib .item{padding:.35rem 1.4rem}
+.big .lib .results{grid-template-columns:repeat(2,minmax(0,1fr))}.big .lib .covers{grid-template-columns:repeat(4,minmax(0,1fr));height:min(43.2rem,100vh - 22rem)}.big .card .art{font-size:1.4rem;line-height:1.15;padding:.6rem .7rem 1rem}.big .game .cover{height:min(39rem,100vh - 25rem)}.big .lib .list{gap:.3rem}.big .lib .item{padding:.35rem 1.4rem}
 
 .strong{background:#000}
 .strong #shade{background:#000000b8}.strong.deep #shade,.strong.view #shade,.strong.panel #shade{background:#000000d9}
@@ -36,7 +36,7 @@ let liking={},shownSoft=0;
 const oclock=h=>new Date(2026,0,1,h).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 // From the chosen hour until 6 in the morning
 const isEvening=(from,h=new Date().getHours())=>from>0&&(h>=from||h<6);
-const comfortNow=()=>[on('big')&&SIZES[liking.text][0]+' text',liking.strong&&'High contrast',liking.calm&&'Less motion',liking.from&&'Evening dimming'].filter(Boolean).join(', ')||'Standard';
+const comfortNow=()=>[on('big')&&SIZES[liking.text][0]+' text',liking.strong&&'High contrast',liking.calm&&'Less motion',liking.from&&'Evening dimming'].filter(Boolean).join(' · ')||'Standard';
 function comfortable(key=comfortOf()){
   try{liking=JSON.parse(store(key)||'{}')||{}}catch{liking={}}
   store('comfort-last',JSON.stringify(liking)); // so the next start looks right before the server has said who it is
@@ -53,7 +53,7 @@ slow.addEventListener('change',()=>comfortable());setInterval(evening,2e4);comfo
 function comfort(at='',done=()=>prefs('comfort')){
   const body=el('div','comfy'),now={text:'normal',strong:false,calm:false,from:0,soft:'medium',...liking};
   const part=(key,title,choices,text)=>{
-    const h=el('h3','',title),r=row(...choices.map(([value,name])=>{const b=button('pill',esc(name),()=>like(key,value));b.dataset.id=key+value;b.setAttribute('aria-pressed',now[key]===value);return b}));
+    const h=el('h3','',title),r=row(...choices.map(([value,name])=>{const b=button('pill',esc(name),()=>like(key,value));b.dataset.id=key+value;if(key=='from'&&value)b.translate=false;b.setAttribute('aria-pressed',now[key]===value);return b}));
     r.setAttribute('role','group');r.setAttribute('aria-label',title);body.append(h,...(text?[say(text,'small')]:[]),r);
   };
   const like=(key,value)=>{

@@ -350,6 +350,9 @@ install_ui() {
     mkdir -p "$app/icons"
     install -m644 "$here"/icons/* "$app/icons/"
   fi
+  rm -rf "$app/languages"   # also takes out the ones that this version no longer has
+  mkdir -p "$app/languages"
+  install -m644 "$here"/languages/*.json "$app/languages/"
   for f in "$app"/*; do   # files that this version no longer has
     if [ -f "$f" ] && [[ "$keep" != *" $(basename "$f") "* ]]; then rm -- "$f"; fi
   done

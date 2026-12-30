@@ -13,6 +13,37 @@ Open an [issue](https://github.com/SkyblockDestiny/duskbox/issues/new/choose). S
 3. Run the tests: `python3 -m unittest`. With Node 22 and Chrome, also `node checks/ui.mjs` for the home screen and `node checks/navigate.mjs` for streaming sites.
 4. GitHub runs everything else, including drives, server apps and window switching on real Linux.
 
+## Translate Duskbox
+
+You don't have to be a programmer, and you can do it all on this website with a free GitHub account. The translations are in the [languages](languages) folder, one file for each language.
+
+**Improve a language that is already there**
+
+1. Open its file, for example [de.json](languages/de.json) for German, and choose the pencil (Edit). GitHub makes your own copy to work in.
+2. Each line has the English on the left and the translation on the right. Change only what is on the right, between the quotation marks. `""` means nobody has translated it yet, so the TV shows it in English.
+3. Choose **Commit changes**, then **Propose changes** and **Create pull request**. That's all. A check runs by itself and says in plain words if something is wrong.
+
+German and Spanish were translated by a computer. If you grew up with one of them, please read it through. When it's good, empty the `_note` at the top.
+
+**Add a new language**
+
+1. Open [blank.json](languages/blank.json) and copy everything in it.
+2. In the languages folder, choose **Add file > Create new file**. Name it after the [two-letter code](https://en.wikipedia.org/wiki/List_of_ISO_639_language_codes) of the language, such as `fr.json` for French, and paste.
+3. At the top, fill in `_name` with the language's own name (`Français`) and `_english` with its English name (`French`). For a language that is written from right to left, change `_direction` to `rtl`.
+4. Translate as many lines as you like, and propose it as above. It doesn't have to be complete.
+
+**Good to know**
+
+- Words in curly brackets, like `{name}` or `{n}`, get replaced by a name or a number. Keep them as they are, but put them where your language needs them.
+- `*Stars*` make a word bold. Keep the stars around the same word.
+- Keep it about as short as the English, friendly and informal, as if you were talking to someone at home.
+- If your language changes with the number, write the forms like this. The names are `zero`, `one`, `two`, `few`, `many` and `other`, and you only need the ones your language has:
+  `"{n} days ago": {"one": "vor {n} Tag", "other": "vor {n} Tagen"},`
+- Don't use a plain `"` inside a translation. „These“, «these» or “these” are fine.
+- The phone remote and messages that show on top of a running app are only in English for now.
+
+**If you change the code:** write texts in English as always. Then run `python3 tools/languages.py update`, which adds them to every file, and commit those too. Names, titles and other things that come from outside are left alone by themselves in the usual places. Anywhere else, put `translate="no"` on the element.
+
 ## What to keep in mind
 
 - **It's used from a couch.** Everything has to work with a controller, and be readable from three metres away.

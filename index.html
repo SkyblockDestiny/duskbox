@@ -407,7 +407,7 @@ $('#details').onclick=()=>{
 };
 document.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{
   if(b.dataset.act=='saver')return setTimeout(()=>{sleep();screenOff()},50);
-  const r=b.getBoundingClientRect(),name=b.textContent;B.classList.remove('panel');
+  const r=b.getBoundingClientRect(),name=b.dataset.act=='restart'?'Restart':'Shut down';B.classList.remove('panel');
   show({name:name+'?',bg:'#0b0d12'},{getBoundingClientRect:()=>r},'<p>Open apps will close, and Jellyfin will be unavailable until the PC is back on.</p>',[['Cancel',back],[name,async()=>{
     note(name=='Restart'?'Restarting…':'Shutting down…');const x=await api('power',{action:b.dataset.act});if(x.error||x.demo)note(x.error||'This is a demo, so nothing happened.')}]]);
 });
@@ -533,6 +533,7 @@ let beats=0;setInterval(()=>{if(!awake())return;beats++;state();if($('#health'))
 <script src="/homepage.js"></script>
 <script src="/ambient.js"></script>
 <script src="/games.js"></script>
+<script src="/languages.js"></script>
 <script src="/comfort.js"></script>
 <script>
 (async()=>{
@@ -540,7 +541,7 @@ let beats=0;setInterval(()=>{if(!awake())return;beats++;state();if($('#health'))
   for(let s;!(s=await api('state')).running;await new Promise(r=>setTimeout(r,2000)))hero('Starting…','This can take a few seconds.');
   demo=!!(await api('state')).demo;await rebuild();refresh();photoMode();
   const o=await api('options'),again=demo&&performance.getEntriesByType('navigation')[0]?.type=='reload';
-  if(!o.error&&grid()&&(/welcome/.test(location.search+location.hash)||!o.welcomed&&!again))welcome();
+  if(!o.error&&grid()&&(/welcome/.test(location.search+location.hash)||!o.welcomed&&!again))firstLanguage();
 })();
 </script>
 </body>
