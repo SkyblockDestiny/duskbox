@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Looks after Duskbox from a terminal or over SSH.
+#   duskbox doctor     check everything, and say what to do about problems
+#   duskbox logs       show the latest messages
+#   duskbox restart    restart the TV interface (open apps close)
+#   duskbox home       go to the home screen
+#   duskbox update     get the newest version
+#   duskbox backup     save your settings to ~/Backups
+set -Euo pipefail
+app="$HOME/.local/share/duskbox"
+problems=0
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"   # not set in some SSH sessions
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+ok() { printf '  \033[32mok\033[0m    %s\n' "$1"; }
+bad() { printf '  \033[31mfix\033[0m   %s\n        %s\n' "$1" "$2"; problems=$((problems + 1)); }
+note() { printf '  note  %s\n' "$1"; }
+has() { command -v "$1" >/dev/null 2>&1; }
+
+doctor() {
+  echo "Duskbox"
+  if systemctl --user is-active -q duskbox; then ok "It is running"
+  else bad "It isn't running" "Restart the PC. If that doesn't help, look at: duskbox logs"; fi
+  if curl -sf -m 4 -o /dev/null http://127.0.0.1:8484/api/state; then ok "The home screen answers"
+  else bad "The home screen doesn't answer" "Try: duskbox restart"; fi
+  if [ -f /etc/opt/chrome/policies/managed/duskbox.json ]; then ok "Controller support for streaming sites is installed"
+  else bad "Controller support for streaming sites is missing" "Run in the duskbox folder: bash install.sh --ui-only"; fi
+  if has google-chrome-stable; then ok "Chrome is installed"; else bad "Chrome is missing" "Run the installer again: bash install.sh"; fi
+
+  echo "Screen and graphics"
+  local kind; kind=$(loginctl show-user "$USER" -p Display --value 2>/dev/null)
+  kind=$([ -n "$kind" ] && loginctl show-session "$kind" -p Type --value 2>/dev/null)
+  case "$kind" in
+    wayland) ok "The desktop runs on Wayland" ;;
+    x11) bad "The desktop runs on X11, so switching between apps won't work" "Sign out and choose \"Plasma (Wayland)\" on the sign-in screen." ;;
+    *) bad "Nobody is signed in on the TV" "Restart the PC. It should sign in by itself." ;;
+  esac
+  if lspci 2>/dev/null | grep -Ei 'vga|3d' | grep -qi nvidia; then
+    if has nvidia-smi && nvidia-smi >/dev/null 2>&1; then
+      ok "The NVIDIA driver works: $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader | head -n1)"
+    elif has mokutil && mokutil --sb-state 2>/dev/null | grep -qi enabled; then
+      bad "The NVIDIA driver can't load because Secure Boot is on" "Turn Secure Boot off in the BIOS."
+    else
+      bad "The NVIDIA driver isn't loaded" "Restart. If it stays like this, run the installer again: bash install.sh"
+    fi
+  fi
+  if has kscreen-doctor && systemctl --user is-active -q graphical-session.target; then
+    WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' |
+      grep -oE '[0-9]+x[0-9]+@[0-9.]+\*|HDR: [a-z]+' | sed 's/\*//' | paste -sd' ' | sed 's/^/  note  Picture: /'
+  fi
+
+  echo "Controllers and sound"
+  local pads; pads=$(grep -B4 -E 'Handlers=.*js[0-9]' /proc/bus/input/devices 2>/dev/null | sed -n 's/^N: Name="\(.*\)"/\1/p' | sort -u | paste -sd, | sed 's/,/, /g')
+  if [ -n "$pads" ]; then ok "Controller found: $pads"; else note "No controller is connected"; fi
+  if [ -w /dev/uinput ]; then ok "The controller can work as a keyboard and mouse"
+  elif systemctl --user is-active -q graphical-session.target; then bad "The controller can't work as a keyboard and mouse" "Restart the PC. If it stays like this: sudo apt install --reinstall steam-devices"; fi
+  if has wpctl && wpctl get-volume @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1; then ok "Sound works: $(wpctl get-volume @DEFAULT_AUDIO_SINK@)"
+  else note "No sound output found. Is the TV on?"; fi
+
+  echo "Server"
+  if curl -sf -m 4 -o /dev/null http://127.0.0.1:8096/health; then ok "Jellyfin answers"
+  elif [ -f "$HOME/server/jellyfin/compose.yaml" ]; then bad "Jellyfin doesn't answer" "Try: cd ~/server/jellyfin && sudo docker compose up -d"; fi
+  if [ -f /etc/samba/smb.conf.before-duskbox ]; then
+    if systemctl is-active -q smbd; then ok "File sharing is on"; else note "File sharing is off"; fi
+  fi
+  if has tailscale; then
+    if tailscale status >/dev/null 2>&1; then ok "Tailscale is connected"; else note "Tailscale isn't signed in. To use it: sudo tailscale up"; fi
+  fi
+  local use free
+  read -r use free < <(df --output=pcent,avail -BG "$HOME" | tail -n1 | tr -d '%G')
+  if [ "$use" -ge 90 ]; then bad "The drive is $use% full, $free GB left" "Remove something big, or add a drive: bash nas.sh add-drive"; else ok "Free space: $free GB"; fi
+  if [ -f /run/reboot-required ]; then note "A restart is due to finish updates"; fi
+  echo
+  if [ "$problems" -eq 0 ]; then echo "Everything looks fine."; else echo "$problems to fix, see above."; fi
+  return $((problems > 0))
+}
+
+backup() {
+  local out; mkdir -p "$HOME/Backups"
+  out="$HOME/Backups/duskbox-$(date +%Y-%m-%d_%H%M%S).tar.gz"
+  (umask 077; tar -C "$HOME" -czf "$out" .config/duskbox)   # private, because it holds your sign-ins
+  echo "Saved your Duskbox settings to $out"
+  echo "To put them back: tar -C ~ -xzf $out && duskbox restart"
+}
+
+update() {
+  local from; from=$(cat "$app/source" 2>/dev/null) || { echo "Duskbox doesn't know which folder it came from. Run the installer again."; return 1; }
+  git -C "$from" pull --ff-only && bash "$from/install.sh" --ui-only && echo "Restart Duskbox to use the new version: duskbox restart"
+}
+
+case "${1:-doctor}" in
+  doctor | status) doctor ;;
+  logs) journalctl --user -u duskbox -n "${2:-80}" --no-pager ;;
+  restart) systemctl --user restart duskbox && echo "Restarted." ;;
+  home) python3 "$app/server.py" home >/dev/null && echo "The TV shows the home screen." ;;
+  update) update ;;
+  backup) backup ;;
+  *) sed -n '2,8p' "$0" ;;
+esac
