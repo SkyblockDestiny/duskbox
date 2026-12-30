@@ -283,6 +283,28 @@ async function allSettings() {
   await goHome();await go('Netflix');await settings();const n = await explore('Duskbox settings', 2);check(n > 9, `Only ${n} settings are left`);
   await press('Escape');await must('Home');await selected('after the settings');check((await now()).id == 'netflix', 'Leaving the settings does not return to where you were');
 }
+async function alertsAndOverlay() {
+  const says = async (re, what) => {await wait(async () => re.test((await now()).text), 'x', 4000).catch(() => check(false, `${what} never says ${re}`))};
+  await settings();await open('Phone alerts');await look('phone alerts, off');
+  // A code in the picture's place, because not every computer that runs this can make one
+  await ask(() => {T.rename = ['"qr": ""', '"qr": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" viewBox=\\"0 0 9 9\\"><path d=\\"M1 1h7v7z\\"/></svg>"']});
+  await go('Turn on', true);await press('Enter');await says(/Anyone who knows this name/, 'Phone alerts');await look('phone alerts, on');
+  const topic = async () => (await now()).text.match(/[a-z2-9]{5}(-[a-z2-9]{5}){3}/)?.[0], first = await topic();check(!!first, 'Phone alerts show no name to type');
+  await go('Send a test');await press('Enter');await says(/This is a demo/, 'The test message');await look('phone alerts, after a test');
+  await open('New name', 'Make a new name?');await look('a new name');await open('Make a new name', 'Phone alerts');await still();check(await topic() != first, 'The new name is the old one');
+  await open('Use my own server', 'Your own server');await look('typing a server');await go('Use this server');await press('Enter');await says(/address first/, 'An empty server');
+  for (const k of ['n', '.', '.']) {await go(k, true);await press('Enter')}
+  await go('Use this server');await press('Enter');await says(/isn't an address/, 'A wrong server');await look('a wrong server');
+  await go('Delete', true);await press('Enter', 'Enter', 'Enter');await press(...'ntfy.a-rather-long-name.example.com');await go('Use this server');await press('Enter');
+  await must('Phone alerts');await says(/ntfy\.a-rather-long-name\.example\.com/, 'Phone alerts');await look('phone alerts with an own server');
+  await open('Change server', 'Your own server');await go('Use ntfy.sh again');await press('Enter');await must('Phone alerts');
+  await go('Turn off', true);await press('Enter');await must('Duskbox settings');check(/^Phone alerts/.test((await now()).sel), 'Turning phone alerts off lands somewhere else');
+  await ask(() => {T.rename = ['"late": []', '"late": [{"id": "steam", "name": "Steam"}, {"id": "epic", "name": "Epic Games"}]']});
+  await open('Performance overlay');
+  for (const name of ['Frame rate', 'Details', 'Off']) {await go(name, true);await press('Enter');await says(new RegExp('Now: ' + name), 'The overlay');await still();check((await now()).sel == name, `Choosing "${name}" moves the selection`);await look(`the overlay on ${name}`)}
+  await says(/Steam and Epic Games are still open/, 'The overlay');await go('Close Steam');await press('Enter');await says(/Steam is closing/, 'The overlay');await look('the overlay while Steam closes');
+  await ask(() => {T.rename = null});await goHome();
+}
 async function longNames() {
   const name = 'Headphones with a remarkably long name that somebody typed in on their phone';
   await settings();await ask(n => {T.rename = ['Living room headphones', n]}, name);
@@ -318,6 +340,87 @@ async function getApps(all) {
   await reach();await open('Remove', `Remove ${app}?`, true);await look('removing');await open('Remove', app, true);await finished('Removed\\.');
   await goHome();await open('More apps');check(await ask(t => T.find(t), app) < 0, 'The removed app still has a tile');
   await open('Get apps', 'Apps');await go('For the server');await wait(async () => (await now()).text.includes('Home Assistant'), 'The server apps are missing');await look('server apps');await open('Home Assistant');await look('a server app');await goHome();
+}
+// Two people and a child. The demo is left with one profile again, as it started
+async function people(first) {
+  const tiles = () => ask(() => [...document.querySelectorAll('.tile')].map(t => t.dataset.id)), has = async text => (await now()).text.includes(text);
+  const pin = async (title = 'Kids PIN') => {await must(title);await look('the PIN page');await press('2', '5', '8', '0')};
+  const mine = async () => {await settings();await open('Profiles')};
+  await press('m');await must('Control panel');check(await ask(() => T.find('Profile')) < 0, 'With one profile the control panel should not mention profiles');
+  await mine();await open('Add someone', 'What’s the name?');await look('typing a name');await press(...'robin');
+  await wait(async () => has('Use this name'), 'A name can not be chosen');await press('ArrowRight');for (let i = 0; i < 9 && !(await now()).sel.includes('Use this'); i++) await press('ArrowRight');
+  await press('Enter');await must('Robin');await look('a new profile');
+  await open('Picture');await look('choosing a picture');await go('Rocket');await press('Enter');await must('Robin');
+  await go('Kids profile');await press('Enter');
+  if (first) {
+    await pin('Choose a kids PIN');await must('Type it once more');await press('1', '1', '1', '1');await must('Kids PIN');check(await has('weren’t the same'), 'Two different PINs are accepted');
+    await press('Enter');await pin('Choose a kids PIN');await pin('Type it once more');
+  }
+  await wait(async () => /On/.test((await now()).sel), 'The kids profile does not turn on');await look('a kids profile');
+  await open('Allowed apps');await look('the allowed apps');
+  for (const name of ['Netflix', 'Jellyfin']) {await go(name);await press('Enter');await wait(async () => (await now()).sel.includes('Allowed'), `${name} can not be allowed`)}
+  await press('Escape');await must('Robin');await open('Time each day');await look('the time limit');await go('1 hour');await press('Enter');await must('Robin');check(await has('1 hour'), 'The time limit is not shown');
+  await press('Escape');await must('Profiles');await look('the list of profiles');await goHome();
+  // Into the kids profile
+  await press('m');await must('Control panel');await open('Profile', 'Who’s watching?');await look('Who’s watching?');await go('Robin');await press('Enter');await must('Home');
+  await wait(async () => (await tiles()).length == 2, 'A kids profile shows other apps');await look('a kids home screen');
+  check(`${await tiles()}` == 'jellyfin,netflix', `A kids profile shows ${await tiles()}`);
+  await press('m');await must('Control panel');await still();await look('a kids control panel');
+  for (const name of ['Settings', 'Server', 'Restart', 'Shut down']) check(await ask(t => T.find(t, true), name) < 0, `"${name}" is in a kids control panel`);
+  await open('Wallpaper');await go('Night');await press('Enter');await press('Escape');await must('Home');
+  await press('ArrowDown', 'e');await pause(100);check((await now()).layer == 'home', 'A kid can edit tiles');
+  await press('/');await must('Search');await press(...'desktop');await pause(500);check(await has('Nothing found'), 'A kid can find the desktop');await goHome();
+  await load();await wait(async () => (await tiles()).length == 2, 'Reloading the page leaves the kids profile');
+  await ask(() => timesUp());await look('the end of the time');await open('30 more minutes', 'Kids PIN');await press('Escape');await must('That’s all for today');await goHome();
+  // And out again
+  await press('m');await must('Control panel');await open('Profile', 'Who’s watching?');await look('leaving a kids profile');await go('Me');await press('Enter');await must('Kids PIN');
+  for (const k of '1234') {await go(k, true);await press('Enter')} // with the keys on the screen
+  await wait(async () => has('isn\'t right'), 'A wrong PIN is not refused');await look('a wrong PIN');await press('Escape');await must('Who’s watching?');
+  await go('Me');await press('Enter');await pin();await must('Home');await wait(async () => (await tiles()).length > 20, 'The apps do not come back');
+  check(await ask(() => wall) == 'Auto', 'The wallpaper of the kid stays');
+  // A long time later
+  await ask(() => {sleep();used = 0;return rested()});await press('ArrowRight');await must('Who’s watching?');await look('after a longer time');
+  await press('Escape');await press('Escape');await must('Who’s watching?');check((await tiles()).length == 0, 'Apps show before someone is chosen');
+  await go('Me');await press('Enter');await pin();await must('Home');await wait(async () => (await tiles()).length > 20, 'The apps do not come back');
+  await ask(() => {used = 1;localStorage.used = 1});await load();await must('Who’s watching?');check(await has('PIN needed'), 'After a night off the TV does not ask who is watching');
+  await go('Me');await press('Enter');await pin();await must('Home');await wait(async () => (await tiles()).length > 20, 'The apps do not come back');
+  await mine();await open('Robin');await open('Remove', 'Remove Robin?', true);await look('removing a profile');await open('Remove', 'Profiles', true);await goHome();
+  await press('m');await must('Control panel');await still();check(await ask(() => T.find('Profile')) < 0, 'Profiles stay in the control panel after the last one was removed');await goHome();
+}
+// Drives, mirrors and people, with the demo's pretend drives. all: also make the changes
+async function drives(all) {
+  const top = 'Drives and people', type = async word => {for (const k of word) {await go(k, true);await press('Enter')}};
+  const cancel = async (title, back) => {await must(title);await still();check((await now()).sel == 'Cancel', `"${title}" should start on Cancel`);await look(title);await press('Escape');await must(back)};
+  const says = (word, ms = 8000) => wait(async () => new RegExp(word).test((await now()).text), 'x', ms).catch(() => check(false, `Drives and people never says "${word}"`));
+  const reach = async () => {await settings();await open('File sharing');await look('File sharing');await open(top);await look(top)};
+  await reach();
+  await open('Films');await look('a mirror');await press('Escape');await must(top);check((await now()).id == 'd-Films', 'Back from a drive lands somewhere else');
+  await open('Add a drive');await look('the new drives');
+  await open('SanDisk Ultra', 'SanDisk Ultra');check(/partitions/.test((await now()).text), 'It does not say why a drive can\'t be used');check(!/Prepare/.test((await now()).text), 'A drive that is not empty can be prepared');await look('a drive that can\'t be used');await press('Escape');await must('Add a drive');
+  await open('Samsung T7', 'Name this drive');await look('naming a drive');await go('Next', true);await press('Enter');check(/Use 1 to 16/.test((await now()).text), 'A drive can be added without a name');
+  await type('trips');await go('Next', true);await press('Enter');await cancel('Add it as Trips?', 'Add a drive');
+  if (all) {
+    await open('Toshiba N300', 'Name this drive');await type('games');await go('Next', true);await press('Enter');await must('Prepare this drive as Games?');
+    check(/Toshiba N300 \(4 TB, SATA\)/.test((await now()).text) && /can’t be undone/.test((await now()).text), 'Preparing does not say which drive, or that it is for good');await cancel('Prepare this drive as Games?', 'Add a drive');
+    await open('Make a mirror');await look('making a mirror');await open('Seagate IronWolf', 'Make a mirror');await still();check(await ask(() => T.find('IronWolf')) < 0, 'A mirror can be made from one drive twice');
+    await open('Toshiba N300', 'Name the mirror');await type('games');await go('Next', true);await press('Enter');await must('Prepare two drives as Games?');check(/IronWolf.*Toshiba/.test((await now()).text), 'The question names only one drive');
+    await cancel('Prepare two drives as Games?', 'Make a mirror');await press('Escape');await must('Add a drive');
+    await press('Escape');await must(top);await open('Photos');check(/missing or broken/.test((await now()).text), 'A broken mirror looks fine');await look('a broken mirror');
+    await open('Replace the broken drive', 'New drive for Photos');check(await ask(() => T.find('Samsung')) < 0, 'A drive with files is offered for a mirror');await look('choosing a new drive');
+    await open('Seagate IronWolf', 'Use it for Photos?');await still();check((await now()).sel == 'Cancel', 'Replacing should start on Cancel');await look('replacing a drive');
+    await open('Replace', 'New drive for Photos', true);await must('Photos', 8000);await says('Copied');await look('copying a mirror');await says('on two drives again', 20000);
+    await reach();await open('Add a drive');await open('Toshiba N300', 'Name this drive');await type('games');await go('Next', true);await press('Enter');await must('Prepare this drive as Games?');
+    await open('Prepare', 'Games', true);await look('preparing');await says('in Drives, as Games');await press('Enter');await must(top);check(await ask(() => T.find('Games')) >= 0, 'The new drive is not in the list');
+  } else {await press('Escape');await must(top)}
+  await open('People');await look('people');await open('sam');await look('a person');await open('Remove', 'Remove sam?', true);await cancel('Remove sam?', 'sam');await press('Escape');await must('People');
+  await open('family', 'New password for family');await look('choosing a password');await type('short');await go('Use this password');await press('Enter');check(/too short/.test((await now()).text), 'A short password is accepted');
+  await press('Escape');await must('People');
+  if (all) {
+    await open('Add someone');await type('anna');await go('Next', true);await press('Enter');await must('Password for anna');await type('secret123');await go('Use this password');await press('Enter');await must('anna');
+    await says('can sign in now');await press('Enter');await must('People');check((await now()).id == 'anna', 'After adding someone, they should be selected');
+    await open('anna');await open('Remove', 'Remove anna?', true);await open('Remove', 'anna', true);await says('was removed');await press('Enter');await must('People');check(await ask(() => T.find('anna')) < 0, 'Someone who was removed is still there');
+  }
+  await goHome();
 }
 async function screensaver() {
   const idle = async () => (await now()).layer == 'idle', was = (await now()).sel;
@@ -368,7 +471,8 @@ try {
   for (const s of SIZES) {
     await resize(s);await load('?welcome');await run('first start', welcome);
     if (s == SIZES[0]) await run('second start', noWelcome);
-    await run('home screen', home);await run('More apps', moreApps);await run('control panel', panel);await run('settings', allSettings);await run('Get apps', () => getApps(s == SIZES[1]));
+    await run('home screen', home);await run('More apps', moreApps);await run('control panel', panel);await run('settings', allSettings);await run('phone alerts and overlay', alertsAndOverlay);await run('Get apps', () => getApps(s == SIZES[1]));await run('profiles', () => people(s == SIZES[0]));
+    await run('drives and people', () => drives(s == SIZES[1]));
   }
   await resize(SIZES[1]);await load('', false); // from here on with every animation, as on the TV
   await run('opening an app', opening);await run('search', search);await run('long names', longNames);await run('moving and hiding', editing);await run('screensaver', screensaver);await run('random presses', random);
