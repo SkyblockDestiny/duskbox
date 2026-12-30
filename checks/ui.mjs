@@ -305,6 +305,39 @@ async function alertsAndOverlay() {
   await says(/Steam and Epic Games are still open/, 'The overlay');await go('Close Steam');await press('Enter');await says(/Steam is closing/, 'The overlay');await look('the overlay while Steam closes');
   await ask(() => {T.rename = null});await goHome();
 }
+// The setting on the TV, and then the page itself as phones and computers see it, from its own little server
+async function homePages(site) {
+  const says = (re, what) => wait(async () => re.test((await now()).text), 'x', 4000).catch(() => check(false, `The home page setting never says ${re}, ${what}`));
+  await settings();await open('Home page');await says(/Everyone on your home network/, 'before it is on');await look('the home page, off');
+  await go('Turn on', true);await press('Enter');await says(/duskbox\.local/, 'when it is on');await says(/Everyone on your home network/, 'when it is on');await look('the home page, on');
+  await go('Done', true);await press('Enter');await must('Duskbox settings');check(/^Home page/.test((await now()).sel), 'Done on the home page lands somewhere else');await wait(async () => /^Home page On/.test((await now()).sel), 'x', 3000).catch(() => check(false, 'The settings do not say that the home page is on'));
+  await open('Home page');await go('Turn off', true);await press('Enter');await must('Duskbox settings');
+  const mobile = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  for (const [width, height, scheme, agent] of [[320, 568, 'light', mobile], [390, 844, 'dark', mobile], [1280, 800, 'light', ''], [1280, 800, 'dark', '']]) {
+    const on = `${width} wide, ${scheme}`;
+    await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});await send('Emulation.setUserAgentOverride', {userAgent: agent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140 Safari/537.36'});
+    await send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: scheme}]});await send('Page.navigate', {url: site});
+    await wait(() => ask(() => document.readyState == 'complete' && !!document.querySelector('main li')), 'The home page did not load');
+    const got = await ask(() => {
+      document.querySelectorAll('details').forEach(d => {d.dataset.was = d.open;d.open = true});
+      // How well text stands out from what is behind it. 4.5 is what the accessibility guidelines ask for
+      const light = c => c.map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0), nums = c => c.match(/[\d.]+/g).map(Number);
+      const behind = e => {for (; e; e = e.parentElement) {const c = nums(getComputedStyle(e).backgroundColor);if (c.length < 4 || c[3] == 1) return c.slice(0, 3)}return [255, 255, 255]};
+      const faint = [...document.querySelectorAll('main *')].filter(e => [...e.childNodes].some(n => n.nodeType == 3 && n.data.trim())).filter(e => {const a = light(nums(getComputedStyle(e).color).slice(0, 3)), b = light(behind(e));return (Math.max(a, b) + .05) / (Math.min(a, b) + .05) < 4.5});
+      return {wide: document.documentElement.scrollWidth - innerWidth, faint: faint.map(e => e.textContent.trim().slice(0, 40)), open: [...document.querySelectorAll('details')].filter(d => d.dataset.was == 'true').map(d => d.dataset.for) + '',
+        out: [...document.querySelectorAll('main *')].filter(e => {const r = e.getBoundingClientRect();return r.width && (r.left < 0 || r.right > innerWidth + 1)}).length, lines: [...document.querySelectorAll('ul li')].map(l => l.innerText.replace(/\s+/g, ' ')),
+        small: [...document.querySelectorAll('a,summary')].filter(e => e.offsetHeight < 44).length, stops: document.querySelectorAll('a,summary').length, icons: [...document.querySelectorAll('use')].filter(u => !document.querySelector(u.getAttribute('href'))).length,
+        outside: performance.getEntriesByType('resource').length, cookies: document.cookie, styled: getComputedStyle(document.querySelector('ul')).listStyleType == 'none'};
+    });
+    check(got.styled, 'The home page has no style', on);check(got.wide <= 0 && !got.out, 'The home page is wider than the screen', on);check(!got.faint.length, `Hard to read on the home page: ${got.faint}`, on);check(!got.small, 'Something on the home page is too small to tap', on);
+    check(!got.icons, 'An icon is missing on the home page', on);check(!got.outside && !got.cookies, 'The home page loads something else, or keeps a cookie', on);check(got.open == (agent ? 'iphone' : 'windows'), `The home page opens the steps for "${got.open}"`, on);
+    check(/^Jellyfin.*Running/.test(got.lines[0]) && got.lines.some(l => /Mealie.*Not answering/.test(l)) && got.lines.some(l => /Syncthing.*Only opens on the TV/.test(l)) && got.lines.some(l => /Phone remote/.test(l)), 'The home page does not say what is running', on);
+    const seen = new Set();
+    for (let i = 0; i < got.stops; i++) {await press('Tab');const [name, shown] = await ask(() => {const e = document.activeElement;return [e.textContent.trim(), getComputedStyle(e).outlineStyle != 'none']});seen.add(name);check(shown, `Nobody can see that "${name}" is selected`, on)}
+    check(seen.size == got.stops, `Tab reaches ${seen.size} of ${got.stops} things on the home page`, on);
+  }
+  await send('Emulation.setUserAgentOverride', {userAgent: ''});
+}
 async function longNames() {
   const name = 'Headphones with a remarkably long name that somebody typed in on their phone';
   await settings();await ask(n => {T.rename = ['Living room headphones', n]}, name);
@@ -474,6 +507,8 @@ try {
     await run('home screen', home);await run('More apps', moreApps);await run('control panel', panel);await run('settings', allSettings);await run('phone alerts and overlay', alertsAndOverlay);await run('Get apps', () => getApps(s == SIZES[1]));await run('profiles', () => people(s == SIZES[0]));
     await run('drives and people', () => drives(s == SIZES[1]));
   }
+  const visits = await freePort(), site = `http://127.0.0.1:${visits}/`;start('python3', ['-B', 'homepage.py', 'demo', visits]);await wait(() => fetch(site).then(r => r.ok), 'The home page did not start');
+  await run('home page', () => homePages(site));
   await resize(SIZES[1]);await load('', false); // from here on with every animation, as on the TV
   await run('opening an app', opening);await run('search', search);await run('long names', longNames);await run('moving and hiding', editing);await run('screensaver', screensaver);await run('random presses', random);
 
