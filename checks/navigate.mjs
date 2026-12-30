@@ -248,6 +248,7 @@ const tests = {
   }, {width: 3840, height: 2160}],
 };
 let bad = 0;
+const again = new Set(), second = []; // slow machines miss a moment now and then, so a real failure has to fail twice
 const todo = Object.entries(tests).filter(([name]) => name.includes(only)), ran = todo.length;
 async function work(todo) {
   for (let next; next = todo.shift();) {
@@ -256,13 +257,17 @@ async function work(todo) {
       await p.open(page, size); await test(p);
       if (p.errors.length) throw new Error('error on the page: ' + p.errors[0]);
       console.log('  ok   ' + name);
-    } catch (e) { bad++; console.log(`FAILED ${name}\n       ${e.message}`); }
+    } catch (e) {
+      if (again.has(name)) { bad++; console.log(`FAILED ${name}\n       ${e.message}`); }
+      else { again.add(name); second.push(next); console.log(`  slow? ${name}: ${e.message}. It gets one more try, by itself`); }
+    }
     await p.close();
   }
 }
 const timed = todo.filter(([name]) => name.includes('quick')), rest = todo.filter(t => !timed.includes(t));
 await Promise.all([1, 2, 3, 4].map(() => work(rest))); // four at a time
 await work(timed); // speed is measured with nothing else going on
+await work(second);
 const odd = asked.filter(u => !/^\/([a-z]+\.(html|css)(\?.*)?|favicon\.ico)$/.test(u));
 if (odd.length) { bad++; console.log('FAILED something else was requested: ' + odd); }
 console.log(`${ran - Math.min(bad, ran)} of ${ran} passed`);

@@ -23,7 +23,8 @@ sudo virsh pool-refresh "$pool" >/dev/null
 sudo virsh vol-create-as "$pool" second.qcow2 8M --format qcow2 >/dev/null
 printf '<disk type="volume" device="disk"><driver name="qemu" type="qcow2"/><source pool="%s" volume="second.qcow2"/><target dev="vdb" bus="virtio"/></disk>' "$pool" > /tmp/second.xml
 sudo virsh attach-device tiny /tmp/second.xml --config
-sudo virsh snapshot-create-as tiny before --disk-only --no-metadata --diskspec vda,snapshot=external --diskspec vdb,snapshot=no >/dev/null
+first=$(sudo virsh domblklist tiny | awk '/tiny.qcow2/ { print $1 }')
+sudo virsh snapshot-create-as tiny before --disk-only --no-metadata --diskspec "$first",snapshot=external --diskspec vdb,snapshot=no >/dev/null
 bash vm.sh backup tiny
 last=$(sudo ls "$HOME/duskbox-machines/tiny" | tail -n1)
 sudo cat "$HOME/duskbox-machines/tiny/$last/disks"
