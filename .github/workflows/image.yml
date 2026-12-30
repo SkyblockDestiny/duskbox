@@ -1,0 +1,42 @@
+name: USB image
+# Slow, because it installs a whole PC, so only when something that matters to it changed
+on:
+  workflow_dispatch:
+  push:
+    paths: ["iso/**", "install.sh", ".github/workflows/image.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: image
+  cancel-in-progress: true
+jobs:
+  install:
+    name: Install Duskbox on a virtual PC
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-system-gui qemu-system-modules-opengl qemu-utils ovmf xorriso gpgv debian-keyring imagemagick openssh-client
+          sudo chmod 666 /dev/kvm
+          df -h / /mnt; free -g
+          sudo mkdir -p /mnt/pc && sudo chown "$USER" /mnt/pc
+      - run: python3 iso/test.py /mnt/pc
+      - if: always()
+        run: for f in debian first duskbox; do echo "=== $f"; tail -c 3000 "/mnt/pc/$f.log" 2>/dev/null | tr -d '\033' || true; done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: /mnt/pc/*.png
+      - name: Make the image for everyone
+        run: bash iso/build.sh /mnt/pc/duskbox.iso
+      - uses: actions/upload-artifact@v4
+        with:
+          name: duskbox-iso
+          path: |
+            /mnt/pc/duskbox.iso
+            /mnt/pc/duskbox.iso.sha256
+          compression-level: 0
+          retention-days: 30
