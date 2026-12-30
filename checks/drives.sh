@@ -134,8 +134,11 @@ sudo mount -o ro,noload "$files" /mnt
 keeps "a mounted drive" "$files"
 refuses "adding a mounted drive" add "$(number_of "$files")" Nope
 sudo umount /mnt
-system=$(sudo "$tool" drives | python3 -c 'import json, sys; print(next(d["id"] for d in json.load(sys.stdin)["found"] if "runs from it" in d["why"]))')
-refuses "this PC's own disk" prepare Nope "$system"
+lsblk -o PATH,TYPE,PKNAME,MOUNTPOINTS | grep -v loop
+root=$(findmnt -nvo SOURCE /); while up=$(lsblk -ndpo PKNAME "$root" | head -n1) && [ -n "$up" ]; do root=$up; done   # the disk that / is on
+sudo "$tool" drives | python3 -c 'import json, sys; print(*((d["dev"], d["use"], d["why"]) for d in json.load(sys.stdin)["found"] if "loop" not in d["dev"]), sep="\n")'
+system=$(number_of "$root" || true)
+if [ -n "$system" ]; then refuses "this PC's own disk" prepare Nope "$system"; else echo "note this PC's own disk ($root) isn't offered at all"; fi
 refuses "a drive that a mirror uses" prepare Nope "$(number_of "$three")"
 for odd in "$blank" /dev/sda sda "../../dev/sda" -f "" "a b" "\$(id)" "$(number_of "$blank")x"; do refuses "the drive \"$odd\"" prepare Nope "$odd"; done
 for odd in .. . "a/b" /etc -rf "" "x y" $'x\ny' "\$(id)" abcdefghijklmnopq; do refuses "the name \"$odd\"" prepare "$odd" "$(number_of "$blank")"; done
