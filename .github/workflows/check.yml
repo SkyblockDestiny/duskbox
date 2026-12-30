@@ -8,7 +8,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: python3 -m unittest -v
       - run: for f in features.js controller/navigate.js controller/background.js; do node --check $f; done
-      - run: shellcheck -S warning -e SC1091 install.sh nas.sh checks/nas.sh
+      - run: shellcheck -S warning -e SC1091 install.sh nas.sh vm.sh vm-backup.sh checks/nas.sh checks/vm.sh
 
   debian-packages:
     name: Installer packages on Debian 13
@@ -81,3 +81,11 @@ jobs:
           useradd -m -s /bin/bash owner && echo 'owner ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/owner
           cp -r . /home/owner/duskbox && chown -R owner: /home/owner/duskbox
           sudo -u owner -H env USER=owner DEBIAN_FRONTEND=noninteractive bash /home/owner/duskbox/checks/nas.sh
+
+  machines:
+    name: Virtual machines and their backups
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && DEBIAN_FRONTEND=noninteractive bash checks/vm.sh
