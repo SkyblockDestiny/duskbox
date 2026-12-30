@@ -113,6 +113,12 @@ S
   fi
   sudo docker compose -f "$dir/compose.yaml" up -d ||
     echo "WARNING: Jellyfin didn't start. Restart the PC and run this script again."
+  # Lets the TV add and remove the server apps on apps.sh's list, and nothing else, without a password
+  sudo install -m755 "$here/apps.sh" /usr/local/sbin/duskbox-apps
+  local rule; rule=$(mktemp)
+  echo "$USER ALL=(root) NOPASSWD: /usr/local/sbin/duskbox-apps" > "$rule"
+  sudo visudo -cqf "$rule" && sudo install -m440 "$rule" /etc/sudoers.d/duskbox-apps
+  rm "$rule"
 }
 
 install_remote() {

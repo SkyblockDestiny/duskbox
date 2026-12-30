@@ -103,6 +103,49 @@ function openSearch(){
   split.append(t.wrap,out);view('Search',[split],{first:t.first});typing=t;hints();
 }
 
+// ---------- getting apps ----------
+const gridBack=()=>{closeView()};
+function getApps(at='app'){
+  const list=el('div','list');
+  list.append(setting('plus','Apps for the TV','',()=>storeApps()),setting('server','Apps for the server','',()=>storeServer()));
+  view('Get apps',[list,Object.assign(el('p','say small','TV apps come from Flathub and get a tile here. Server apps run in the background, for all your devices.'),{style:'margin-top:1.4rem'})],{first:list.children[at=='server'?1:0],up:gridBack});
+}
+const appPic=a=>`<span class="pic">${esc(a.name[0])}</span>`;
+function storeApps(){
+  const out=el('div','results'),split=el('div','split');let asked=0;
+  const fill=async q=>{
+    const mine=++asked,found=await api('store'+(q?'?q='+encodeURIComponent(q):''));if(mine!=asked||!out.isConnected)return;
+    const was=sel?.closest('.results');out.scrollTop=0;
+    if(!Array.isArray(found)||!found.length)out.replaceChildren(el('p','none',esc(found.error||'Nothing found')));
+    else out.replaceChildren(...found.map(a=>button('hit',`${appPic(a)}<span><b>${esc(a.name)}</b><small>${a.installed?'Installed':esc(a.sub)}</small></span>`,()=>storeItem(a,'app',storeApps))));
+    if(was)pick(out.querySelector('button')||t.first);
+  };
+  const t=typer('Search for an app',fill,()=>out.querySelector('.hit')?.click());
+  split.append(t.wrap,out);view('Apps for the TV',[split],{first:t.first,up:()=>getApps()});typing=t;hints();out.append(el('p','none','Loading…'));fill('');
+}
+async function storeServer(at){
+  const ok=still(),found=await api('store-server',null,20);if(!ok())return;
+  if(!Array.isArray(found))return tellView('Apps for the server',found.error||'Nothing found',()=>getApps('server'));
+  const list=el('div','list');
+  list.append(...found.map(a=>{const b=setting('server',a.name,a.installed?'Installed':a.sub,()=>storeItem(a,'server',()=>storeServer(a.id)));b.dataset.id=a.id;return b}));
+  view('Apps for the server',[list],{up:()=>getApps('server'),first:[...list.children].find(b=>b.dataset.id==at)});
+}
+function storeItem(a,kind,up){
+  const where=a.installed&&a.port?`Open it on a computer or phone, at port ${a.port} of this PC’s address. Whoever opens it first chooses its password.`:'';
+  const start=action=>async()=>{const r=await api('store',{action,kind,id:a.id});if(r.error)return tellView(a.name,r.error,()=>storeItem(a,kind,up));storeWait(a,kind,action,up)};
+  const remove=()=>confirmView(`Remove ${a.name}?`,kind=='server'?'It stops running. Its data stays on this PC.':'Its tile goes away too.','Remove',start('remove'),()=>storeItem(a,kind,up));
+  view(a.name,[say(a.sub),...(where?[el('p','say small',where)]:[]),
+    ...(kind=='app'&&!a.installed&&!a.official?[el('p','say small','Packaged by volunteers, not by the people who make it.')]:[]),
+    row(a.installed?button('pill','Remove',remove):button('pill','Install',start('install')),button('pill','Back',up))],{up});
+}
+function storeWait(a,kind,action,up){
+  const text=say(action=='install'?'Installing. Big apps can take a few minutes, and you can leave this page.':'Removing…');
+  const timer=setInterval(async()=>{const j=await api('store-status');if(!text.isConnected||j.id!=a.id||j.state=='working')return;
+    clearInterval(timer);if(kind=='app')await rebuild();
+    tellView(a.name,j.state=='done'?(action=='install'?(kind=='app'?'Installed. You’ll find it under More apps.':`Installed. Give it a minute, then open port ${a.port} of this PC’s address on a computer or phone.`):'Removed.'):j.message,up)},1500);
+  view(a.name,[text,row(button('pill','Back',up))],{up,onclose:()=>clearInterval(timer)});
+}
+
 // ---------- shelves: what an app was last doing, above its tile in the dock ----------
 const play=(id,i,from,...how)=>{if(inView())closeView();opening(id,{name:i.title,bg:'#0b0d12'},(from||tileOf(id)||$('.tile')||$('#menuBtn')).querySelector('.art,svg'),...how)};
 const SHELF={
@@ -275,8 +318,11 @@ async function sharing(done=()=>prefs('files')){
   view('File sharing',[el('p','say',`Sign in as <b>${esc(s.login)}</b> with the password you chose during setup.`),
     el('div','ways',ways.map(([a,b,c])=>`<b>${a}</b><span>${b}</span><span>${esc(c)}</span>`).join('')),
     el('p','say small',s.folders.map(f=>`${esc(f.name)}: ${f.free>=1000?(f.free/1000).toFixed(1)+' TB':f.free+' GB'} free`).join(' &nbsp;·&nbsp; ')),
+    ...(s.drives||[]).map(d=>el('p','say small',`<b>${esc(d.name)}</b>: `+[d.missing?'one of its two drives is missing':d.errors?'reporting errors':d.mirror?'mirrored on two drives':'',
+      d.snapshots?`${d.snapshots} snapshots, newest ${ago(d.newest)}`:''].filter(Boolean).join(' &nbsp;·&nbsp; '))),
     row(button('pill','Done',done))],{up:done});
 }
+const ago=t=>{const m=Math.max(0,Math.round(Date.now()/6e4-t/60));return m<60?`${m} min ago`:m<2880?`${Math.round(m/60)} h ago`:`${Math.round(m/1440)} days ago`};
 async function phoneRemote(done=()=>prefs('phone')){
   const box=el('div','pair'),ok=still();let phones=null,gone=false,timer;
   const draw=async()=>{const r=await api('remote',{action:'pair'});if(gone)return;

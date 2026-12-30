@@ -217,6 +217,7 @@ const ICONS={
  ball:S('<circle cx="12" cy="12" r="9.500"/><path d="m12 7.500 4.300 3.100-1.600 5h-5.400l-1.600-5zM12 2.500v5M21 9.300l-4.700 1.300M17.600 19.700l-2.900-4.100M6.400 19.700l2.900-4.100M3 9.300l4.700 1.300"/>'),
  bag:S('<path d="M5 8h14l1 13H4z"/><path d="M8.500 8V6.500a3.500 3.500 0 0 1 7 0V8"/>'),
  cast:S('<path d="M5 17H3.500A1.500 1.500 0 0 1 2 15.500v-10A1.500 1.500 0 0 1 3.500 4h17A1.500 1.500 0 0 1 22 5.500v10a1.500 1.500 0 0 1-1.500 1.500H19"/><path d="m12 14 6 7H6z" fill="currentColor"/>'),
+ plus:S('<path d="M12 5v14M5 12h14" stroke-width="2.800"/>'),
  play:S('<path d="M7 4.500v15l12-7.500z" fill="currentColor"/>'),
  screen:S('<rect x="2.500" y="5" width="19" height="12" rx="2.500"/><path d="M8 20.500h8"/>'),
  chat:S('<path d="M4 4h16v10l-4 4h-4l-3 3v-3H4z"/><path d="M10.500 8v4M15 8v4"/>'),
@@ -344,7 +345,7 @@ async function opening(id,a,from,text,path,body,demoText){
 }
 function launch(a,b){
   if(moving)return moveDone();
-  snd('open');if(a.action=='more')return openAll();
+  snd('open');if(a.action=='more')return openAll();if(a.action=='store')return getApps();
   opening(a.id,a,b.querySelector('.art'),'Opening…','open',{id:a.id},`This is a demo. On the TV PC, ${a.name} opens here.`);
 }
 function openAll(){turn++;B.classList.remove('far','shelf');B.classList.add('all','deep');pick($('#all .tile'));loud()}

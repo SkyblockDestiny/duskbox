@@ -126,6 +126,15 @@ def restart_pending(root=Path("/"), running=None):
     return bool(loaded and installed.count(".") and installed != loaded)
 
 
+def care(path=Path("/run/duskbox/drives.json")):
+    """What nas-care last found out about the drives added with nas.sh"""
+    try:
+        return [{"name": str(d["name"]), "mirror": bool(d["mirror"]), "missing": bool(d["missing"]), "errors": int(d["errors"]),
+                 "snapshots": int(d["snapshots"]), "newest": int(d["newest"])} for d in json.loads(path.read_text())]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
 def failing_drives(mounted, ext4=Path("/sys/fs/ext4")):
     """Names of drives with errors: from the filesystem itself, and from UDisks, which reads SMART data for us"""
     names = {os.path.basename(os.path.realpath(d["dev"])): d["name"] for d in mounted}
@@ -196,6 +205,11 @@ class Health:
         if now > 600:  # not while the PC is still busy starting
             for name in self.every("drives", 6 * 3600, lambda: failing_drives(mounted), now):
                 out.append({"id": f"drive-{name}", "title": "A drive is reporting errors", "text": f"Copy anything important off {name} soon, and think about replacing it."})
+            for d in self.every("care", 600, care, now):
+                if d["missing"]:
+                    out.append({"id": f"mirror-{d['name']}", "title": "A mirrored drive is missing", "text": f"{d['name']} still works, but with one drive. Replace the broken one soon: bash nas.sh replace-drive"})
+                elif d["errors"]:
+                    out.append({"id": f"care-{d['name']}", "title": "A drive is reporting errors", "text": f"Copy anything important off {d['name']} soon, and think about replacing the drive."})
             if self.updates and self.updates.news(now):
                 out.append({"id": "update", "title": "A Duskbox update is ready", "text": "You can install it from Settings."})
         self.notices = out

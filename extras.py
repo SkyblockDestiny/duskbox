@@ -3,9 +3,10 @@ import json, os, re, shutil, socket, threading, time, urllib.error, urllib.parse
 from pathlib import Path
 
 from machines import Machines
+from store import Store
 from bluetooth import Bluetooth
 from steam import Games
-from system import Health, Updates, quiet
+from system import care, Health, Updates, quiet
 
 
 def fetch(url, body=None, headers=None, timeout=8, raw=False):
@@ -308,6 +309,7 @@ class Extras:
         self.photos = Path.home() / "Pictures" / "Duskbox"
         self.timer, self.timer_ends = None, 0
         self.machines = Machines()
+        self.store = Store(hub, self.settings)
         self.steam, self.bt = Games(), Bluetooth()
         self.updates = Updates(Path(__file__).resolve().parent, busy=lambda: bool(hub.running))
         has_server = lambda: bool(self.jellyfin.login) or (Path.home() / "server/jellyfin/compose.yaml").exists()
@@ -411,7 +413,8 @@ class Extras:
         on = self.hub.demo or quiet("systemctl", "is-active", "smbd") == "active"
         folders = [("Shared", 420), ("Media", 420), ("Drives/Films", 3100)] if self.hub.demo else self.folders() if on else []
         return {"on": on, "host": "duskbox" if self.hub.demo else socket.gethostname(), "login": "family",
-                "folders": [{"name": n, "free": f} for n, f in folders]}
+                "folders": [{"name": n, "free": f} for n, f in folders],
+                "drives": [{"name": "Films", "mirror": True, "missing": False, "errors": 0, "snapshots": 31, "newest": int(time.time()) - 1500}] if self.hub.demo else care()}
 
     @staticmethod
     def folders(home=None):
@@ -455,6 +458,12 @@ class Extras:
             return self.update()
         if path == "sharing":
             return self.sharing()
+        if path == "store":
+            return self.store.look(q.strip())
+        if path == "store-server":
+            return self.store.server_apps()
+        if path == "store-status":
+            return self.store.status()
         if path == "machines":
             return self.machines_now()
         if path == "photos":
@@ -530,6 +539,8 @@ class Extras:
             if not re.fullmatch(r"[0-9]{1,10}", game):
                 return {"error": "That game isn't installed."}
             return self.hub.open("steam", f"steam://rungameid/{game}")
+        if path == "store":  # install, remove
+            return self.store.act(act, body.get("kind"), body.get("id"))
         if path == "machines":  # start, stop, restart, force, resume, open
             name = body.get("id")
             if self.hub.demo:
