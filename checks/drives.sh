@@ -37,6 +37,19 @@ as family Drives "cd Photos; rename .snapshots gone" || true   # has to be refus
 if [ ! -d "$HOME/Drives/Photos/.snapshots" ]; then echo "FAIL snapshots can be moved away over the network"; exit 1; fi
 if sudo touch "$HOME/Drives/Photos/.snapshots/$snap/x" 2>/dev/null; then echo "FAIL a snapshot can be changed"; exit 1; fi
 echo "ok   snapshots can't be changed"
+python3 -B - <<'P'
+import time, recover
+r = recover.Recover()
+place = next(p for p in r.places() if p["id"] == "drive:Photos")
+at = place["times"][0]
+assert [(i["name"], i["gone"]) for i in r.look("drive:Photos", at, "")["items"]] == [("photo.txt", True)]
+assert r.put("drive:Photos", at, "photo.txt") == {"ok": True}
+while r.status()["state"] == "working": time.sleep(.1)
+print(r.status()); assert r.status()["state"] == "done"
+P
+cmp /tmp/photo.txt "$HOME/Drives/Photos/photo.txt"
+rm "$HOME/Drives/Photos/photo.txt"
+echo "ok   the TV can put a deleted file back"
 sudo cp /tmp/photo.txt "$HOME/Drives/Photos/photo.txt"
 
 sudo umount "$HOME/Drives/Photos"
