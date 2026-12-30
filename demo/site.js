@@ -1,7 +1,7 @@
 // The online demo: answers the page's questions from recorded.js, where the real Duskbox would ask server.py. Nothing leaves the browser.
 (()=>{
   const R=RECORDED,L=R.library,have=new Set(),real={error:'This part works on a real Duskbox. This is the online demo.'},ok={ok:true};
-  let sound={on:true,level:45,muted:false,out:0},layout=null,job={state:'idle'},scanning=false,ads='on',change={state:'idle'},update='idle',auto=true,town=null,sleepEnds=0,back={state:'idle'},show='off';
+  let sound={on:true,level:45,muted:false,out:0},layout=null,job={state:'idle'},scanning=false,ads='on',change={state:'idle'},update='idle',auto=true,town=null,sleepEnds=0,back={state:'idle'},show='off',homepage='off';
   const alerts={on:false,host:'ntfy.sh',own:false,topic:'this7-is2an-examp-le234',qr:'',problem:'',waiting:0};
   window.demoIcon=id=>L.apps[id]?.icon||'';window.demoShot=id=>L.apps[id]?.shot||'';
   const colors=['#355c9c,#6f9bd8','#7a3b8f,#b06fc4','#1f7a63,#52b896','#a34a2a,#dd8a5c','#37424f,#66788c','#8a2f4c,#cc6484'];
@@ -47,6 +47,7 @@
       case'adblock':return{state:ads};
       case'alerts':return alerts;
       case'overlay':return{now:show,late:[]};
+      case'homepage':return homepage=='on'?{state:'on',port:80,name:'http://duskbox.local',address:'http://192.168.1.20',qr:''}:{state:'off'};
       case'bluetooth':return{...R.bluetooth,scanning};
       case'update':return{...R.update,state:update,auto};
       case'search':{const s=(q.get('q')||'').toLowerCase();return R.shelf.filter(m=>m.title.toLowerCase().includes(s))}
@@ -74,6 +75,7 @@
       case'alerts':if(act=='test')return{demo:true};if(act=='server'){alerts.own=!!b.server;alerts.host=b.server?'https://'+b.server:'ntfy.sh'}alerts.on=act!='off';return alerts;
       case'overlay':show=act;return{now:show,late:[]};
       case'storage':change={state:'working',message:''};setTimeout(()=>change=storage(act,b),1200);return ok;
+      case'homepage':homepage=act;return get(path);
       case'adblock':ads=act;return{state:ads};
       case'weather':town=null;return ok;
       case'update':if(act.startsWith('auto'))auto=act=='auto-on';else update=act=='install'?'done':'idle';return ok;
