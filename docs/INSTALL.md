@@ -7,6 +7,8 @@ From an empty PC to the home screen. You don't need to know Linux. You need:
 - an internet cable to your router if possible. Wi-Fi can work too
 - another computer to make the USB stick, and your phone
 
+With an NVIDIA graphics card, it has to be a GTX 16, an RTX 20 or newer. The driver doesn't work with older ones.
+
 **The drive you choose in the new PC is erased too.** Copy anything you want to keep first.
 
 ## 1. Make the USB stick
@@ -15,11 +17,16 @@ On any computer:
 
 1. Download **duskbox.iso** from the [download page](https://github.com/SkyblockDestiny/duskbox/releases/tag/usb-image). It is Debian, the Linux system underneath, with Duskbox added.
 2. Get [balenaEtcher](https://etcher.balena.io) and open it.
-3. Pick the file you downloaded, pick the USB stick, and press **Flash**.
+3. Pick the file you downloaded, pick the USB stick, and press **Flash**. Check the stick's name and size first.
+4. Wait until it says it's done. It also checks the stick by itself.
+
+- **On Windows:** choose the Etcher for Windows and say Yes when Windows asks for permission. Afterwards Windows may say that you need to format the disk. Choose **Cancel**: the stick is fine, Windows just can't read it.
+- **On a Mac:** the Etcher for "arm64" is for Macs with an Apple chip, "x64" for Intel. It asks for your Mac's password. Afterwards the Mac may say that the disk isn't readable. Choose **Eject**.
+- **If it fails:** try another USB port or another stick. That is the usual reason.
 
 ## 2. Change four settings in the BIOS
 
-The BIOS is the PC's own settings screen. Turn the new PC on while tapping **Delete**, and look for these. The names differ a little on each PC.
+The BIOS is the PC's own settings screen. Turn the new PC on while tapping **Delete** (on some PCs **F2**), and look for these. The names differ a little on each PC. If it shows only a few settings, look for **Advanced Mode**, often **F7** or **F2**.
 
 | Setting | Value | Why |
 |---|---|---|
@@ -28,13 +35,17 @@ The BIOS is the PC's own settings screen. Turn the new PC on while tapping **Del
 | EXPO | On | Runs the memory at its full speed |
 | Restore on AC power loss | On | The PC comes back after a power cut |
 
-Save and exit, usually with **F10**. Plug the TV into the **graphics card**, not the motherboard.
+**Where is Secure Boot?** Usually under **Boot** or **Security**. On ASUS boards there is no plain Off: set **OS Type** to **Other OS**. If you see "Secure Boot state", that line only shows how it is now.
+
+Save and exit, usually with **F10**. On a Ryzen 7000 or newer, the screen can stay black for several minutes after you turn EXPO on, because the PC is testing its memory. Leave it on and wait. If the PC doesn't start well afterwards, turn EXPO off again. Everything works without it.
+
+Plug the TV into the **graphics card**, not the motherboard. Its connectors are lower down on the back, and lie sideways.
 
 ## 3. Install
 
 ### Part one: Debian
 
-1. Put the USB stick in and turn the PC on while tapping the key for the boot menu, usually **F8, F11 or F12**. Choose the USB stick.
+1. Put the USB stick in and turn the PC on while tapping the key for the boot menu, usually **F8** (ASUS), **F11** (MSI, ASRock) or **F12** (Gigabyte). Choose the USB stick. If it's in the list twice, take the one with **UEFI** in front.
 2. **Install Duskbox** is already selected. Press **Enter**.
 3. Answer its questions: your language, your Wi-Fi if you don't use a cable, a name and a password. **Write the user name and password down.** You need them in part two.
 4. When it asks about the drive, choose **Guided - use entire disk**, then the right drive. Check its name and size, because **that drive is erased**. The last question asks if it may write the changes. Only there choose **Yes**.
@@ -59,7 +70,9 @@ You now see only text. That's how it should look.
 5. Wait. It shows which step it's at, and a counter that keeps moving. The downloads are big, so on a slow connection this can take more than an hour.
 6. At the end it shows **this PC's address**. Write it down, then press **Enter** to restart. The home screen opens by itself.
 
-If it stops with a problem, it says what to do. Running it again is safe, and it continues with what is missing.
+**If it stops with a problem**, it says what to do. Running it again is safe, and what is already there isn't downloaded again. It asks its questions again, so give the same answers.
+
+**If the power went out or you turned the PC off:** turn it on and sign in. It offers to continue. If you see a sign-in screen with a picture instead of only text, press **Ctrl + Alt + F3** first and sign in there.
 
 <details>
 <summary><b>Or start from plain Debian</b></summary>
@@ -90,13 +103,17 @@ Then continue with step 3 of part two. Use a cable, because plain Debian has no 
 
 ## 4. Finish setting up
 
-1. **Jellyfin:** open `http://<pc address>:8096` on any device at home and sign in with your user name and the Jellyfin password you chose. The installer showed the address at the end, and the control panel shows it under Server. If the page asks you to set it up instead, do that straight away, because the first person to open it becomes its admin.
-2. **Picture:** Settings > Display. Choose 3840x2160 at 60 Hz and turn on HDR. Turn on your TV's enhanced HDMI mode for that port too.
-3. **Jellyfin video conversion:** already on for AMD graphics. To check or change it: Dashboard > Playback > VAAPI, then pick the AMD device. `ls -l /dev/dri/by-path` shows which `renderD` number is which graphics chip.
-4. **Continue watching:** in the control panel, open Settings > Jellyfin account and enter the code it shows in Jellyfin under your profile > Quick Connect.
-5. **Phone remote:** Settings > Phone remote, then scan the code with your phone.
-6. **Streaming apps:** open each one and sign in. Press **Y** for the on-screen keyboard, or use a real one.
-7. **Media:** goes in the shared **Media** folder. See the next step.
+1. **Controller:** the easiest start is a USB cable. For Bluetooth, open the control panel, then **Settings > Controllers and headphones**, and put the controller in pairing mode:
+   - **Xbox:** turn it on, then hold the small button beside the USB port until the logo blinks quickly.
+   - **PlayStation:** with the controller off, hold **PS** and **Create** (on a PS4 controller **Share**) until the light blinks quickly.
+   - If it isn't found, unpair it from the console or phone it was used with, and move closer. Many motherboards need their Wi-Fi antennas screwed on for Bluetooth too.
+2. **Jellyfin:** open `http://<pc address>:8096` on any device at home and sign in with your user name and the Jellyfin password you chose. The installer showed the address at the end, and the control panel shows it under Server. If the page asks you to set it up instead, do that straight away, because the first person to open it becomes its admin.
+3. **Picture:** open the **Settings** tile, then its display page. Choose 3840x2160 at 60 Hz. For HDR, first turn on the TV's enhanced mode for that HDMI port, then turn on HDR on the same page. See [Picture and sound](#picture-and-sound) if a choice is missing.
+4. **Jellyfin video conversion:** already on for AMD graphics. To check or change it: Dashboard > Playback > VAAPI, then pick the AMD device. `ls -l /dev/dri/by-path` shows which `renderD` number is which graphics chip.
+5. **Continue watching:** in the control panel, open Settings > Jellyfin account and enter the code it shows in Jellyfin under your profile > Quick Connect.
+6. **Phone remote:** Settings > Phone remote, then scan the code with your phone.
+7. **Streaming apps:** open each one and sign in. Press **Y** for the on-screen keyboard, or use a real one.
+8. **Media:** goes in the shared **Media** folder. See the next step.
 
 The first start also walks you through the controls. You can skip it.
 
@@ -203,7 +220,7 @@ Netflix, Disney+ and similar only cast to devices Google has approved, which a h
 
 Open the control panel, then **Settings > Profiles > Add someone**. Everyone gets their own home screen, wallpaper, weather, Jellyfin account and sign-ins for streaming sites. What you have now stays with the first profile. Switch with **Profile** in the control panel. After an hour without use, the TV asks who's watching.
 
-For a child, open their profile and turn on **Kids profile**. Choose a PIN, the allowed apps and, if you like, a time for each day. Five minutes before the end there is a message, and at the end apps close. The PIN gives 30 more minutes.
+For a child, open their profile and turn on **Kids profile**. Choose a PIN, the allowed apps and, if you like, a time for each day. Five minutes before the end there is a message, and at the end apps close. You can also set a bedtime, and another limit for Saturday and Sunday. The PIN gives 15, 30 or 60 more minutes. **Lock for the kids**, under Who's watching?, locks the TV at once.
 
 - Settings, the desktop, the browser, Get apps, restarting and other profiles need the PIN.
 - **It's a fence, not a safe.** The PC signs in by itself, so someone with a keyboard who knows computers can get around it.
@@ -270,7 +287,7 @@ Not included from Proxmox: clusters of several PCs, moving running machines betw
 
 ### All your games on one page
 
-Open **More apps > All games**, or the last card above the Steam tile. **A** starts a game and **Y** shows its details. RetroArch games show up once you have scanned your own files there. If one doesn't start, open it once in RetroArch and choose a core.
+Open **More apps > All games**, or the last card above the Steam tile. **A** starts a game and **Y** shows its details, where you can also make it a favourite. Favourites stay on top. RetroArch games show up once you have scanned your own files there. If one doesn't start, open it once in RetroArch and choose a core.
 
 ### Rocket League and other Epic games
 
@@ -307,21 +324,79 @@ Restart afterwards. Or open the control panel, then Settings > Updates. For ever
 
 ## If something goes wrong
 
-Start with this, on the PC or over SSH. It checks everything and says what to do:
+Start with this. It checks everything and says what to do:
 
 ```bash
 duskbox doctor
 ```
 
+**Where to type it:** open the **Desktop** tile and then Konsole. If the TV shows nothing useful, press **Ctrl + Alt + F3** on a keyboard and sign in with your user name and password. **Ctrl + Alt + F1** or **F2** goes back. Or from another computer at home: open Terminal (Mac) or PowerShell (Windows) and type `ssh name@address`, with your user name and the address you wrote down.
+
+If it says "command not found", the setup didn't get that far. Then type `bash ~/duskbox/duskbox doctor`.
+
 | Problem | Try |
 |---|---|
 | The installer stopped | Do what it says on the screen, then run `bash ~/duskbox/install.sh` again. Repeating it is safe |
 | It stops at the same step again | `tail -n 30 ~/duskbox-install.log` shows the reason at the end |
-| No internet during the setup | Use a cable, or run `sudo nmtui connect` and choose your Wi-Fi |
-| Black screen after restarting | Press Ctrl + Alt + F3, sign in, run `nvidia-smi`. If that fails, check that Secure Boot is off |
-| The home screen doesn't appear | `journalctl --user -u duskbox` |
+| No internet | Use a cable, or run `sudo nmtui connect` and choose your Wi-Fi. If the list stays empty, screw on the Wi-Fi antennas. Some very new Wi-Fi chips don't work with Debian 13 yet: use a cable |
+| The USB stick isn't in the boot menu | Try a USB port on the back. If it still isn't there, make the stick again |
+| Black screen after restarting | See [below](#black-screen-or-a-wrong-picture) |
+| No sound | See [Picture and sound](#picture-and-sound) |
+| Forgot a password | See [below](#forgot-a-password) |
+| The home screen doesn't appear | `duskbox restart`, then `duskbox logs` |
 | An app doesn't open | `tail ~/.local/share/duskbox-data/apps.log` |
 | The D-pad does nothing in a streaming app | Close and reopen the app. Chrome adds the controller extension on its first start |
+
+### Black screen or a wrong picture
+
+1. Wait two minutes. Check that the TV is on the right HDMI input, and that the cable is in the **graphics card**.
+2. Turn the TV off and on. If you still see nothing, restart the PC with the TV already on.
+3. Press **Ctrl + Alt + F3**. If text appears, sign in and type `duskbox doctor`. If not, use another computer with `ssh`, as above.
+4. "Secure Boot is on": turn it off in the BIOS, step 2 of this guide. Nothing has to be installed again.
+5. "The driver isn't loaded" or "isn't installed": run `bash ~/duskbox/install.sh` again.
+6. Black only since you changed the resolution or HDR: try another HDMI cable. On the TV, turn the enhanced HDMI mode for that port on.
+
+### Picture and sound
+
+- **4K at 60 Hz or HDR is missing:** turn on the TV's enhanced mode for that HDMI port. It has a different name on each TV, such as Input Signal Plus, HDMI Deep Colour or Enhanced format. Some TVs have it on only some ports. Use a cable marked High Speed or better.
+- **4K at 120 Hz:** needs HDMI 2.1, which NVIDIA cards have from the RTX 30 on. An RTX 20, such as the 2080 Ti, stops at 4K and 60 Hz over HDMI. Many TVs also take 2560x1440 at 120 Hz, which works and is smoother in games. Adapters from DisplayPort to HDMI 2.1 exist, but not all of them work well, and we haven't tested any.
+- **HDR looks pale or too dark:** turn it off again on the display page. HDR on Linux is still new.
+- **No sound from the TV:** open the control panel. If it shows **Sound from**, press it until it names your TV or graphics card. Check that the sound isn't muted there, on the TV or on a soundbar. If the TV isn't in the list, restart the PC with the TV on.
+
+### Forgot a password
+
+- **For the shared folders:** `bash ~/duskbox/nas.sh password`
+- **The kids PIN:** `duskbox forget-pin`
+- **The one you sign in to the PC with:** you need a keyboard at the PC. This keeps all your files.
+  1. Restart. When a menu with "Debian GNU/Linux" shows for a few seconds, press **e**.
+  2. Find the line that starts with `linux`. Go to its end with the **End** key, type a space and then `init=/bin/bash`. The keyboard may act like an American one here.
+  3. Press **Ctrl + X**. Text appears that ends in `#`.
+  4. Type these one at a time, with your own user name:
+     ```bash
+     mount -o remount,rw /
+     passwd name
+     exec /sbin/init
+     ```
+     `passwd` asks for the new password twice. Nothing shows while you type. The last line starts the PC as usual.
+  - If you forgot the user name too, type `ls /home` first.
+
+This also shows that anyone with a keyboard at the PC can get in. That's normal for a PC whose drive isn't encrypted.
+
+### Where the logs are
+
+| What | How to see it |
+|---|---|
+| Duskbox | `duskbox logs` |
+| The setup | `tail -n 30 ~/duskbox-install.log` |
+| Apps opened on the TV | `tail ~/.local/share/duskbox-data/apps.log` |
+
+### Ask for help
+
+```bash
+duskbox report
+```
+
+This makes one file, `duskbox-report.txt`, with what the checks say and the latest messages. It is only saved on your PC, nothing is sent. Your name, email addresses, network addresses and long codes are taken out. **Still read it first**, because names of films, files or places can be in it. Then open an [issue](https://github.com/SkyblockDestiny/duskbox/issues/new/choose), say what you did and what happened, and paste what is in the file. Everyone can read issues. Never post passwords, backup keys, or photos that show a code or an address.
 
 ## Good to know
 
