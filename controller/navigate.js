@@ -536,6 +536,12 @@
   }
 
   // ---------- highlight and on-screen keyboard ----------
+  // In the browser's language where we have it, otherwise in English. Short, because they have to fit on the keys
+  const WORDS = {
+    de: {Keyboard: 'Tastatur', More: 'Mehr', Hide: 'Verbergen', Show: 'Zeigen', Clear: 'Leeren', Next: 'Weiter', Letters: 'Buchstaben', Symbols: 'Zeichen', Space: 'Leertaste', Delete: 'Löschen', Done: 'Fertig'},
+    es: {Keyboard: 'Teclado', More: 'Más', Hide: 'Ocultar', Show: 'Mostrar', Clear: 'Vaciar', Next: 'Siguiente', Letters: 'Letras', Symbols: 'Símbolos', Space: 'Espacio', Delete: 'Borrar', Done: 'Listo'},
+  }[(navigator.language || '').toLowerCase().split('-')[0]] || {};
+  const say = word => WORDS[word] || word;
   let ui, ringEl, tip, board, field, keys = [], key = 0, page = 0, shift = false;
   function build() {
     const host = document.createElement('duskbox-ui');
@@ -547,7 +553,7 @@
       .ring{--w:max(4px,.5vh);position:fixed;border-radius:12px;box-shadow:0 0 0 var(--w) #fff,0 0 0 calc(var(--w)*1.8) #000b,inset 0 0 0 calc(var(--w)*.4) #0009,0 10px 34px #0009;transition:all .13s ease-out;display:none}
       .tip{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#1b2130f2;color:#fff;font-size:18px;font-weight:600;padding:10px 20px;border-radius:30px;display:none}
       .tip b{background:#ffffff38;border-radius:20px;padding:2px 9px;margin-right:8px}
-      .board{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);width:min(900px,92vw);background:#1b2130f7;border-radius:26px;padding:22px;box-shadow:0 20px 70px #000b;display:none}
+      .board{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);width:min(900px,92vw/var(--z,1));background:#1b2130f7;border-radius:26px;padding:22px;box-shadow:0 20px 70px #000b;display:none}
       .text{color:#fff;font-size:24px;min-height:52px;padding:10px 16px;background:#0005;border-radius:12px;margin-bottom:14px;overflow:hidden;white-space:pre}
       .keys{display:grid;grid-template-columns:repeat(10,1fr);gap:8px}
       .k{height:54px;border-radius:11px;background:#ffffff1f;color:#fff;font-size:21px;font-weight:600;display:grid;place-items:center}
@@ -561,6 +567,7 @@
   function ring() {
     if (!ui) { if (!cur) return; build(); }
     board.style.zoom = tip.style.zoom = Math.min(Math.max(1, innerHeight / 1080), innerHeight / 540); // readable from the couch at 4K, and whole in a small sign-in frame
+    const z = Math.min(board.style.zoom, innerWidth / 760); board.style.zoom = z; board.style.setProperty('--z', Math.min(1, z)); // the words on the keys need this much width
     const own = ui.host_, full = document.fullscreenElement, home = full && full.localName !== 'video' ? full : document.documentElement;
     if (own.parentNode !== home) { home.append(own); above = null; }
     const r = cur?.isConnected && document.activeElement?.localName !== 'iframe' && cur.getBoundingClientRect();
@@ -575,7 +582,7 @@
       Object.assign(ringEl.style, {left: left + 'px', top: top + 'px', width: Math.min(r.right + 4, innerWidth - w) - left + 'px', height: Math.min(r.bottom + 4, innerHeight - w) - top + 'px'});
     }
     tip.style.display = on && !field && !hover && (isText(cur) || more) ? 'block' : 'none';
-    tip.lastChild.textContent = isText(cur) ? 'Keyboard' : 'More';
+    tip.lastChild.textContent = say(isText(cur) ? 'Keyboard' : 'More');
   }
   // Stay with it while the page scrolls
   let followUntil = 0;
@@ -616,8 +623,8 @@
   function drawBoard() {
     const chars = [...PAGES[page]].map(c => [shift ? c.toUpperCase() : c, 1]), v = written(), secret = field.type === 'password';
     while (chars.length % 10) chars.push(['', 1]);
-    keys = [...chars, ['◀', 2, 'left'], ['▶', 2, 'right'], ['.com', 2], secret ? [seen ? 'Hide' : 'Show', 2, 'show'] : ['Clear', 2, 'clear'], ['Next', 2, 'next'],
-      [shift ? 'abc' : 'ABC', 2, 'shift'], [page ? 'Letters' : 'Symbols', 2, 'page'], ['Space', 2, 'space'], ['Delete', 2, 'delete'], ['Done', 2, 'done']];
+    keys = [...chars, ['◀', 2, 'left'], ['▶', 2, 'right'], ['.com', 2], secret ? [say(seen ? 'Hide' : 'Show'), 2, 'show'] : [say('Clear'), 2, 'clear'], [say('Next'), 2, 'next'],
+      [shift ? 'abc' : 'ABC', 2, 'shift'], [say(page ? 'Letters' : 'Symbols'), 2, 'page'], [say('Space'), 2, 'space'], [say('Delete'), 2, 'delete'], [say('Done'), 2, 'done']];
     key = Math.min(key, keys.length - 1);
     const box = board.querySelector('.keys'); box.textContent = '';
     keys.forEach(([label, w], i) => { const k = document.createElement('div'); k.className = 'k' + (w > 1 ? ' w' : '') + (i === key ? ' on' : ''); k.textContent = label; box.append(k); });
