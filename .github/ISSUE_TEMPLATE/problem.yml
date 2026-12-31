@@ -20,6 +20,6 @@ body:
       description: Processor, graphics card, and controller if it matters
   - type: textarea
     attributes:
-      label: What does "duskbox doctor" say?
-      description: Run it in a terminal and paste the result. Remove anything private first.
+      label: What does "duskbox report" say?
+      description: Run it in a terminal. It makes the file duskbox-report.txt. Read it, remove anything private, and paste the rest here.
       render: text
