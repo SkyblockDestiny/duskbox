@@ -72,6 +72,7 @@ const send = (method, params = {}) => new Promise((ok, no) => {
   answers.set(id, m => {clearTimeout(late);m.error ? no(Error(`${method}: ${m.error.message}`)) : ok(m.result)});
   socket.send(JSON.stringify({id, method, params}));
 });
+let cutOff = false; // the phone's Wi-Fi is off on purpose, so its messages about that are no surprise
 function heard({data}) {
   const m = JSON.parse(data), p = m.params;
   if (m.id) {answers.get(m.id)?.(m);answers.delete(m.id)}
@@ -79,7 +80,7 @@ function heard({data}) {
     covers++;send('Fetch.fulfillRequest', {requestId: p.requestId, responseCode: 200, responseHeaders: [{name: 'Content-Type', value: 'image/png'}], body: COVER}).catch(() => {});
   } else if (m.method == 'Runtime.exceptionThrown') check(false, `Uncaught: ${p.exceptionDetails.exception?.description || p.exceptionDetails.text}`);
   else if (m.method == 'Runtime.consoleAPICalled' && /error|assert/.test(p.type)) check(false, `Console: ${p.args.map(a => a.value ?? a.description).join(' ')}`);
-  else if (m.method == 'Log.entryAdded' && p.entry.level == 'error') check(false, `Console: ${p.entry.text} ${(p.entry.url || '').replace(url, '')}`);
+  else if (m.method == 'Log.entryAdded' && p.entry.level == 'error' && !cutOff) check(false, `Console: ${p.entry.text} ${(p.entry.url || '').replace(url, '')}`);
 }
 async function ask(f, ...args) { // runs a function inside the page
   const r = await send('Runtime.evaluate', {expression: `(${f})(...${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true});
@@ -283,6 +284,8 @@ async function german() {
   check(await ask(() => [...document.querySelectorAll('.cover')].some(b => b.textContent.trim() == 'Chess')) && await ask(() => document.querySelector('#view h2').textContent) == 'Alle Spiele', 'The games page is not in German, or a title is');
   await inGrid();await press('e');await must('Lanterns of Marrow Bay');check(await ask(() => /^Lanterns of Marrow Bay.*Zuletzt gespielt.*Abspielen/s.test(document.querySelector('#view').textContent)), 'The details of a game are not in German, or its title is');await look('the details of a game');await goHome();
   await ask(() => {comfort()});await still();await look('the Comfort page');await goHome();
+  // Settings are found by their German name, also with a typo in it, and still by the English one
+  for (const typed of ['wetter', 'weter', 'weather']) {await press('/');await must('Search');await press(...typed);await soon(() => ask(() => [...document.querySelectorAll('.hit b')].some(e => e.textContent == 'Wetter')), `Searching for "${typed}" in German does not find the weather`);await goHome()}
   // Names that are also words of the interface stay as they are
   const shown = (name, where) => ask((t, w) => [...document.querySelectorAll(w)].some(e => e.textContent == t), name, where);
   await ask(() => {T.rename = ['Living room headphones', 'Weather']});await settings();await open('Controllers and headphones');await still();
@@ -328,6 +331,12 @@ async function search() {
   await press('/');await must('Search');for (const k of 'hbo') {await go(k, true);await press('Enter')} // now with the keys on the screen
   await wait(async () => /HBO Max/.test((await now()).text), 'x').catch(() => check(false, 'The keys on the screen find nothing'));
   await go('HBO Max');await press('Enter');await must('HBO Max');await press('Escape');await must('Home');await selected('after searching');
+  // A typo, a setting by its name, and a setting by another word for it
+  for (const [typed, found, title] of [['netlfix', 'Netflix', 'Netflix'], ['wallp', 'Wallpaper', 'Duskbox settings'], ['celsius', 'Weather', 'Duskbox settings']]) {
+    await press('/');await must('Search');await press(...typed);
+    await wait(async () => (await now()).text.includes(found), 'x').catch(() => check(false, `Searching for "${typed}" does not find ${found}`));
+    await look(`searching for "${typed}"`);await press('Enter');await must(title);await still();if (title != found) check((await now()).sel.startsWith(found), `Choosing the setting ${found} in the search lands on "${(await now()).sel}"`);await goHome();
+  }
 }
 async function panel() {
   await press('m');await must('Control panel');await still();
@@ -358,6 +367,20 @@ async function explore(name, deep) {
 }
 async function allSettings() {
   await goHome();await go('Netflix');await settings();const n = await explore('Duskbox settings', 2);check(n > 9, `Only ${n} settings are left`);
+  await ask(() => {localStorage.clock = 'auto'});await settings();
+  for (const c of ['12 hours', '24 hours', 'Automatic']) {
+    await goTo('clock');await press('Enter');await soon(async () => (await now()).sel.includes(c), `The clock setting never says ${c}`);const t = await ask(() => document.querySelector('#clock').textContent);
+    if (c != 'Automatic') check(/[ap]m/i.test(t) == (c == '12 hours'), `The clock says ${t} when set to ${c}`);
+  }
+  await ask(() => {localStorage.removeItem('saver')});await goHome();await settings();check(await ask(() => saverAfter()) == 5, 'The screensaver does not start at 5 minutes');
+  for (const [c, min] of [['10 minutes', 10], ['30 minutes', 30], ['Off (screen off', 0], ['2 minutes', 2], ['5 minutes', 5]]) {
+    await goTo('saver');await press('Enter');await soon(async () => (await now()).sel.includes(c), `The screensaver setting never says ${c}`);check(await ask(() => saverAfter()) == min, `The screensaver is not set to ${c}`);if (!min) await look('the screensaver switched off');
+  }
+  await goTo('weather');await press('Enter');await must('Weather');await look('the forecast');const degrees = () => ask(() => document.querySelector('.days b+span+b').textContent), warm = await degrees();
+  await go('Show in Celsius');await press('Enter');await soon(async () => await degrees() != warm, 'Celsius does not change the forecast');await still();
+  await go('Show in Fahrenheit');await press('Enter');await soon(async () => await degrees() == warm, 'Fahrenheit does not come back');await still();await press('Escape');await must('Duskbox settings');
+  await goTo('controls');await press('Enter');await must('What the buttons do');await look('what the buttons do');await open('In apps and games');await look('the buttons in apps');
+  await press('Escape');await must('What the buttons do');await press('Escape');await must('Duskbox settings');check((await now()).sel.startsWith('What the buttons do'), 'Back from the buttons lands somewhere else');
   await press('Escape');await must('Home');await selected('after the settings');check((await now()).id == 'netflix', 'Leaving the settings does not return to where you were');
 }
 async function alertsAndOverlay() {
@@ -415,6 +438,67 @@ async function homePages(site) {
   }
   await send('Emulation.setUserAgentOverride', {userAgent: ''});
 }
+// The remote as a phone sees it: pairing, every page of it on small and large phones, and what it says when the Wi-Fi drops
+async function phoneRemote() {
+  const {url: at, code} = await ask(() => api('remote', {action: 'pair'})), text = s => ask(s => document.querySelector(s).textContent, s);
+  const until = (f, what, ...args) => wait(() => ask(f, ...args), 'x', 8000).then(() => check(true), () => check(false, what));
+  const tap = s => ask(s => {const b = document.querySelector(s), o = {bubbles: true, pointerId: 1};b.dispatchEvent(new PointerEvent('pointerdown', o));b.dispatchEvent(new PointerEvent('pointerup', o));b.click()}, s);
+  const resize = (width, height) => send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: true});
+  const fits = async on => {
+    const got = await ask(() => {
+      const seen = e => e.checkVisibility() && e.offsetWidth, name = e => e.getAttribute('aria-label') || e.textContent.trim() || e.id, front = document.querySelector('dialog[open]') || document, list = document.querySelector('#list').getBoundingClientRect();
+      const all = [...front.querySelectorAll('button,input')].filter(e => seen(e) && !e.closest('#tick')), waiting = e => e.closest('#list') && (e.getBoundingClientRect().bottom > list.bottom || e.getBoundingClientRect().top < list.top);
+      return {small: all.filter(e => e.offsetHeight < 43 || e.offsetWidth < 40).map(name), out: all.filter(e => {const r = e.getBoundingClientRect();return !waiting(e) && !e.closest('dialog') && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1)}).map(name),
+        covered: all.filter(e => {const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height * (e.dataset.key == 'up' && e.closest('#pad') ? .1 : e.dataset.key == 'down' && e.closest('#pad') ? .9 : .5));return !waiting(e) && !e.closest('#pad') && !e.closest('dialog') && document.querySelector('#away').hidden && hit && !e.contains(hit)}).map(name),
+        cut: all.filter(e => e.localName == 'button' && e.scrollWidth > e.clientWidth + 1).map(name)};
+    });
+    for (const [k, what] of [['small', 'hard to hit'], ['out', 'off the screen'], ['covered', 'covered'], ['cut', 'cut off']]) check(!got[k].length, `On the phone remote, this is ${what}: ${got[k].join(', ')}`, on);
+  };
+  await resize(320, 568);
+  for (const [lang, back, connect] of [['de-DE', 'Zurück', 'Mit Duskbox verbinden'], ['es-MX', 'Atrás', 'Conéctate a Duskbox']]) {
+    const {identifier} = await send('Page.addScriptToEvaluateOnNewDocument', {source: `Object.defineProperty(navigator,'language',{get:()=>'${lang}'})`});
+    await send('Page.navigate', {url: `http://127.0.0.1:${new URL(at).port}/`});
+    await until(([l, c]) => document.documentElement.lang == l && document.querySelector('#pair h1')?.textContent == c, `The phone remote is not in ${lang}`, [lang.slice(0, 2), connect]);await fits(`pairing in ${lang}`);
+    await ask(() => {show(true);names = new Map([['x', {id: 'x', name: 'Jellyfin', bg: '#000'}]]);tv.running = ['x']});check((await text('#keys')).includes(back), `The buttons of the phone remote are not in ${lang}`);
+    for (const t of ['pad', 'touch', 'type', 'apps']) {await ask(t => {open(t)}, t);await fits(`${t} in ${lang}`)}
+    for (const b of ['#moon', '#more']) {await ask(b => {document.querySelector(b).onclick()}, b);await fits(`${b} in ${lang}`);await ask(() => {document.querySelector('dialog').close()})}
+    await send('Page.removeScriptToEvaluateOnNewDocument', {identifier});
+  }
+  await send('Page.navigate', {url: `http://127.0.0.1:${new URL(at).port}/`});
+  await until(() => !!document.querySelector('#pair input')?.checkVisibility(), 'The phone remote does not ask for a code');await ask(() => localStorage.still = '1');await fits('pairing');
+  await ask(c => {const i = document.querySelector('#pair input');i.value = c;i.dispatchEvent(new Event('input'))}, code);
+  await until(() => document.querySelector('#about').textContent.includes('Clair de Lune'), 'The phone remote does not connect with the code');
+  for (const [w, h] of [[320, 568], [360, 640], [390, 844], [430, 932], [568, 320], [667, 375], [844, 390], [768, 1024]]) {
+    await resize(w, h);
+    for (const tab of ['pad', 'touch', 'type', 'apps']) {await ask(t => {document.querySelector(`nav [data-tab=${t}]`).click();document.activeElement.blur()}, tab);await pause(60);await fits(`${tab}, ${w}x${h}`)}
+    for (const id of ['moon', 'more']) {await ask(i => document.getElementById(i).click(), id);await fits(`${id}, ${w}x${h}`);await ask(() => document.querySelector('dialog').close())}
+  }
+  await resize(390, 844);await ask(() => document.querySelector('nav [data-tab=apps]').click());
+  check(!/Get apps|All games/.test(await text('#list')), 'The phone remote offers pages that only open on the TV');
+  await ask(() => [...document.querySelectorAll('.app')].find(b => b.textContent == 'AirPlay').click());
+  await until(() => document.querySelector('dialog[open] .code')?.textContent == '4827', 'The phone remote does not show the code of AirPlay');await fits('the code of AirPlay');await ask(() => document.querySelector('dialog').close());
+  const was = await text('#level');await tap('[data-value=up]');await until(w => document.querySelector('#level').textContent != w, 'The volume on the phone remote does not move', was);await tap('[data-value=down]');await until(w => document.querySelector('#level').textContent == w, 'The volume on the phone remote does not go back', was);
+  // Real fingers: what each gesture on the touchpad and a held arrow ask the TV to do
+  await send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 5});await ask(() => {globalThis.asked = [];queue.push = o => {asked.push([o.do, o.value]);return Array.prototype.push.call(queue, o)}});
+  const fingers = (type, ...at) => send('Input.dispatchTouchEvent', {type, touchPoints: at.map(([x, y], id) => ({x, y, id}))}), did = async (what, good) => {await pause(150);const got = await ask(() => asked.splice(0));check(good(got), `${what} on the phone remote does something else: ${JSON.stringify(got).slice(0, 200)}`)};
+  const sum = (got, kind, i) => got.filter(g => g[0] == kind).reduce((s, g) => s + g[1][i], 0), only = (got, kind) => got.length && got.every(g => g[0] == kind);
+  await ask(() => document.querySelector('nav [data-tab=touch]').click());
+  await fingers('touchStart', [150, 300]);await fingers('touchEnd');await did('A tap', g => g + '' == 'key,click');
+  await fingers('touchStart', [150, 300], [220, 300]);await fingers('touchEnd');await did('A tap with two fingers', g => g + '' == 'key,right-click');
+  await fingers('touchStart', [150, 300]);await pause(700);await fingers('touchEnd');await did('Holding a finger still', g => g + '' == 'key,right-click');
+  await fingers('touchStart', [150, 300]);for (let i = 1; i < 9; i++) {await fingers('touchMove', [150 + i * 10, 300]);await pause(20)}await fingers('touchEnd');await did('Sliding right', g => only(g, 'move') && sum(g, 'move', 0) > 80 && !sum(g, 'move', 1));
+  await fingers('touchStart', [150, 300], [220, 300]);for (let i = 1; i < 9; i++) {await fingers('touchMove', [150, 300 - i * 10], [220, 300 - i * 10]);await pause(20)}await fingers('touchEnd');await did('Sliding two fingers up', g => only(g, 'glide') && sum(g, 'glide', 1) < -200 && !sum(g, 'glide', 0));
+  await fingers('touchStart', [150, 300], [220, 300]);for (let i = 1; i < 9; i++) {await fingers('touchMove', [150 - i * 10, 300], [220 - i * 10, 300]);await pause(20)}await fingers('touchEnd');await did('Sliding two fingers left', g => only(g, 'glide') && sum(g, 'glide', 0) > 200 && !sum(g, 'glide', 1));
+  await ask(() => document.querySelector('nav [data-tab=pad]').click());const [x, y] = await ask(() => {const r = document.querySelector('#pad').getBoundingClientRect();return [r.x + r.width / 2, r.y + r.height * .9]});
+  await fingers('touchStart', [x, y]);await pause(1000);await fingers('touchEnd');await did('Holding an arrow', g => g.length > 2 && g.length < 9 && g.every(k => k + '' == 'key,down'));await did('Letting go of an arrow', g => !g.length);
+  await send('Emulation.setTouchEmulationEnabled', {enabled: false});
+  cutOff = true;await send('Network.enable');await send('Network.emulateNetworkConditions', {offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1});
+  await until(() => /Reconnecting/.test(document.querySelector('#about').textContent), 'The phone remote does not say that it lost the TV');
+  await until(() => document.querySelector('#away').checkVisibility() && /offline/.test(document.querySelector('#away').textContent), 'The phone remote does not say what to do without Wi-Fi');await fits('without Wi-Fi');
+  await send('Network.emulateNetworkConditions', {offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1});
+  await until(() => !document.querySelector('#away').checkVisibility() && document.querySelector('#about').textContent.includes('Clair de Lune'), 'The phone remote does not come back with the Wi-Fi');
+  await send('Network.disable');cutOff = false;await ask(() => localStorage.clear());
+}
 async function longNames() {
   const name = 'Headphones with a remarkably long name that somebody typed in on their phone';
   await settings();await ask(n => {T.rename = ['Living room headphones', n]}, name);
@@ -449,7 +533,13 @@ async function getApps(all) {
   await go(app);await look('the new tile');await press('Enter');await must(app);await press('Escape');await must('More apps');check((await now()).sel == app, 'Coming home should return to the new tile');
   await reach();await open('Remove', `Remove ${app}?`, true);await look('removing');await open('Remove', app, true);await finished('Removed\\.');
   await goHome();await open('More apps');check(await ask(t => T.find(t), app) < 0, 'The removed app still has a tile');
-  await open('Get apps', 'Apps');await go('For the server');await wait(async () => (await now()).text.includes('Home Assistant'), 'The server apps are missing');await look('server apps');await open('Home Assistant');await look('a server app');await goHome();
+  await open('Get apps', 'Apps');await go('For the server');await wait(async () => (await now()).text.includes('Home Assistant'), 'The server apps are missing');await look('server apps');
+  check(await ask(() => sel.getBoundingClientRect().bottom < innerHeight * .9), 'The last category of the app library is cut off');await open('Home Assistant');await look('a server app');
+  check(/192\.168\.1\.20:8123/.test((await now()).text), 'A server app does not show its address');await press('Escape');await must('Apps');
+  // A TV channel's site: added in a moment, with its own tile, and gone again
+  await go('TV & streaming');await wait(async () => (await now()).text.includes('Internet Archive'), 'The TV sites are missing');await look('TV and streaming sites');await open('ARTE');await look('a TV site');
+  await open('Add', 'ARTE', true);await finished('Added\\.');await look('an added TV site');await goHome();await open('More apps');check(await ask(t => T.find(t), 'ARTE') >= 0, 'The added site has no tile under More apps');
+  await open('Get apps', 'Apps');await go('Installed');await wait(async () => (await now()).text.includes('Update all'), 'The installed apps are missing');await open('ARTE');await open('Remove', 'Remove ARTE?', true);await open('Remove', 'ARTE', true);await finished('Removed\\.');await goHome();
 }
 // Two people and a child. The demo is left with one profile again, as it started
 async function people(first) {
@@ -470,6 +560,11 @@ async function people(first) {
   await open('Allowed apps');await look('the allowed apps');
   for (const name of ['Netflix', 'Jellyfin']) {await go(name);await press('Enter');await wait(async () => (await now()).sel.includes('Allowed'), `${name} can not be allowed`)}
   await press('Escape');await must('Robin');await open('Time each day');await look('the time limit');await go('1 hour');await press('Enter');await must('Robin');check(await has('1 hour'), 'The time limit is not shown');
+  await open('Saturday and Sunday');await look('the weekend limit');await go('2 hours');await press('Enter');await must('Robin');check(await has('2 hours'), 'The weekend limit is not shown');
+  await open('Bedtime', 'Bedtime from');await look('when bedtime starts');await press('Escape');await must('Robin');
+  await open('Bedtime', 'Bedtime from');await press('ArrowDown', 'ArrowDown', 'Enter');await must('Bedtime until');await look('when bedtime ends');await press('Enter');await must('Robin');
+  check(/5:30.*7:00/.test((await now()).text), 'Bedtime is not shown');await look('a kids profile with limits');
+  await open('Bedtime', 'Bedtime from');await go('No bedtime');await press('Enter');await must('Robin'); // or the rest depends on when this runs
   await press('Escape');await must('Profiles');await look('the list of profiles');await goHome();
   // Into the kids profile
   await press('m');await must('Control panel');await open('Profile', 'Who’s watching?');await look('Who’s watching?');await go('Robin');await press('Enter');await must('Home');
@@ -481,7 +576,8 @@ async function people(first) {
   await press('ArrowDown', 'e');await pause(100);check((await now()).layer == 'home', 'A kid can edit tiles');
   await press('/');await must('Search');await press(...'desktop');await pause(500);check(await has('Nothing found'), 'A kid can find the desktop');await goHome();
   await load();await wait(async () => (await tiles()).length == 2, 'Reloading the page leaves the kids profile');
-  await ask(() => timesUp());await look('the end of the time');await open('30 more minutes', 'Kids PIN');await press('Escape');await must('That’s all for today');await goHome();
+  await ask(() => timesUp());await look('the end of the time');await open('More time', 'How much more?');await look('choosing more time');await open('30 min', 'Kids PIN');await press('Escape');await must('How much more?');await press('Escape');await must('That’s all for today');await goHome();
+  await ask(() => {me.bed = true;timesUp()});await must('Time for bed');await look('bedtime');await goHome();
   // And out again
   await press('m');await must('Control panel');await open('Profile', 'Who’s watching?');await look('leaving a kids profile');await go('Me');await press('Enter');await must('Kids PIN');
   for (const k of '1234') {await go(k, true);await press('Enter')} // with the keys on the screen
@@ -490,12 +586,29 @@ async function people(first) {
   check(await ask(() => wall) == 'Auto', 'The wallpaper of the kid stays');
   // A long time later
   await ask(() => {sleep();used = 0;return rested()});await press('ArrowRight');await must('Who’s watching?');await look('after a longer time');
-  await press('Escape');await press('Escape');await must('Who’s watching?');check((await tiles()).length == 0, 'Apps show before someone is chosen');
+  await press('Escape');await press('Escape');await must('Who’s watching?');check((await tiles()).length == 0, 'Apps show before someone is chosen');await press('/');await must('Who’s watching?');
   await go('Me');await press('Enter');await pin();await must('Home');await wait(async () => (await tiles()).length > 20, 'The apps do not come back');
   await ask(() => {used = 1;localStorage.used = 1});await load();await must('Who’s watching?');check(await has('PIN needed'), 'After a night off the TV does not ask who is watching');
   await go('Me');await press('Enter');await pin();await must('Home');await wait(async () => (await tiles()).length > 20, 'The apps do not come back');
   await mine();await open('Robin');await open('Remove', 'Remove Robin?', true);await look('removing a profile');await open('Remove', 'Profiles', true);await goHome();
   await press('m');await must('Control panel');await still();check(await ask(() => T.find('Profile')) < 0, 'Profiles stay in the control panel after the last one was removed');await goHome();
+}
+// What the drives page and the backups page say when something is wrong. Changes the server's answers on their way to the page
+async function troubles() {
+  const top = 'Drives and people', day = 86400, ago = d => Math.round(Date.now() / 1e3 - d * day), fine = {to: 'Backup', ok: true, message: '', last: ago(.2), since: ago(90), damaged: false, running: false};
+  await ask(() => {window.untouched = window.fetch;window.fetch = async (u, o) => {const r = await untouched(u, o);if (u != '/api/storage' || o?.body) return r;const s = await r.json();Object.assign(s.mine[0], window.wrong.drive);s.backup = window.wrong.backup;return new Response(JSON.stringify(s))}});
+  const again = async wrong => {await ask(w => {window.wrong = w}, wrong);await press('Escape');await must('File sharing');await open(top)};
+  for (const [name, value, words, backup] of [['off', 'Off', /They’re off.*backup\.sh setup/s, null], ['running', 'Running now', /right now.*keep it on/s, {...fine, running: true, ok: false, message: 'x'}],
+    ['failed', 'Needs a look', /didn’t work.*isn't connected.*tries again tonight.*Back up now/s, {...fine, ok: false, message: "The backup drive Backup isn't connected. Nothing was backed up."}], ['damaged', 'Needs a look', /may be damaged.*backup\.sh status/s, {...fine, damaged: true}],
+    ['too old', 'Needs a look', /more than 3 days.*connected and turned on/s, {...fine, last: ago(5)}], ['new', 'None finished yet', /first one isn’t finished.*None has worked yet/s, {...fine, last: 0, since: ago(.1)}]]) {
+    await again({drive: {}, backup});check((await now()).text.includes(value), `With backups ${name}, the list does not say "${value}"`);
+    await open('Backups');await look(`backups: ${name}`);check(words.test((await now()).text), `With backups ${name}, the page does not say what to do`);await press('Escape');await must(top);
+  }
+  for (const [value, words, drive] of [['Almost full, 100 GB free', /almost full.*snapshots/s, {free: 1e11}], ['Can only be read', /nothing new can be saved.*restart the PC/s, {readonly: true}], ['Reporting errors', /may break soon/, {errors: 3, readonly: true}], ['Not connected', /cable and power/, {open: false, mirror: false}]]) {
+    await again({drive, backup: fine});check((await now()).text.includes(value), `The list does not say "${value}"`);
+    await open('Films');await look(`a drive: ${value}`);check(words.test((await now()).text), `"${value}" does not say what to do`);await press('Escape');await must(top);
+  }
+  await ask(() => {window.fetch = window.untouched});await press('Escape');await must('File sharing');await open(top);
 }
 // Drives, mirrors and people, with the demo's pretend drives. all: also make the changes
 async function drives(all) {
@@ -505,6 +618,11 @@ async function drives(all) {
   const reach = async () => {await settings();await open('File sharing');await look('File sharing');await open(top);await look(top)};
   await reach();
   await open('Films');await look('a mirror');await press('Escape');await must(top);check((await now()).id == 'd-Films', 'Back from a drive lands somewhere else');
+  await open('Backups');await look('backups');check(/All good/.test((await now()).text) && /They go to: Backup/.test((await now()).text), 'The backups page does not say how it went and where they go');
+  if (all) {await go('Back up now', true);await press('Enter');await says('being made right now');await look('a backup that just started');await new Promise(r => setTimeout(r, 5500));await go('Look again', true);await press('Enter');await says('All good')}
+  await press('Escape');await must(top);check((await now()).id == 'backup', 'Back from Backups lands somewhere else');
+  if (all) await troubles();
+  await open('Get a file back');await press('Escape');await must(top);check((await now()).id == 'recover', 'Back from getting a file back lands somewhere else');
   await open('Add a drive');await look('the new drives');
   await open('SanDisk Ultra', 'SanDisk Ultra');check(/partitions/.test((await now()).text), 'It does not say why a drive can\'t be used');check(!/Prepare/.test((await now()).text), 'A drive that is not empty can be prepared');await look('a drive that can\'t be used');await press('Escape');await must('Add a drive');
   await open('Samsung T7', 'Name this drive');await look('naming a drive');await go('Next', true);await press('Enter');check(/Use 1 to 16/.test((await now()).text), 'A drive can be added without a name');
@@ -544,13 +662,32 @@ async function games(all) {
   const {sel} = await now();await press('e');await must(sel);await look('the details of a game');await press('Escape');await must('All games');check((await now()).id.includes('/'), 'Back from the details should return to the game');
   await toMenu();await go('Epic Games');await wait(async () => (await names()).length == 6, 'x').catch(() => check(false, 'Choosing Epic Games shows other games'));await look('the games from Epic');
   await press('Enter');await inGrid();const epic = (await now()).sel;await press('Enter');await must(epic);await look('a game being started');check(/This is a demo/.test((await now()).text), 'A press on a game does not start it');await press('Escape');await must('More apps');
+  // X and Delete switch a favourite on and off, and the game stays selected
+  await open('All games');await inGrid();await go('Copper Sky');const hint = () => ask(() => document.querySelector('#hints').textContent), starred = () => ask(() => document.querySelector('.cover.sel').classList.contains('fav'));
+  check(/DelFavourite/.test(await hint()), `The hints do not offer a favourite: ${await hint()}`);
+  await press('Delete');await wait(async () => await starred() && (await names())[0] == 'Copper Sky', 'x').catch(() => check(false, 'Delete does not make a game a favourite'));check((await now()).sel == 'Copper Sky', 'A new favourite does not stay selected');await look('a favourite with one press');
+  await ask(async () => {
+    const own = navigator.getGamepads, pad = {axes: [0, 0], buttons: Array.from({length: 17}, () => ({pressed: false}))}, nap = () => new Promise(r => setTimeout(r, 150));
+    navigator.getGamepads = () => [pad];dispatchEvent(new Event('gamepadconnected'));await nap();pad.buttons[2].pressed = true;await nap();pad.buttons[2].pressed = false;await nap();navigator.getGamepads = own;
+  });
+  check(/XFavourite.*YDetails/.test(await hint()), `The hints for a controller: ${await hint()}`);await wait(async () => !await starred() && (await names())[0] == 'Lanterns of Marrow Bay', 'x').catch(() => check(false, 'X does not take a favourite away'));check((await now()).sel == 'Copper Sky', 'A game that is no longer a favourite does not stay selected');
+  await toMenu();check(!/Favourite/.test(await hint()), 'The menu offers a favourite');await press('Delete');await must('All games');await press('Escape');await must('More apps');
   if (!all) return;
   await open('All games');await inGrid();await toMenu();await go('Sort');await press('Enter');await wait(async () => (await names())[0] == 'A Quiet Avalanche', 'x').catch(() => check(false, 'Sorting by name does nothing'));
   await open('Letters', 'Jump to a letter');await look('the letters');await go('S', true);await press('Enter');await must('All games');await inGrid();check((await now()).sel == 'Saltwind', `The letter S goes to ${(await now()).sel}`);await look('all games, at a letter');
   await press('e');await must('Saltwind');await go('Open in Steam');await press('Enter');await wait(async () => /Steam shows this/.test((await now()).text), 'x').catch(() => check(false, 'Open in Steam does nothing'));await goHome();
   await press('/');await must('Search');await press(...'copper');await wait(async () => /Copper Sky Epic Games game/.test((await now()).text), 'x').catch(() => check(false, 'The search does not find Epic games'));await press('Escape');await must('Home');
   await go('Steam');await press('ArrowUp');check((await now()).id != 'steam', 'Steam has no shelf');await go('All games', true);await look('the Steam shelf');await press('Enter');await must('All games');await inGrid();await toMenu();
-  await go('Sort');await press('Enter');await goHome();
+  await go('Sort');await press('Enter');await wait(async () => (await names())[0] == 'Tiny Harbor', 'x').catch(() => check(false, 'Sorting by play time does nothing'));await look('all games, the most played first');await press('Enter');
+  // A favourite stays on top, and something to play tonight
+  await go('Copper Sky');await press('e');await must('Copper Sky');await go('Add to favourites');await press('Enter');await wait(async () => /Remove from favourites/.test((await now()).text), 'x').catch(() => check(false, 'A game can not become a favourite'));await look('the details of a favourite');
+  await press('Escape');await must('All games');await wait(async () => (await names())[0] == 'Copper Sky', 'x').catch(() => check(false, 'A favourite is not on top'));check((await now()).sel == 'Copper Sky', 'Back from a new favourite should return to it');await look('all games, with a favourite');
+  await press('e');await must('Copper Sky');await go('Remove from favourites');await press('Enter');await wait(async () => /Add to favourites/.test((await now()).text), 'x').catch(() => check(false, 'A favourite stays one for good'));await press('Escape');await must('All games');
+  await toMenu();await go('Surprise me');await press('Enter');await wait(async () => /Another one/.test((await now()).text), 'x').catch(() => check(false, 'Surprise me shows no game'));await look('a surprise');
+  const first = await ask(() => document.querySelector('#view h2').textContent);await go('Another one');await press('Enter');await wait(async () => await ask(() => document.querySelector('#view h2').textContent) != first, 'x').catch(() => check(false, 'Another one shows the same game again'));await press('Escape');await must('All games');await goHome();
+  // Nothing installed yet, and a drive that isn't connected
+  await ask(() => {T.rename = [/"games": \[.*"away": 0/gs, '"games": [], "busy": false, "away": 2'];gameList = null});await open('More apps');await open('All games');await wait(async () => /No games here yet/.test((await now()).text), 'x').catch(() => check(false, 'The page is not helpful without games'));await look('no games yet');check(await ask(() => /isn’t connected/.test(document.querySelector('.told').textContent)), 'A drive that is not connected is not mentioned');
+  await go('RetroArch', true);await press('Enter');await wait(async () => /This is a demo/.test((await now()).text), 'x').catch(() => check(false, 'The empty page does not open RetroArch'));await ask(() => {T.rename = null});await goHome();
   // RetroArch is open already
   await ask(() => {T.rename = ['"running": []', '"running": ["retroarch"]']});await open('More apps');await open('All games');await inGrid();await go('Snake in the Garden');await press('Enter');await must('Snake in the Garden');
   await wait(async () => /one game at a time/.test((await now()).text), 'x').catch(() => check(false, 'A second RetroArch game closes the first without asking'));check((await now()).sel == 'Cancel', 'Closing a game should start on Cancel');await look('a second RetroArch game');
@@ -586,7 +723,7 @@ async function tour() {
   for (const name of ['Server', 'Restart']) {await press('m');await must('Control panel');await look('the control panel');await go(name, true);await press('Enter');await other('Control panel');await look(`"${name}"`);await goHome()}
   await settings();await look('the settings');const ids = await ask(() => T.buttons().map(b => b.dataset.id));
   for (const id of ids) {
-    if (/^(sounds|ads)$/.test(id)) continue; // switches, with no page of their own
+    if (/^(sounds|clock|saver|ads)$/.test(id)) continue; // switches, with no page of their own
     await goTo(id);await press('Enter');await other('Duskbox settings');await look(`the page of "${id}"`);
     await press('Escape');await must('Duskbox settings');check((await now()).id == id, `Back from "${id}" lands somewhere else`);
   }
@@ -652,6 +789,18 @@ async function screensaver() {
   await press('m');await must('Control panel');await go('Screen off', true);await press('Enter');await must('Screensaver');
   await press('ArrowRight');check(!await idle(), 'A key does not end the screensaver');check((await now()).sel == 'Screen off', 'The key that ends the screensaver should do nothing else');
   await goHome();await selected('after the screensaver');check((await now()).sel == was, 'After the screensaver, Back should return to where you were');
+  // How long until it starts, and what happens then, for each choice
+  const waits = await ask(async () => {
+    const real = setTimeout, out = [], net = fetch;document.hasFocus = () => true;
+    for (const m of [undefined, '2', '30', '0', 'junk']) {
+      let run, ms, off = 0;if (m === undefined) localStorage.removeItem('saver');else localStorage.saver = m;
+      window.setTimeout = (f, t) => {if (t >= 6e4) {run ??= f;ms ??= t} return real(f, t)};wake();window.setTimeout = real;
+      window.fetch = (u, o) => {if (!/screen-off/.test(o?.body)) return net(u, o);off++;return Promise.resolve(new Response('{}'))};run();window.fetch = net;
+      out.push([ms / 6e4, idle(), off].join());wake();
+    }
+    delete document.hasFocus;localStorage.removeItem('saver');wake();return out.join(' ');
+  });
+  check(waits == '5,true,0 2,true,0 30,true,0 30,true,1 5,true,0', `The screensaver waits are wrong: ${waits}`);
 }
 async function random() {
   let seed = SEED;const next = n => {seed = seed * 48271 % 2147483647;return seed % n}; // the same presses every time
@@ -706,13 +855,15 @@ try {
   }
   const visits = await freePort(), site = `http://127.0.0.1:${visits}/`;start('python3', ['-B', 'homepage.py', 'demo', visits]);await wait(() => fetch(site).then(r => r.ok), 'The home page did not start');
   await run('home page', () => homePages(site));
-  await resize(SIZES[1]);await likes({text: 'extra'});
+  await resize(SIZES[1]);await load();await run('phone remote', phoneRemote);
+  await resize(SIZES[1]);await load();await ask(async () => {await api('remote', {action: 'forget'});await api('remote', {action: 'off'})}); // as it was, for what follows
+  await likes({text: 'extra'});
   for (const [name, f] of [['home screen', home], ['More apps', moreApps], ['control panel', panel], ['phone alerts and overlay', alertsAndOverlay], ['Get apps', () => getApps(false)], ['profiles', () => people(false)], ['drives and people', () => drives(false)], ['all games', () => games(false)]]) await run('extra large text: ' + name, f);
   for (const s of [SIZES[0], SIZES[2]]) {await resize(s);await likes({text: 'extra'});await run('extra large text: main pages', tour)}
   await resize(SIZES[0]);await likes({text: 'large', strong: true});await run('large text and high contrast: main pages', tour);
   const few = async () => {await look('the home screen');await go('Jellyfin');await press('ArrowUp');await look('what was being watched');await press('Escape');await go('More apps');await look('a tile of the second row');await settings();await look('the settings')};
   await likes({}, 'Lagoon');await run('contrast on Lagoon', measured('the normal look on Lagoon', tour)); // the lightest of them
-  for (const w of ['Dusk', 'Aurora', 'Night']) {await likes({}, w);await run(`contrast on ${w}`, measured(`the normal look on ${w}`, few))}
+  for (const w of ['Dusk', 'Aurora', 'Night', 'Desert', 'Forest', 'Plum']) {await likes({}, w);await run(`contrast on ${w}`, measured(`the normal look on ${w}`, few))}
   await likes({strong: true}, 'Lagoon', true);await run('high contrast on a white photo', measured('high contrast on a white photo', tour));
   await likes({strong: true, from: 1, soft: 'lot'}, 'Lagoon', true);await run('high contrast in the evening', measured('high contrast in the evening', few));
   await resize(SIZES[1]);await likes({});await run('Comfort', comfortPage);await run('screen reader', reader);

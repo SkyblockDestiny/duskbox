@@ -52,6 +52,8 @@ socket.onmessage = ({data}) => {
 };
 const send = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++count, [ok, no]); socket.send(JSON.stringify({id: count, method, params, sessionId})); });
 
+const {userAgent} = await send('Browser.getVersion');
+
 // ---------- a page ----------
 // As in the real extension, the script has a world of its own that the page can't see. Keeping hold of the highlight is only for these tests.
 const PREPARE = `window.duskboxTest = true;
@@ -64,7 +66,7 @@ const PREPARE = `window.duskboxTest = true;
     return hit.length ? hit.at(-1)[0].id : 'nothing';
   };`;
 class Page {
-  async open(name, {width = 1280, height = 720} = {}) {
+  async open(name, {width = 1280, height = 720, language = 'en-US'} = {}) {
     this.target = (await send('Target.createTarget', {url: 'about:blank'})).targetId;
     this.session = (await send('Target.attachToTarget', {targetId: this.target, flatten: true})).sessionId;
     this.worlds = new Map(); this.errors = [];
@@ -78,6 +80,7 @@ class Page {
     });
     await this.send('Page.enable'); await this.send('Runtime.enable');
     await this.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
+    await this.send('Emulation.setUserAgentOverride', {userAgent, acceptLanguage: language});
     await this.send('Emulation.setFocusEmulationEnabled', {enabled: true});
     await this.send('Page.addScriptToEvaluateOnNewDocument', {source: PREPARE + script, worldName: 'duskbox'});
     this.frame = (await this.send('Page.navigate', {url: base + name})).frameId;
@@ -101,7 +104,7 @@ class Page {
     return found.join('+') || null;
   }
   async key(name, times = 1) {
-    const code = {Left: 37, Up: 38, Right: 39, Down: 40, Enter: 13, Escape: 27, ContextMenu: 93}[name], key = code > 36 && code < 41 ? 'Arrow' + name : name;
+    const code = {Left: 37, Up: 38, Right: 39, Down: 40, Enter: 13, Escape: 27, ContextMenu: 93, PageUp: 33, PageDown: 34}[name], key = code > 36 && code < 41 ? 'Arrow' + name : name;
     while (times--) {
       const k = {key, code: key, windowsVirtualKeyCode: code, ...(name === 'Enter' && {text: '\r'})};
       await this.send('Input.dispatchKeyEvent', {type: name === 'Enter' ? 'keyDown' : 'rawKeyDown', ...k});
@@ -122,6 +125,15 @@ class Page {
     await this.until(async () => await good() && (await sleep(200), await good()), id, ms).catch(() => { throw new Error(`the highlight is on ${now}, not on ${id}`); });
   }
   async press(name, id) { await this.key(name); await this.on(id); }
+  // Goes to a key of the keyboard on screen and presses it
+  async pick(name) {
+    await this.ours(`(() => { const all = [...ui.querySelectorAll('.k')], n = all.findIndex(k => k.textContent === '${name}'); window.want = n; })()`);
+    for (let i = 0; i < 40; i++) {
+      const [now, want] = await this.ours('[[...ui.querySelectorAll(".k")].findIndex(k => k.classList.contains("on")), want]'); if (now === want) return this.key('Enter');
+      const at = n => n < 40 ? [Math.floor(n / 10), n % 10] : [4 + Math.floor((n - 40) / 5), (n - 40) % 5 * 2], [r, c] = at(now), [R, C] = at(want); await this.key(r < R ? 'Down' : r > R ? 'Up' : c < C ? 'Right' : 'Left');
+    }
+    throw new Error('can not get to the key ' + name);
+  }
   // Colour of one dot on the screen, which shows what is really on top
   async dot(x, y) {
     const png = Buffer.from((await this.send('Page.captureScreenshot', {format: 'png', clip: {x, y, width: 1, height: 1, scale: 1}})).data, 'base64'), parts = [];
@@ -240,6 +252,62 @@ const tests = {
     same([await p.page('user.value'), await p.page('pass.value'), await p.page('changes')], ['abc', '', 0], 'fields'); same(await p.page('user.style.length + user.attributes.length'), 2, 'attributes');
     await p.page('user.setSelectionRange(3, 3)'); await p.key('Left'); same(await p.page('document.activeElement.id + user.selectionStart'), 'user2', 'cursor');
     await p.key('ContextMenu'); await p.key('Enter'); await p.key('Escape'); same(await p.page('user.value.length'), 4, 'typed');
+  }],
+  'the keyboard on screen: cursor, showing a password, next field': ['signin.html', async p => {
+    const text = () => p.ours('ui.querySelector(".text").textContent'), pick = name => p.pick(name);
+    await p.press('Down', 'user'); await p.page('user.setSelectionRange(0, 0)'); await p.key('ContextMenu'); same(await text(), 'abc▏', 'text');
+    await pick('d'); same(await p.page('user.value'), 'abcd', 'typed at the end'); await pick('◀'); await pick('◀'); same(await text(), 'ab▏cd', 'cursor'); await pick('@'); await pick('.com');
+    same([await p.page('user.value'), await text()], ['ab@.comcd', 'ab@.com▏cd'], 'typed in the middle');
+    await pick('Next'); await pick('q'); same(await text(), '•▏', 'hidden'); await pick('Show'); same([await text(), await p.page('pass.type + pass.value')], ['q▏', 'passwordq'], 'shown');
+    await pick('Next'); await p.on('go'); same(await p.page('user.value'), 'ab@.comcd', 'the first field');
+  }],
+  'holding A too long on Done does not send the form, and the keyboard is large at 4K': ['signin.html', async p => {
+    await p.page('window.sent = 0; document.forms[0].addEventListener("submit", () => window.sent++)');
+    await p.press('Down', 'user'); await p.key('ContextMenu'); await p.key('Up', 2); await p.key('Left');
+    const at = () => p.ours('ui.querySelector(".on")?.textContent'); for (let i = 0; i < 9 && await at() !== 'Done'; i++) await p.key('Left');
+    same(await at(), 'Done', 'key'); const r = await p.ours('ui.querySelector(".board").getBoundingClientRect().width'); ok(r > 1500, `the keyboard is ${r} wide`);
+    for (const autoRepeat of [false, true, true, true]) await p.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', autoRepeat});
+    await sleep(100); same([await p.page('window.sent'), await p.page('user.value')], [0, 'abc'], 'sent');
+  }, {width: 3840, height: 2160}],
+  'the keyboard fits in a small frame': ['signin.html', async p => {
+    await p.press('Down', 'user'); await p.key('ContextMenu'); const r = await p.ours('(r => [r.top, r.bottom, r.left, r.right])(ui.querySelector(".board").getBoundingClientRect())');
+    ok(r[0] >= 0 && r[1] <= 300 && r[2] >= 0 && r[3] <= 420, `the keyboard is at ${r}`);
+  }, {width: 420, height: 300}],
+  'a German browser gets German keys, and every word fits on its key': ['signin.html', async p => {
+    const words = () => p.ours('[...ui.querySelectorAll(".k.w")].map(k => k.textContent)');
+    const fits = async () => { for (const [width, height] of [[1280, 720], [420, 300], [400, 800], [3840, 2160]]) {
+      await p.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false}); await sleep(350);
+      same(await p.ours(`(() => { const b = ui.querySelector('.board').getBoundingClientRect(), range = document.createRange(), out = (a, r) => a.left < r.left - 1 || a.right > r.right + 1;
+        return [...ui.querySelectorAll('.k')].filter(k => { const r = k.getBoundingClientRect(); range.selectNodeContents(k); return out(range.getBoundingClientRect(), r) && k.textContent || out(r, b); }).map(k => k.textContent); })()`), [], `too wide at ${width}x${height}`);
+      ok(await p.ours('(r => r.left >= 0 && r.right <= innerWidth)(ui.querySelector(".board").getBoundingClientRect())'), `the keyboard falls off at ${width}x${height}`);
+    } };
+    await p.press('Down', 'user'); await sleep(200); same(await p.ours('ui.querySelector(".tip span").textContent'), 'Tastatur', 'hint');
+    await p.key('ContextMenu'); same(await words(), ['◀', '▶', '.com', 'Leeren', 'Weiter', 'ABC', 'Zeichen', 'Leertaste', 'Löschen', 'Fertig'], 'keys'); await fits();
+    await p.pick('Zeichen'); ok((await words()).includes('Buchstaben'), 'no way back to the letters'); await fits();
+    await p.pick('Weiter'); ok((await words()).includes('Zeigen'), 'no "Zeigen" for a password'); await p.pick('Zeigen'); ok((await words()).includes('Verbergen'), 'no "Verbergen"'); await fits();
+  }, {language: 'de-DE'}],
+  'code boxes that jump ahead by themselves, and email fields': ['code.html', async p => {
+    await p.press('Down', 'mail'); await p.key('ContextMenu'); await p.key('Enter'); await p.key('Right'); await p.key('Enter'); await p.key('PageUp'); await p.key('Enter');
+    same([await p.page('mail.value'), await p.ours('ui.querySelector(".text").textContent')], ['qww', 'qw▏w'], 'email');
+    await p.key('Escape'); await p.press('Down', 'd0'); await p.key('ContextMenu'); await p.key('Enter', 3);
+    same(await p.page('d0.value + d1.value + d2.value'), 'qqq', 'code');
+  }],
+  'rows under a bar that stays put are not passed over': ['sticky.html', async p => {
+    await p.press('Down', 's0');
+    for (const k of ['Down', 'Up']) for (let i = k === 'Down' ? 1 : 4; i >= 0 && i < 6; i += k === 'Down' ? 1 : -1) {
+      await p.press(k, 's' + i); await sleep(350);
+      const r = await p.page(`(r => [r.top, r.bottom])(s${i}.getBoundingClientRect())`); ok(r[0] >= 168 && r[1] <= 602, `row ${i} is at ${r}`);
+    }
+    await p.press('Up', 'menu');
+  }],
+  '"Skip intro" is highlighted by itself, and A presses it': ['player.html?skip', async p => {
+    await p.until(() => p.page('film.readyState > 2'), 'the film'); await p.page('film.play()'); await p.on('skip'); await p.key('Enter');
+    same([await p.page('window.chose'), await p.page('film.paused')], ['skip', false], 'pressed'); await sleep(900); same(await p.at(), null, 'highlight afterwards');
+    await p.key('Enter'); await p.until(() => p.page('film.paused'), 'A to pause again');
+  }],
+  'a question over a film can be answered straight away': ['player.html?still', async p => {
+    await p.until(() => p.page('film.readyState > 2'), 'the film'); await p.on('yes'); await p.press('Right', 'no'); await p.press('Left', 'yes'); await p.key('Enter');
+    same(await p.page('window.chose'), 'yes', 'pressed'); await sleep(900); same(await p.at(), null, 'highlight afterwards');
   }],
   'the highlight is thick and whole at 4K, even at the edge of the screen': ['edge.html', async p => {
     await p.press('Down', 'full'); await sleep(300);
