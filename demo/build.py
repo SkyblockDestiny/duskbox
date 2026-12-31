@@ -21,7 +21,7 @@ def ask(path):
 def library():
     s = store.Store(types.SimpleNamespace(demo=False, apps={}, lock=None), {})
     groups = {}
-    for g in store.GROUPS:
+    for g in (*store.GROUPS, "tv"):
         got = s.look(group=g)
         if isinstance(got, dict):
             sys.exit(f"The app library couldn't be recorded: {got}")
@@ -46,7 +46,7 @@ def main(out):
                     break
                 except OSError:
                     time.sleep(.25)
-            data = {p: ask(p) for p in ("state", "apps", "stats", "options", "shelf", "games", "all-games", "glance", "glance?full=1", "bluetooth", "update", "sharing", "machines", "adblock", "store-server", "profiles", "storage")}
+            data = {p: ask(p) for p in ("state", "apps", "stats", "options", "shelf", "games", "all-games", "glance", "glance?full=1", "forecast", "bluetooth", "update", "sharing", "machines", "adblock", "store-server", "profiles", "storage")}
         finally:
             demo.terminate()
             demo.wait()

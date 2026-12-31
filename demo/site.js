@@ -1,7 +1,7 @@
 // The online demo: answers the page's questions from recorded.js, where the real Duskbox would ask server.py. Nothing leaves the browser.
 (()=>{
   const R=RECORDED,L=R.library,have=new Set(),real={error:'This part works on a real Duskbox. This is the online demo.'},ok={ok:true};
-  let sound={on:true,level:45,muted:false,out:0},layout=null,job={state:'idle'},scanning=false,ads='on',change={state:'idle'},update='idle',auto=true,town=null,sleepEnds=0,back={state:'idle'},show='off',homepage='off';
+  let sound={on:true,level:45,muted:false,out:0},layout=null,job={state:'idle'},scanning=false,ads='on',change={state:'idle'},update='idle',auto=true,weather=structuredClone(RECORDED.forecast),sleepEnds=0,back={state:'idle'},show='off',homepage='off';
   const alerts={on:false,host:'ntfy.sh',own:false,topic:'this7-is2an-examp-le234',qr:'',problem:'',waiting:0};
   window.demoIcon=id=>L.apps[id]?.icon||'';window.demoShot=id=>L.apps[id]?.shot||'';
   const colors=['#355c9c,#6f9bd8','#7a3b8f,#b06fc4','#1f7a63,#52b896','#a34a2a,#dd8a5c','#37424f,#66788c','#8a2f4c,#cc6484'];
@@ -9,7 +9,7 @@
   const listed=id=>{const{icon,shot,more,...a}=L.apps[id];return{...a,installed:have.has(id)}};
   // Profiles and kids mode, as profiles.py does it, without the waiting after a wrong PIN
   const P=R.profiles,limited=()=>P.locked||cur().kid,cur=()=>P.list.find(p=>p.id==P.now),fit=a=>!/^(browser|files|settings|desktop|store)$/.test(a.id);let pin='';
-  const refused={error:'That isn\'t part of this profile.'},whoNow=()=>{const p=cur();return{who:p.id,name:p.name,many:P.list.length>1,kid:p.kid,locked:P.locked,left:p.kid&&p.minutes?p.minutes*60:null,language:p.language||''}};
+  const refused={error:'That isn\'t part of this profile.'},whoNow=()=>{const p=cur();return{who:p.id,name:p.name,many:P.list.length>1,kid:p.kid,locked:P.locked,left:p.kid&&p.minutes?p.minutes*60:null,bed:false,language:p.language||''}};
   function people(b){
     const p=P.list.find(p=>p.id==b.id),none={error:'That profile isn\'t there any more.'};
     if(b.action=='switch'){if(!p)return none;if((cur().kid&&p.id!=P.now||P.locked&&!p.kid)&&b.pin!=pin)return{needs:'pin',wait:0,...(b.pin&&{error:'That PIN isn\'t right.'})};P.now=p.id;P.locked=false;return ok}
@@ -18,11 +18,11 @@
     if(limited())return refused;
     if(b.action=='apps')return R.apps.filter(fit).map(({id,name})=>({id,name}));
     if(b.action=='pin'){pin=b.pin;P.pin=true;return ok}
-    if(b.action=='add'){const id='p'+Date.now();P.list.push({id,name:b.name,color:b.color||0,face:b.face||'smile',kid:false,apps:[],minutes:0,jellyfin:null,language:cur().language});return{ok:true,id}}
+    if(b.action=='add'){const id='p'+Date.now();P.list.push({id,name:b.name,color:b.color||0,face:b.face||'smile',kid:false,apps:[],minutes:0,weekend:null,bed:null,used:0,jellyfin:null,language:cur().language});return{ok:true,id}}
     if(!p)return none;
     if(b.action=='remove'){P.list=P.list.filter(x=>x!=p);return ok}
     if(b.kid&&!pin)return{needs:'new-pin'};if('kid'in b&&p.id==P.now)return{error:'Switch to another profile first.'};
-    for(const k of['name','color','face','kid','minutes'])if(k in b)p[k]=b[k];
+    for(const k of['name','color','face','kid','minutes','weekend','bed'])if(k in b)p[k]=b[k];
     if(b.app)p.apps=[...p.apps.filter(i=>i!=b.app),...(b.on?[b.app]:[])];return ok;
   }
   function apps(){
@@ -36,14 +36,15 @@
       case'apps':return apps();
       case'state':return{...R.state,profile:whoNow()};
       case'profiles':return limited()?{...P,list:P.list.map(({id,name,color,face,kid})=>({id,name,color,face,kid}))}:structuredClone(P);
-      case'glance':{const g=structuredClone(R[q.has('full')?'glance?full=1':'glance']);if(limited())g.notices=[];if(g.playing)g.playing.on=sound.on;if(g.volume)g.volume={...g.volume,level:sound.level,muted:sound.muted};g.sleep=sleepEnds>Date.now()?Math.ceil((sleepEnds-Date.now())/6e4):0;return g}
-      case'options':return{...R.options,alerts:alerts.on,overlay:show,weather:town,layout:!!layout,hidden:layout?.hidden?.length||0};
+      case'glance':{const g=structuredClone(R[q.has('full')?'glance?full=1':'glance']);if(limited())g.notices=[];g.weather=weather.now||null;if(g.playing)g.playing.on=sound.on;if(g.volume)g.volume={...g.volume,level:sound.level,muted:sound.muted};g.sleep=sleepEnds>Date.now()?Math.ceil((sleepEnds-Date.now())/6e4):0;return g}
+      case'options':return{...R.options,alerts:alerts.on,overlay:show,weather:weather.town||null,layout:!!layout,hidden:layout?.hidden?.length||0};
       case'hidden':return(layout?.hidden||[]).map(id=>[...R.apps,...[...have].map(tile)].find(a=>a.id==id)).filter(Boolean);
       case'all-games':return limited()?{...R[path],games:R[path].games.filter(g=>!P.locked&&cur().apps.includes(g.from))}:R[path];
       case'photos':return 0;
       case'recover':if(q.has('place'))return{more:false,items:q.get('path')?[{name:'Beach.jpg',dir:false,size:34e5,gone:true}]:[{name:'Holiday 2026',dir:true,size:0,gone:true},{name:'Wedding.mp4',dir:false,size:42e8,gone:true},{name:'Home videos',dir:true,size:0,gone:false}]};
         {const n=Math.floor(Date.now()/1e3);return[{id:'drive:Films',name:'Films',times:[1,2,3,26,50,170].map(h=>n-h*3600)},{id:'bin:Shared',name:'Shared',times:[]}]}
       case'recover-status':return back;
+      case'storage':R.storage.backup.last=Date.now()/1e3-18e3;return R.storage;
       case'storage-status':return{...change,copy:R.storage.copy};
       case'adblock':return{state:ads};
       case'alerts':return alerts;
@@ -53,6 +54,7 @@
       case'update':return{...R.update,state:update,auto};
       case'search':{const s=(q.get('q')||'').toLowerCase();return R.shelf.filter(m=>m.title.toLowerCase().includes(s))}
       case'towns':return real;
+      case'forecast':{const day=n=>{const d=new Date;d.setDate(d.getDate()+n);return[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-')};return{...weather,days:weather.days?.map((d,n)=>({...d,date:day(n)}))}}
       case'store-status':return job;
       case'store-details':return L.apps[q.get('q')]?.more||{by:'',text:'',size:0,shot:false};
       case'store':{
@@ -67,7 +69,8 @@
     const act=b.action;if(path=='profiles')return people(b);
     switch(path){
       case'open':{const a=R.apps.find(a=>a.id==b.id);return{airplay:1,fcast:1}[a?.id]?{tip:a.sub,pin:a.id=='airplay'?'4827':''}:{demo:true}}
-      case'play':case'game':case'power':return{demo:true};
+      case'game':if(/favourite$/.test(act)){for(const g of R['all-games'].games)if(g.from==b.from&&g.id==b.id)g.fav=act=='favourite';return ok}return{demo:true};
+      case'play':case'power':return{demo:true};
       case'media':if(act=='play-pause')sound.on=!sound.on;return ok;
       case'volume':sound.muted=act=='mute'&&!sound.muted;sound.level=Math.max(0,Math.min(100,sound.level+({up:5,down:-5}[act]||0)));return{level:sound.level,muted:sound.muted};
       case'layout':layout=b.layout;return ok;
@@ -78,7 +81,7 @@
       case'storage':change={state:'working',message:''};setTimeout(()=>change=storage(act,b),1200);return ok;
       case'homepage':homepage=act;return get(path);
       case'adblock':ads=act;return{state:ads};
-      case'weather':town=null;return ok;
+      case'weather':if('f'in b){const t=n=>b.f==R.forecast.f?n:Math.round((n-32)/1.8);weather=structuredClone(R.forecast);weather.f=b.f;weather.now.temp=t(weather.now.temp);for(const d of weather.days){d.high=t(d.high);d.low=t(d.low)}}else weather={};return ok;
       case'update':if(act.startsWith('auto'))auto=act=='auto-on';else update=act=='install'?'done':'idle';return ok;
       case'machines':{const m=R.machines.machines.find(m=>m.name==b.id);if(m&&act!='open')m.state={start:'on',resume:'on',stop:'off',force:'off'}[act]||m.state;return act=='open'?{demo:true}:ok}
       case'bluetooth':{scanning=act=='scan';const d=R.bluetooth.devices.find(d=>d.id==b.id),to={pair:[true,true],connect:[true,true],disconnect:[true,false],forget:[false,false]}[act];if(d&&to)[d.paired,d.connected]=to;return ok}
