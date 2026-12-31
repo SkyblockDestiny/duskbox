@@ -127,7 +127,8 @@ def main():
         setup(sys.argv[1], password)
     except (Stop, OSError, http.client.HTTPException, ValueError, KeyError) as err:
         # A UnicodeDecodeError would show the password's bytes
-        sys.exit("The password isn't valid text." if isinstance(err, UnicodeError) else str(err))
+        sys.exit("The password isn't valid text." if isinstance(err, UnicodeError) else str(err) if isinstance(err, Stop) else
+                 f"Jellyfin stopped answering halfway ({err}). Run this again.")
 
 
 if __name__ == "__main__":

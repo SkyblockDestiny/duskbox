@@ -4,7 +4,7 @@ A phone pairs once with a code that only the TV shows, and only while its pairin
 After that it can press keys, move the pointer, type, open and close apps, and set the volume and sleep timer. There is no way
 here to read files, run commands, change settings or restart the PC. But a paired phone is a keyboard and mouse for the TV:
 it can do whatever someone could do with those on what the TV is showing."""
-import base64, collections, hashlib, hmac, io, ipaddress, json, re, secrets, socket, sys, threading, time, traceback
+import base64, collections, hashlib, hmac, io, ipaddress, json, re, secrets, socket, sys, threading, time, traceback, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -241,7 +241,8 @@ class Remote:
 
     # ---------- what a paired phone may see and do ----------
     def apps(self):
-        return [{k: a.get(k, "") for k in ("id", "name", "bg", "fg")} for a in self.extras.apps()]
+        """What this profile may open, without the pages that only make sense on the TV"""
+        return [{k: a.get(k, "") for k in ("id", "name", "bg", "fg")} for a in self.extras.apps() if a.get("action") not in ("store", "games")]
 
     def state(self):
         def look():
@@ -253,6 +254,7 @@ class Remote:
         t.join(1)  # the weather, for one, can take a while: what was seen before will do
         s, hub = self.seen, self.hub.state()
         return {"front": hub["front"], "name": self.hub.apps.get(hub["front"], {}).get("name", ""), "running": hub["running"], "error": hub["error"], "asleep": bool(self.hub.screen_off),
+                "list": zlib.crc32(json.dumps(self.apps()).encode()),  # tells an open page when to ask for the apps again, such as for another profile
                 "playing": s.get("playing"), "volume": s.get("volume"), "sleep": s.get("sleep", 0)}
 
     def do(self, body):
@@ -260,8 +262,10 @@ class Remote:
             return [self.do(b) for b in body[:32]]
         kind, value = body.get("do"), body.get("value")
         if kind in ("volume", "media"):
-            if kind == "media" and value == "play-pause" and self.seen and not self.seen.get("playing"):
-                if self.hub.pad_mode() not in ("keys", "web"):
+            if kind == "media" and self.seen and not self.seen.get("playing"):
+                self.state()  # it may have started since the last look
+            if kind == "media" and self.seen and not self.seen.get("playing"):
+                if value != "play-pause" or self.hub.pad_mode() not in ("keys", "web"):
                     return {"error": "Nothing is playing."}
                 pad.inject([("tap", "KEY_SPACE")])  # a player that Linux doesn't know about
                 return {"ok": True}
@@ -300,6 +304,9 @@ class Remote:
             actions = [("rel", "REL_X", x), ("rel", "REL_Y", y)]
         elif kind == "scroll":
             actions = [("rel", "REL_WHEEL", max(-30, min(30, int(value))))]
+        elif kind == "glide":  # two fingers: both ways, in 120ths of a notch
+            x, y = (max(-3600, min(3600, int(v))) for v in value)
+            actions = [("rel", name, v) for name, v in (("REL_HWHEEL_HI_RES", x), ("REL_WHEEL_HI_RES", y)) if v]
         elif kind == "text":
             return self.type(str(value)[:200], max(0, min(200, int(body.get("back") or 0))))
         elif kind == "home":

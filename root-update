@@ -2,7 +2,7 @@
 """Brings Duskbox's root-owned tools up to date, after the TV interface has updated itself.
 install.sh puts it in /usr/local/sbin/duskbox-root-update, which the TV may run without a password. So it takes no instructions at all:
 it gets the newest version that passed every check on GitHub by itself, into a folder that only root can change."""
-import json, os, subprocess, sys, tempfile, urllib.request
+import json, os, shutil, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
 
 REPO = "SkyblockDestiny/duskbox"
@@ -27,7 +27,16 @@ def sound(f):
             return True
         except SyntaxError:
             return False
-    return subprocess.run(["bash", "-n", str(f)], env=ENV, capture_output=True).returncode == 0
+    return subprocess.run(["bash", "-n", str(f)], env=ENV, capture_output=True, timeout=30).returncode == 0
+
+
+def fetch(tested):
+    SOURCE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not (SOURCE / ".git").exists():
+        subprocess.run(["git", "clone", "--quiet", f"https://github.com/{REPO}.git", str(SOURCE)], env=ENV, stdin=subprocess.DEVNULL, check=True, timeout=300)
+    git("fetch", "--quiet", "origin", "main")
+    git("merge-base", "--is-ancestor", tested, "origin/main")  # it has to be part of the real main version
+    git("checkout", "--quiet", "--force", "--detach", tested)
 
 
 def main():
@@ -37,12 +46,11 @@ def main():
     url = f"https://api.github.com/repos/{REPO}/actions/workflows/check.yml/runs?branch=main&event=push&status=success&per_page=1"
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Duskbox"}), timeout=30) as r:
         tested = json.load(r)["workflow_runs"][0]["head_sha"]
-    SOURCE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not (SOURCE / ".git").exists():
-        subprocess.run(["git", "clone", "--quiet", f"https://github.com/{REPO}.git", str(SOURCE)], env=ENV, stdin=subprocess.DEVNULL, check=True, timeout=300)
-    git("fetch", "--quiet", "origin", "main")
-    git("merge-base", "--is-ancestor", tested, "origin/main")  # it has to be part of the real main version
-    git("checkout", "--quiet", "--force", "--detach", tested)
+    try:
+        fetch(tested)
+    except (OSError, subprocess.SubprocessError):  # a power cut can damage this copy for good, so start over with a new one
+        shutil.rmtree(SOURCE, ignore_errors=True)
+        fetch(tested)
     for name, source in TOOLS.items():
         old, new = BIN / name, SOURCE / source
         if not old.exists() or not new.exists() or old.read_bytes() == new.read_bytes():  # only what this PC uses
@@ -51,6 +59,8 @@ def main():
             sys.exit(f"{source} has a mistake, so the old one stays")
         with tempfile.NamedTemporaryFile(dir=old.parent, prefix=f".{old.name}.", delete=False) as f:
             f.write(new.read_bytes())
+            f.flush()
+            os.fsync(f.fileno())
         os.chmod(f.name, 0o644 if old.suffix == ".html" else 0o755)
         os.replace(f.name, old)
         print("updated", name)

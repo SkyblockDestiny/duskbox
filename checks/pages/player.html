@@ -13,5 +13,8 @@ addEventListener('mousemove', awake); awake();
 window.keys = 0;
 const how = new URLSearchParams(location.search).get('keys'); // does this site have its own arrow keys?
 if (how) addEventListener('keydown', e => { if (/Left|Right/.test(e.key)) { window.keys++; e.preventDefault(); if (how === 'seek') film.currentTime += e.key === 'ArrowRight' ? 30 : -30; } });
+const over = html => { mark.innerHTML = html; mark.onclick = e => { if (e.target.id) { window.chose = e.target.id; mark.innerHTML = ''; } }; };
+if (location.search.includes('skip')) over('<button id="skip" style="position:fixed;right:60px;bottom:140px;width:180px;height:60px">Skip Intro</button>');
+if (location.search.includes('still')) over('<div role="dialog" aria-modal="true" class="panel"><h2>Are you there?</h2><button id="yes">Yes</button> <button id="no">No</button></div>');
 if (location.search.includes('ad')) mark.innerHTML = '<div style="position:fixed;left:20px;top:20px">Ad 1 of 2</div>';
 </script>

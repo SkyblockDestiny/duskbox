@@ -59,6 +59,7 @@ nav{flex:none;display:grid;grid-template-columns:repeat(4,1fr);background:#0004;
 nav button{background:none;border-radius:16px;height:50px;display:grid;place-items:center;align-content:center;gap:1px;font-size:12px;padding:0;color:#ffffffb3}nav svg{width:22px;height:22px}nav [aria-selected=true]{background:#ffffff2b;color:#fff}
 #app[data-tab=type] #keys,#app[data-tab=apps] #keys,.low.kb nav{display:none}
 @container (max-height:225px){#find{display:none}}
+@container (max-width:290px){.six{gap:6px;grid-template-columns:repeat(4,1fr) 1.05fr 1.3fr}}@container (max-width:270px){.six{grid-template-columns:repeat(4,1fr)}.six button:nth-child(n+5){grid-column:span 2}#find{display:none}}
 #say{position:absolute;z-index:3;left:16px;right:16px;top:calc(max(12px,env(safe-area-inset-top)) + 54px);margin:auto;width:fit-content;max-width:calc(100% - 32px);padding:11px 18px;border-radius:18px;background:#f8c78d;color:#221a38;font-size:15px;text-align:center;opacity:0;transform:translateY(-8px);transition:.2s;pointer-events:none}#say.on{opacity:1;transform:none}
 #away{position:absolute;z-index:2;inset:calc(max(12px,env(safe-area-inset-top)) + 52px) 0 0;background:#171d33f2;display:grid;align-content:center;justify-items:center;gap:14px;text-align:center;padding:0 34px 12%}
 #away h2,#pair h1{font-size:24px;line-height:1.2}#away p,#pair p{font-weight:500;color:#ffffffcc;max-width:22em}.go{height:54px;padding:0 30px}
@@ -66,7 +67,7 @@ nav button{background:none;border-radius:16px;height:50px;display:grid;place-ite
 #pair input{width:100%;height:70px;font-size:34px;letter-spacing:.22em;text-align:center;padding:0 0 0 .22em;font-variant-numeric:tabular-nums}
 dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:520px;max-height:88%;overflow-y:auto;border:0;color:inherit;background:#232a47;border-radius:28px 28px 0 0;padding:22px 16px calc(16px + env(safe-area-inset-bottom))}dialog::backdrop{background:#080b16a6}
 dialog h2{font-size:20px;margin:0 6px 14px}dialog p{font-weight:500;color:#ffffffcc;margin:0 6px 14px}dialog p b{color:#fff}
-#rows{display:grid;gap:8px}#rows.three{grid-template-columns:repeat(3,1fr)}#rows button{min-height:52px;padding:8px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left}#rows.three button:not(.full){justify-content:center}#rows .full{grid-column:1/-1}#rows em{font-style:normal;font-weight:500;opacity:.7}
+#rows{display:grid;gap:8px}#rows.three{grid-template-columns:repeat(3,1fr)}#rows button{min-height:52px;padding:8px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left}#rows.three button:not(.full){justify-content:center}#rows .full{grid-column:1/-1}.code{font-size:46px;line-height:1.3;letter-spacing:.2em;padding-left:.2em;text-align:center;user-select:text;-webkit-user-select:text}#rows em{font-style:normal;font-weight:500;opacity:.7}
 @media (max-height:480px) and (orientation:portrait){#app{gap:8px}#keys{row-gap:8px;grid-auto-rows:46px}nav button{height:44px}.line button,input{height:48px}}
 @media (orientation:landscape) and (max-height:540px){
   #app{max-width:940px;display:grid;grid-template:"stage head" auto "stage keys" 1fr "stage nav" auto/minmax(0,1fr) minmax(270px,46%);gap:10px 22px}
@@ -129,12 +130,119 @@ dialog h2{font-size:20px;margin:0 6px 14px}dialog p{font-weight:500;color:#fffff
 <dialog aria-labelledby="title"><h2 id="title"></h2><p></p><div id="rows"></div></dialog>
 <label id="tick" hidden><input type="checkbox" switch tabindex="-1"></label>
 <script>
+// ---------- German and Spanish, when the phone uses them ----------
+// The TV sends its error texts in English, and they are looked up here too
+const WORDS={
+"bad request":["Das hat der Fernseher nicht verstanden.","La tele no ha entendido eso."],
+"not found":["Nicht gefunden.","No encontrado."],
+"Duskbox remote":["Duskbox-Fernbedienung","Mando de Duskbox"],
+"Connect to Duskbox":["Mit Duskbox verbinden","Conéctate a Duskbox"],
+"Enter the code shown on your TV. You can find it in Settings, under Phone remote.":["Gib den Code ein, der auf deinem Fernseher steht. Du findest ihn in den Einstellungen unter „Handy als Fernbedienung“.","Escribe el código que aparece en tu tele. Está en Ajustes, en «Móvil como mando»."],
+"Code":["Code","Código"],
+"Connecting…":["Verbinde…","Conectando…"],
+"Sleep timer":["Schlaftimer","Temporizador"],
+"More":["Mehr","Más"],
+"Remote":["Steuern","Mando"],
+"Up":["Hoch","Arriba"],
+"Down":["Runter","Abajo"],
+"Left":["Links","Izquierda"],
+"Right":["Rechts","Derecha"],
+"Touchpad":["Touchpad","Táctil"],
+"Slide to move, tap to click":["Wischen bewegt, Tippen klickt","Desliza para mover, toca para hacer clic"],
+"Hold for a right click":["Halten für einen Rechtsklick","Mantén pulsado para el clic derecho"],
+"Scroll with two fingers or along this edge":["Mit zwei Fingern oder an diesem Rand scrollen","Desplázate con dos dedos o por este borde"],
+"Type":["Tippen","Escribir"],
+"Type on the TV":["Am Fernseher tippen","Escribe en la tele"],
+"Hide what I type":["Eingabe verbergen","Ocultar lo que escribo"],
+"Delete":["Löschen","Borrar"],
+"Enter":["Enter","Intro"],
+"Open search on the TV":["Suche am Fernseher öffnen","Abrir la búsqueda en la tele"],
+"Apps":["Apps","Apps"],
+"Find an app":["App suchen","Busca una app"],
+"Controls":["Tasten","Controles"],
+"Back":["Zurück","Atrás"],
+"Home":["Start","Inicio"],
+"Previous":["Vorheriger Titel","Anterior"],
+"Play or pause":["Wiedergabe oder Pause","Reproducir o pausar"],
+"Next":["Nächster Titel","Siguiente"],
+"Mute":["Ton aus","Silenciar"],
+"Volume":["Lautstärke","Volumen"],
+"Volume up":["Lauter","Subir volumen"],
+"Volume down":["Leiser","Bajar volumen"],
+"Try again":["Erneut versuchen","Reintentar"],
+"It appears on the TV as you type.":["Es erscheint beim Tippen auf dem Fernseher.","Aparece en la tele mientras escribes."],
+"The remote is turned off":["Die Fernbedienung ist aus","El mando está desactivado"],
+"To use it again, turn on Phone remote in Duskbox settings on the TV.":["Schalte am Fernseher in den Duskbox-Einstellungen „Handy als Fernbedienung“ wieder ein.","Para volver a usarlo, activa «Móvil como mando» en los ajustes de Duskbox en la tele."],
+"This phone is offline":["Dieses Handy ist offline","Este móvil no tiene conexión"],
+"Connect it to your home Wi-Fi.":["Verbinde es mit deinem WLAN zu Hause.","Conéctalo al wifi de casa."],
+"This phone is on mobile data":["Dieses Handy nutzt mobile Daten","Este móvil usa datos móviles"],
+"Can't reach the TV":["Fernseher nicht erreichbar","No se puede conectar con la tele"],
+"Check that the PC is on and this phone is on your home Wi-Fi. This page reconnects by itself.":["Prüfe, ob der PC an ist und dieses Handy im WLAN zu Hause ist. Diese Seite verbindet sich von selbst wieder.","Comprueba que el PC está encendido y que este móvil usa el wifi de casa. Esta página se reconecta sola."],
+" If it doesn't, scan the code in Duskbox settings again: the TV's address may have changed.":[" Wenn nicht, scanne den Code in den Duskbox-Einstellungen noch einmal: Die Adresse des Fernsehers hat sich vielleicht geändert."," Si no, vuelve a escanear el código en los ajustes de Duskbox: puede que la dirección de la tele haya cambiado."],
+"Home screen":["Startbildschirm","Pantalla de inicio"],
+"Reconnecting…":["Verbinde neu…","Reconectando…"],
+"Screen is off. Press any button.":["Bildschirm ist aus. Drück eine Taste.","Pantalla apagada. Pulsa un botón."],
+"Paused: ":["Pausiert: ","En pausa: "],
+"Nothing playing":["Es läuft nichts","No suena nada"],
+"Connected":["Verbunden","Conectado"],
+"Muted":["Stumm","Mudo"],
+"This phone is no longer connected. Enter the code shown on your TV, in Settings under Phone remote.":["Dieses Handy ist nicht mehr verbunden. Gib den Code ein, der auf deinem Fernseher in den Einstellungen unter „Handy als Fernbedienung“ steht.","Este móvil ya no está conectado. Escribe el código que aparece en tu tele, en Ajustes, en «Móvil como mando»."],
+"Can't reach the TV. Is this phone on your home Wi-Fi?":["Fernseher nicht erreichbar. Ist dieses Handy im WLAN zu Hause?","No se puede conectar con la tele. ¿Este móvil usa el wifi de casa?"],
+"Opening {}…":["{} wird geöffnet…","Abriendo {}…"],
+"Some of what you typed may not have reached the TV.":["Vielleicht kam nicht alles Getippte am Fernseher an.","Puede que parte de lo que escribiste no llegara a la tele."],
+"This is a demo, so nothing opened.":["Das ist eine Demo, darum wurde nichts geöffnet.","Esto es una demo, así que no se abrió nada."],
+"Done":["Fertig","Listo"],
+"The TV can't type {}":["Der Fernseher kann {} nicht tippen","La tele no puede escribir {}"],
+"The TV can't type {}, so it got {} instead":["Der Fernseher kann {} nicht tippen und bekam stattdessen {}","La tele no puede escribir {}, así que recibió {}"],
+"Open now":["Gerade offen","Abiertas ahora"],
+"Close":["Schließen","Cerrar"],
+"Close {}":["{} schließen","Cerrar {}"],
+"Closing…":["Schließt…","Cerrando…"],
+"Sure?":["Sicher?","¿Seguro?"],
+"All apps":["Alle Apps","Todas las apps"],
+"There is nothing to open right now. Choose who's watching on the TV, or add apps to this profile there.":["Hier gibt es gerade nichts zu öffnen. Wähle am Fernseher, wer schaut, oder füge dem Profil dort Apps hinzu.","Ahora no hay nada que abrir. Elige en la tele quién está viendo o añade apps a este perfil allí."],
+"Search the TV for “{}”":["Am Fernseher nach „{}“ suchen","Buscar «{}» en la tele"],
+"The TV pauses and turns its screen off in {} min.":["Der Fernseher pausiert und schaltet den Bildschirm in {} min aus.","La tele se pausa y apaga la pantalla en {} min."],
+"The TV pauses and turns its screen off after:":["Der Fernseher pausiert und schaltet den Bildschirm aus nach:","La tele se pausa y apaga la pantalla después de:"],
+"Turn the timer off":["Timer ausschalten","Quitar el temporizador"],
+"Sleep now":["Jetzt schlafen","Suspender ahora"],
+"Only turn the screen off":["Nur Bildschirm aus","Solo apagar la pantalla"],
+"Music plays on":["Musik läuft weiter","La música sigue"],
+"Add to your home screen":["Zum Home-Bildschirm","Añadir a la pantalla de inicio"],
+"Vibrate":["Vibrieren","Vibrar"],
+"Off":["Aus","No"],
+"On":["An","Sí"],
+"Disconnect this phone":["Dieses Handy trennen","Desconectar este móvil"],
+"Disconnect this phone?":["Dieses Handy trennen?","¿Desconectar este móvil?"],
+"To use it again, you need a new code from the TV.":["Um es wieder zu nutzen, brauchst du einen neuen Code vom Fernseher.","Para volver a usarlo, necesitas un código nuevo de la tele."],
+"Disconnect":["Trennen","Desconectar"],
+"Cancel":["Abbrechen","Cancelar"],
+"Disconnected. To connect again, enter the code shown on your TV, in Settings under Phone remote.":["Getrennt. Um dich wieder zu verbinden, gib den Code ein, der auf deinem Fernseher in den Einstellungen unter „Handy als Fernbedienung“ steht.","Desconectado. Para volver a conectarte, escribe el código que aparece en tu tele, en Ajustes, en «Móvil como mando»."],
+"Can't reach the TV, so nothing changed.":["Fernseher nicht erreichbar, es hat sich nichts geändert.","No se puede conectar con la tele, así que no ha cambiado nada."],
+"Open your browser’s menu and choose Add to Home screen. The icon opens the remote in your browser.":["Öffne das Menü deines Browsers und wähle „Zum Startbildschirm hinzufügen“. Das Symbol öffnet die Fernbedienung im Browser.","Abre el menú del navegador y elige «Añadir a pantalla de inicio». El icono abre el mando en el navegador."],
+"Tap the Share button, then Add to Home Screen. Open the new icon within 10 minutes, and it connects by itself.":["Tippe auf „Teilen“ und dann auf „Zum Home-Bildschirm“. Öffne das neue Symbol innerhalb von 10 Minuten, dann verbindet es sich von selbst.","Toca «Compartir» y luego «Añadir a pantalla de inicio». Abre el icono nuevo antes de 10 minutos y se conectará solo."],
+"Can't reach the TV. Try again in a moment.":["Fernseher nicht erreichbar. Versuch es gleich noch einmal.","No se puede conectar con la tele. Inténtalo de nuevo en un momento."],
+"That isn't part of this profile.":["Das gehört nicht zu diesem Profil.","Eso no forma parte de este perfil."],
+"Open Phone remote in Duskbox settings on the TV first.":["Öffne zuerst am Fernseher in den Duskbox-Einstellungen „Handy als Fernbedienung“.","Abre primero «Móvil como mando» en los ajustes de Duskbox en la tele."],
+"Too many wrong codes. Scan the QR code instead, or wait 10 minutes.":["Zu viele falsche Codes. Scanne stattdessen den QR-Code oder warte 10 Minuten.","Demasiados códigos incorrectos. Escanea el código QR o espera 10 minutos."],
+"That code doesn't match. Check the TV.":["Der Code stimmt nicht. Schau auf den Fernseher.","Ese código no coincide. Mira la tele."],
+"Something went wrong on the TV.":["Am Fernseher ist etwas schiefgegangen.","Algo ha fallado en la tele."],
+"Nothing is playing.":["Es läuft nichts.","No se está reproduciendo nada."],
+"Unknown command.":["Unbekannter Befehl.","Orden desconocida."],
+"Use the address shown on the TV.":["Nimm die Adresse, die auf dem Fernseher steht.","Usa la dirección que aparece en la tele."],
+"Reload this page.":["Lade diese Seite neu.","Vuelve a cargar esta página."]};
+const tongue=['de','es'].indexOf((navigator.language||'').slice(0,2).toLowerCase()),tr=(s,...a)=>(Object.hasOwn(WORDS,s)&&WORDS[s][tongue]||s||'').replace(/\{\}/g,()=>a.shift());
+if(tongue>=0){
+  document.documentElement.lang=['de','es'][tongue];document.title=tr(document.title);
+  for(const e of document.querySelectorAll('[aria-label],[placeholder]'))for(const n of ['aria-label','placeholder'])if(e.hasAttribute(n))e.setAttribute(n,tr(e.getAttribute(n)));
+  const w=document.createTreeWalker(document.body,4);while(w.nextNode()){const n=w.currentNode,s=n.data.trim();if(s&&n.parentNode.localName!='script')n.data=n.data.replace(s,()=>tr(s))}
+}
 const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],nap=ms=>new Promise(r=>setTimeout(r,ms)),now=()=>performance.now();
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
 const kept=(k,v)=>{try{if(v===undefined)return localStorage[k]||'';v?localStorage[k]=v:localStorage.removeItem(k)}catch{}return ''};
 const app=$('#app'),field=$('#field'),icon=(e,name)=>e.querySelector('use').setAttribute('href','#i-'+name);
 let token=kept('duskbox');
-const say=t=>{const s=$('#say');s.textContent=t;s.classList.add('on');clearTimeout(say.t);say.t=setTimeout(()=>s.classList.remove('on'),3500)};
+const say=t=>{const s=$('#say');s.textContent=t;s.classList.add('on');clearTimeout(say.t);say.t=setTimeout(()=>s.classList.remove('on'),2500+t.length*45)};
 
 // ---------- a private line ----------
 // Browsers offer no encryption to pages that come over plain HTTP. So phone and TV agree on a key that never crosses the
@@ -209,26 +317,26 @@ function reached(){failing=0;if(link!='ok'){link='ok';draw();if(!names.size&&tok
 function missed(off){failing=failing||now();link=off||link=='off'?'off':now()-failing>2500?'lost':'trying';draw()}
 async function look(){
   clearTimeout(look.t);if(document.hidden||!token)return;const mine=look.n=(look.n||0)+1;
-  try{const s=await ask('/state',null);if('error' in tv&&tv.error!=s.error&&s.error)say(s.error);tv=s;draw()}catch{}
+  try{const s=await ask('/state',null);if('error' in tv&&tv.error!=s.error&&s.error)say(tr(s.error));const list=tv.list;tv=s;draw();if(list&&list!=s.list)loadApps()}catch{}
   if(mine==look.n)look.t=setTimeout(look,link=='ok'?3000:Math.min(5000,1000+(now()-failing)/5));
 }
 const lookSoon=ms=>{clearTimeout(look.t);look.t=setTimeout(look,ms)};
 document.addEventListener('visibilitychange',()=>{stopAll();if(!document.hidden){failing=0;look()}});
-addEventListener('pageshow',e=>{if(e.persisted)look()});addEventListener('online',()=>look());
+addEventListener('pageshow',e=>{if(e.persisted)look()});addEventListener('online',()=>look());addEventListener('offline',()=>{if(token)missed()});
 function troubles(){
-  if(link=='off')return ['The remote is turned off','To use it again, turn on Phone remote in Duskbox settings on the TV.'];
-  if(!navigator.onLine)return ['This phone is offline','Connect it to your home Wi-Fi.'];
-  if(navigator.connection?.type=='cellular')return ['This phone is on mobile data','Connect it to your home Wi-Fi.'];
-  return ["Can't reach the TV",'Check that the PC is on and this phone is on your home Wi-Fi. This page reconnects by itself.'+(now()-failing>15000?" If it doesn't, scan the code in Duskbox settings again: the TV's address may have changed.":'')];
+  if(link=='off')return [tr('The remote is turned off'),tr('To use it again, turn on Phone remote in Duskbox settings on the TV.')];
+  if(!navigator.onLine)return [tr('This phone is offline'),tr('Connect it to your home Wi-Fi.')];
+  if(navigator.connection?.type=='cellular')return [tr('This phone is on mobile data'),tr('Connect it to your home Wi-Fi.')];
+  return [tr("Can't reach the TV"),tr('Check that the PC is on and this phone is on your home Wi-Fi. This page reconnects by itself.')+(now()-failing>15000?tr(" If it doesn't, scan the code in Duskbox settings again: the TV's address may have changed."):'')];
 }
 function draw(){
   const front=names.get(tv.front),p=tv.playing,v=tv.volume,bad=link=='trying'||link=='lost'||link=='off',set=(e,t)=>{if(e.textContent!=t)e.textContent=t};
   app.classList.toggle('trouble',bad||!!tv.asleep);
-  set($('#front'),link=='new'?'Duskbox':tv.name||'Home screen');
-  set($('#about'),link=='new'?'Connecting…':bad?'Reconnecting…':doing?doing:tv.asleep?'Screen is off. Press any button.':p?(p.on?'':'Paused: ')+[p.title,p.artist].filter(Boolean).join(' · '):'front' in tv?'Nothing playing':'Connected');
+  set($('#front'),link=='new'?'Duskbox':tv.name||tr('Home screen'));
+  set($('#about'),link=='new'?tr('Connecting…'):bad?tr('Reconnecting…'):doing?doing:tv.asleep?tr('Screen is off. Press any button.'):p?(p.on?'':tr('Paused: '))+[p.title,p.artist].filter(Boolean).join(' · '):'front' in tv?tr('Nothing playing'):tr('Connected'));
   const b=$('#badge');b.style.background=front?front.bg:tv.name?'#ffffff2e':'';b.style.color=front?.fg||'';set(b,tv.name?tv.name[0]:'');
   icon($('[data-value=play-pause]'),p?.on?'pause':'play');
-  $('#vol').style.setProperty('--v',(v&&!v.muted?v.level:0)+'%');icon($('[data-value=mute]'),v?.muted?'muted':'sound');set($('#level'),!v?'':v.muted?'Muted':v.level+'');$('[data-value=mute]').setAttribute('aria-pressed',!!v?.muted);
+  $('#vol').style.setProperty('--v',(v&&!v.muted?v.level:0)+'%');icon($('[data-value=mute]'),v?.muted?'muted':'sound');set($('#level'),!v?'':v.muted?tr('Muted'):v.level+'');$('[data-value=mute]').setAttribute('aria-pressed',!!v?.muted);
   set($('#moon em'),tv.sleep?tv.sleep+' min':'');
   const away=$('#away'),gone=(link=='lost'||link=='off')&&!!token;away.hidden=!gone;
   if(gone){const [h,t]=troubles();set(away.children[0],h);set(away.children[1],t)}
@@ -242,15 +350,15 @@ function show(paired){$('#pair').hidden=paired;all('header,#stage,#keys,nav').fo
 function unpaired(){
   if(!token)return;if(kept('duskbox')==token)kept('duskbox','');token='';names.clear();show(false);
   if(spare){const k=spare;spare='';return pair(k)}
-  $('#how').textContent='This phone is no longer connected. Enter the code shown on your TV, in Settings under Phone remote.';
+  $('#how').textContent=tr('This phone is no longer connected. Enter the code shown on your TV, in Settings under Phone remote.');
 }
 async function pair(code){
   if(pair.busy)return;pair.busy=true;
   try{
     const r=await ask('/pair',{code},4000);
     if(r.token){token=r.token;kept('duskbox',token);if(document.activeElement)document.activeElement.blur();show(true);newField();open('pad');look();loadApps()}
-    else{say(r.error);$('#pair input').value=''}
-  }catch{say(link=='off'?troubles()[0]+'.':"Can't reach the TV. Is this phone on your home Wi-Fi?")}
+    else{say(tr(r.error));$('#pair input').value=''}
+  }catch{say(link=='off'?troubles()[0]+'.':tr("Can't reach the TV. Is this phone on your home Wi-Fi?"))}
   pair.busy=false;
 }
 $('#pair input').oninput=e=>{const v=e.target.value.replace(/\D/g,'').slice(0,6);e.target.value=v;if(v.length==6)pair(v)};
@@ -259,12 +367,12 @@ $('#pair form').onsubmit=e=>{e.preventDefault();pair($('#pair input').value)};
 // ---------- sending presses, one request at a time ----------
 // What happens while a request is on its way waits, and goes together in the next one. On slow Wi-Fi, repeats of a held
 // button are skipped and old presses dropped, so the TV never keeps moving after you let go.
-const queue=[];let sending=false,doing='',dx=0,dy=0,wheel=0,sent='';
+const queue=[];let sending=false,doing='',dx=0,dy=0,wheel=0,slide=0,sent='';
 const put=(what,value,more)=>queue.push({do:what,value,...more,at:now()});
 function gather(){ // turn movement and typing so far into commands, in order
-  const x=Math.trunc(dx),y=Math.trunc(dy),w=Math.trunc(wheel),{back,text}=change(sent,plain(field.value).text);
+  const x=Math.trunc(dx),y=Math.trunc(dy),w=Math.trunc(wheel),s=Math.trunc(slide),{back,text}=change(sent,plain(field.value).text);
   if(x||y){put('move',[x,y]);dx-=x;dy-=y}
-  if(w){put('scroll',w);wheel-=w}
+  if(w||s){put('glide',[s,w]);wheel-=w;slide-=s}
   if(back||text){sent=plain(field.value).text;for(let i=0;i<Math.max(back,text.length);i+=150)put('text',text.slice(i,i+150),{back:Math.min(150,Math.max(0,back-i))})}
 }
 function press(what,value,again){
@@ -281,23 +389,24 @@ async function send(){
       const batch=[];while(queue.length&&batch.length<16&&size<400){const o=queue.shift();if(o.at<old&&o.do!='text')continue;size+=(o.value?.length||0)+1;batch.push(o)}
       if(!batch.length)break;
       const typing=batch.some(o=>o.do=='text'),long=batch.some(o=>/open|home|search|sleep|screen/.test(o.do)),start=now(),opens=names.get(batch.find(o=>o.do=='open')?.value);
-      if(opens){doing=`Opening ${opens.name}…`;draw()}
+      if(opens){doing=tr('Opening {}…',opens.name);draw()}
       try{
         const got=await ask('/do',batch.map(({at,...o})=>o),typing?120000:long?20000:1500);
-        got.error?say(got.error):got.forEach((r,i)=>answered(batch[i],r));
+        got.error?say(tr(got.error)):got.forEach((r,i)=>answered(batch[i],r));
       }catch{
-        queue.length=0;dx=dy=wheel=0;sent=plain(field.value).text;
-        if(typing)note('Some of what you typed may not have reached the TV.');break;
+        queue.length=0;dx=dy=wheel=slide=0;sent=plain(field.value).text;
+        if(typing)note(tr('Some of what you typed may not have reached the TV.'));break;
       }finally{if(doing){doing='';draw()}}
-      if(batch.every(o=>o.do=='move'||o.do=='scroll'))await nap(Math.max(0,14-(now()-start))); // the TV draws about 60 times a second
+      if(batch.every(o=>o.do=='move'||o.do=='glide'))await nap(Math.max(0,14-(now()-start))); // the TV draws about 60 times a second
     }
   }finally{sending=false}
 }
 function answered(o,r){
-  if(r.error)return say(r.error);
+  if(r.error)return say(tr(r.error));
   if(o.do=='volume'&&'level' in r){tv.volume=r;draw()}
-  else if(o.do=='open'){if(r.demo)say('This is a demo, so nothing opened.')}
-  else if(r.skipped)note(`The TV can't type ${r.skipped}`);
+  else if(o.do=='open'){if(r.demo)say(tr('This is a demo, so nothing opened.'));
+    if(r.tip){sheet(names.get(o.value)?.name||'Duskbox',r.tip,[[tr('Done'),()=>{}]]);if(r.pin)$('#rows').prepend(el('b','code',r.pin))}} // such as AirPlay: the TV only shows its code when it was opened there
+  else if(r.skipped)note(tr("The TV can't type {}",r.skipped));
   if(/media|open|close|home|search|sleep|screen/.test(o.do)||tv.asleep)lookSoon(o.do=='media'?350:600);
 }
 
@@ -342,7 +451,7 @@ touch.onpointermove=e=>{
   const p=fingers.get(e.pointerId);if(!p||held)return;
   const x=e.clientX-p.x,y=e.clientY-p.y,far=Math.hypot(x,y);if(moved+far<6)return; // a tap is never perfectly still: don't shift the pointer under it
   const speed=far/Math.max(4,e.timeStamp-p.t);fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,t:e.timeStamp});moved+=far;
-  if(most>1||edge)wheel+=y/fingers.size/24;else{const k=1.4+Math.min(4.6,speed*3);dx+=x*k;dy+=y*k} // slow is precise, fast crosses the screen
+  if(most>1||edge){wheel+=y/fingers.size*5;if(!edge)slide-=x/fingers.size*5}else{const k=1.4+Math.min(4.6,speed*3);dx+=x*k;dy+=y*k} // slow is precise, fast crosses the screen
   send();
 };
 touch.onpointerup=touch.onpointercancel=e=>{
@@ -364,9 +473,9 @@ function plain(value){ // the TV gets the keys of a US keyboard
   }
   return {text,odd};
 }
-const note=t=>{const n=$('#note');n.classList.toggle('odd',!!t);n.textContent=t||'It appears on the TV as you type.'};
+const note=t=>{const n=$('#note');n.classList.toggle('odd',!!t);n.textContent=t||tr('It appears on the TV as you type.')};
 const newField=()=>{if(field.value)field.value='';sent='';note()};
-field.oninput=()=>{const {odd}=plain(field.value);note([...odd].slice(-3).map(([c,s])=>`The TV can't type ${c}${s?`, so it got ${s} instead`:''}.`).join(' '));send()};
+field.oninput=()=>{const {odd}=plain(field.value);note([...odd].slice(-3).map(([c,s])=>(s?tr("The TV can't type {}, so it got {} instead",c,s):tr("The TV can't type {}",c))+'.').join(' '));send()};
 field.onkeydown=e=>{if(e.key=='Backspace'&&!field.value)press('key','delete',e.repeat)}; // deletes what was there before
 $('#type').onsubmit=e=>{e.preventDefault();press('key','ok')};
 function erase(again){if(field.value){if(again&&sending)return;field.value=[...field.value].slice(0,-1).join('');field.oninput()}else press('key','delete',again)}
@@ -380,25 +489,26 @@ const phone=matchMedia('(pointer:coarse)');addEventListener('focusin',e=>app.cla
 
 // ---------- apps ----------
 let names=new Map(),drawn='';
-async function loadApps(){try{const list=await ask('/apps',null);if(Array.isArray(list)){names=new Map(list.map(a=>[a.id,a]));draw()}}catch{}}
+async function loadApps(){try{const list=await ask('/apps',null);if(Array.isArray(list)){names=new Map(list.map(a=>[a.id,a]));names.known=true;draw()}}catch{}}
 function drawApps(always){
   const q=$('#filter').value.trim(),s=q.toLowerCase(),running=(tv.running||[]).filter(i=>names.has(i)),key=JSON.stringify([q,running,tv.front,[...names]]);
   if(!always&&key==drawn)return;drawn=key;
   const tile=a=>{const b=el('button','app',a.name);b.style.background=a.bg;b.style.color=a.fg||'#fff';b.onclick=()=>start(a.id);return b},out=[];
   if(!q&&running.length){
-    out.push(el('h2','','Open now'));
-    for(const i of running){const row=el('div','open'),x=el('button','shut','Close');x.setAttribute('aria-label','Close '+names.get(i).name);
-      x.onclick=()=>{if(x.sure){press('close',i);x.textContent='Closing…'}else{x.sure=true;x.textContent='Sure?';x.classList.add('on');setTimeout(()=>{if(x.textContent=='Sure?'){x.sure=false;x.textContent='Close';x.classList.remove('on')}},3000)}};
+    out.push(el('h2','',tr('Open now')));
+    for(const i of running){const row=el('div','open'),x=el('button','shut',tr('Close'));x.setAttribute('aria-label',tr('Close {}',names.get(i).name));
+      x.onclick=()=>{if(x.sure){press('close',i);x.textContent=tr('Closing…')}else{x.sure=true;x.textContent=tr('Sure?');x.classList.add('on');setTimeout(()=>{if(x.textContent==tr('Sure?')){x.sure=false;x.textContent=tr('Close');x.classList.remove('on')}},3000)}};
       row.append(tile(names.get(i)),x);out.push(row)}
-    out.push(el('h2','','All apps'))}
+    out.push(el('h2','',tr('All apps')))}
   const found=[...names.values()].filter(a=>a.name.toLowerCase().includes(s)).sort((a,b)=>s?b.name.toLowerCase().startsWith(s)-a.name.toLowerCase().startsWith(s):0);
   out.push(...found.map(tile));
-  if(q){const b=el('button','wide full',`Search the TV for “${q}”`);b.style.gridColumn='1/-1';b.onclick=()=>{$('#filter').value='';press('search',plain(q).text);open('pad')};out.push(b)}
+  if(!q&&!found.length&&names.known)out.push(el('p','',tr("There is nothing to open right now. Choose who's watching on the TV, or add apps to this profile there.")));
+  if(q){const b=el('button','wide full',tr('Search the TV for “{}”',q));b.style.gridColumn='1/-1';b.onclick=()=>{$('#filter').value='';press('search',plain(q).text);open('pad')};out.push(b)}
   $('#list').replaceChildren(...out);
 }
 const start=id=>{buzz();press('open',id);$('#filter').value='';document.activeElement?.blur();open('pad')};
 $('#filter').oninput=()=>drawApps();
-$('#filter').onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();$('#list button')?.click()}};
+$('#filter').onkeydown=e=>{if(e.key==tr('Enter')){e.preventDefault();$('#list button')?.click()}};
 
 // ---------- sleep timer and the rest ----------
 const dialog=$('dialog');
@@ -409,20 +519,20 @@ function sheet(title,text,rows,three){
 }
 dialog.onclick=e=>{if(e.target==dialog)dialog.close()};
 dialog.onclose=()=>history.replaceState(null,'',location.pathname);
-$('#moon').onclick=()=>sheet('Sleep timer',tv.sleep?`The TV pauses and turns its screen off in ${tv.sleep} min.`:'The TV pauses and turns its screen off after:',[
-  ...[15,30,45,60,90,120].map(m=>[m+' min',()=>press('sleep',m)]),...(tv.sleep?[['Turn the timer off',()=>press('sleep',0),'','full']]:[]),
-  ['Sleep now',()=>press('sleep-now'),'','full'],['Only turn the screen off',()=>press('screen-off'),'Music plays on','full']],true);
+$('#moon').onclick=()=>sheet(tr('Sleep timer'),tv.sleep?tr('The TV pauses and turns its screen off in {} min.',tv.sleep):tr('The TV pauses and turns its screen off after:'),[
+  ...[15,30,45,60,90,120].map(m=>[m+' min',()=>press('sleep',m)]),...(tv.sleep?[[tr('Turn the timer off'),()=>press('sleep',0),'','full']]:[]),
+  [tr('Sleep now'),()=>press('sleep-now'),'','full'],[tr('Only turn the screen off'),()=>press('screen-off'),tr('Music plays on'),'full']],true);
 const onIcon=()=>navigator.standalone||matchMedia('(display-mode:standalone)').matches;
-$('#more').onclick=()=>sheet('More','',[
-  ...(onIcon()?[]:[['Add to your home screen',()=>{install();return false}]]),
-  ['Vibrate',()=>{kept('still',kept('still')?'':'1');$('#more').onclick();return false},kept('still')?'Off':'On'],
-  ['Disconnect this phone',()=>{sheet('Disconnect this phone?','To use it again, you need a new code from the TV.',[['Disconnect',()=>{ask('/do',{do:'leave'}).then(()=>{unpaired();$('#how').textContent='Disconnected. To connect again, enter the code shown on your TV, in Settings under Phone remote.'}).catch(()=>say("Can't reach the TV, so nothing changed."))}],['Cancel',()=>{}]]);return false}]]);
+$('#more').onclick=()=>sheet(tr('More'),'',[
+  ...(onIcon()?[]:[[tr('Add to your home screen'),()=>{install();return false}]]),
+  [tr('Vibrate'),()=>{kept('still',kept('still')?'':'1');$('#more').onclick();return false},kept('still')?tr('Off'):tr('On')],
+  [tr('Disconnect this phone'),()=>{sheet(tr('Disconnect this phone?'),tr('To use it again, you need a new code from the TV.'),[[tr('Disconnect'),()=>{ask('/do',{do:'leave'}).then(()=>{unpaired();$('#how').textContent=tr('Disconnected. To connect again, enter the code shown on your TV, in Settings under Phone remote.')}).catch(()=>say(tr("Can't reach the TV, so nothing changed.")))}],[tr('Cancel'),()=>{}]]);return false}]]);
 async function install(){
-  const iPhone='standalone' in navigator,done=[['Done',()=>{}]];
-  if(!iPhone)return sheet('Add to your home screen','Open your browser’s menu and choose Add to Home screen. The icon opens the remote in your browser.',done);
+  const iPhone='standalone' in navigator,done=[[tr('Done'),()=>{}]];
+  if(!iPhone)return sheet(tr('Add to your home screen'),tr('Open your browser’s menu and choose Add to Home screen. The icon opens the remote in your browser.'),done);
   // On iPhones the icon doesn't share Safari's storage, so its address carries a key that pairs once
-  try{const {ticket}=await ask('/do',{do:'ticket'});sheet('Add to your home screen','Tap the Share button, then Add to Home Screen. Open the new icon within 10 minutes, and it connects by itself.',done);history.replaceState(null,'','/#'+ticket)}
-  catch{say("Can't reach the TV. Try again in a moment.")}
+  try{const {ticket}=await ask('/do',{do:'ticket'});sheet(tr('Add to your home screen'),tr('Tap the Share button, then Add to Home Screen. Open the new icon within 10 minutes, and it connects by itself.'),done);history.replaceState(null,'','/#'+ticket)}
+  catch{say(tr("Can't reach the TV. Try again in a moment."))}
 }
 
 const key=location.hash.slice(1);history.replaceState(null,'',location.pathname);if(/^[\w-]{6,64}$/.test(key))spare=key;

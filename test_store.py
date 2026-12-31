@@ -20,6 +20,8 @@ class Hub:
 
 
 class Settings(dict):
+    lock, data = threading.RLock(), property(lambda self: self)
+
     def set(self, k, v):
         self[k] = v
 
@@ -85,9 +87,82 @@ class StoreTest(unittest.TestCase):
         self.assertEqual([a["id"] for a in self.s.look(group="installed")], ["org.videolan.VLC"])
         later = store.Store(Hub(), self.settings)  # offline, after a restart
         self.assertEqual(later.picture("icon", "org.videolan.VLC"), (b"png", "image/png"))
+        self.s.server_apps = lambda: {"error": "Server apps aren't set up."}
         self.s.act("update", None, None)
         self.assertEqual(self.ran[-1][:2], ("flatpak", "update"))
         self.assertEqual(self.s.status()["state"], "done")
+
+    def test_update_includes_server_apps(self):
+        self.s.server_apps = lambda: [{"id": "immich", "installed": True}, {"id": "mealie", "installed": False}, {"id": "kavita", "installed": True}]
+        self.s.act("update", None, None)
+        self.assertEqual([c[-2:] for c in self.ran[1:]], [("update", "immich"), ("update", "kavita")])  # not the removed one: that would start it again
+        self.assertEqual(self.s.status()["state"], "done")
+        self.s.run = lambda *cmd: self.ran.append(cmd) or "immich" not in cmd
+        self.s.act("update", None, None)
+        self.assertEqual(self.ran[-1][-1], "kavita")  # one that fails doesn't hold up the rest
+        self.assertEqual(self.s.status()["state"], "failed")
+
+    def test_added_again_after_hiding(self):
+        app, tile = "org.videolan.VLC", "flat-org.videolan.VLC"
+        self.s.look("vlc")
+        self.s.act("install", "app", app)
+        layout = {"home": ["youtube"], "more": [], "hidden": ["tubi", tile]}
+        self.settings.update(layout=layout, profiles={"own": {"p2": {"layout": layout}, "p3": {}}})
+        self.s.act("remove", "app", app)
+        self.s.act("install", "app", app)
+        for own in (self.settings, self.settings["profiles"]["own"]["p2"]):
+            self.assertEqual(own["layout"], {"home": ["youtube"], "more": [], "hidden": ["tubi"]})
+
+    def test_sites(self):
+        listed = self.s.look(group="tv")
+        self.assertEqual(len({a["id"] for a in listed}), len(store.SITES))
+        for a in store.SITES.values():
+            self.assertRegex(a["url"], r"^https://[\w.-]+/[\w./-]*$")
+            self.assertNotIn("&", a["name"] + a["sub"])
+        self.assertEqual([a["id"] for a in self.s.look("public ger")][:2], ["web-ard", "web-zdf"])
+        with mock.patch.object(store, "fetch", side_effect=OSError):  # adding one needs no download
+            self.assertEqual([a["name"] for a in self.s.look("arte")], ["ARTE"])
+            self.assertIn("error", self.s.look("vlc"))
+            self.assertEqual(self.s.act("install", "app", "web-arte"), {"ok": True})
+        self.assertEqual((self.s.status()["state"], self.ran), ("done", []))
+        tile = self.hub.apps["web-arte"]
+        self.assertEqual((tile["url"], tile["more"], tile["pad"]), ("https://www.arte.tv/", True, "web"))
+        self.assertEqual([(a["id"], a["pic"], a["tile"]) for a in self.s.look(group="installed")], [("web-arte", False, "web-arte")])
+        self.settings["installed"]["web-gone"] = {"name": "Gone", "sub": ""}  # from a list that has changed since
+        again = Hub()
+        store.Store(again, self.settings)
+        self.assertEqual(list(again.apps), ["youtube", "web-arte"])
+        self.s.act("remove", "app", "web-arte")
+        self.assertNotIn("web-arte", self.hub.apps)
+        self.assertEqual((self.hub.closed, self.ran), (["web-arte"], []))
+
+    def test_says_what_went_wrong(self):
+        del self.s.run
+        self.s.look("vlc")
+        for said, word in (("error: Not enough disk space to complete this operation", "free space on this PC"), ("write /x: no space left on device", "free space on this PC"),
+                           ("While fetching: [6] Could not resolve hostname (Could not resolve host: dl.flathub.org)", "internet"), ("something else", "It didn't work")):
+            with mock.patch.object(store.subprocess, "run", lambda *a, said=said, **k: mock.Mock(returncode=1, stderr=said, stdout="")):
+                self.s.act("install", "app", "org.videolan.VLC")
+            self.assertEqual(self.s.status()["state"], "failed")
+            self.assertIn(word, self.s.status()["message"])
+
+    def test_remove_what_is_already_gone(self):
+        self.s.look("vlc")
+        self.s.act("install", "app", "org.videolan.VLC")
+        del self.s.run
+        with mock.patch.object(store.subprocess, "run", lambda *a, **k: mock.Mock(returncode=1, stderr="error: org.videolan.VLC/*unspecified*/*unspecified* not installed", stdout="")):
+            self.s.act("remove", "app", "org.videolan.VLC")
+        self.assertEqual(self.s.status()["state"], "done")
+        self.assertNotIn("flat-org.videolan.VLC", self.hub.apps)
+
+    def test_server_apps_say_how_they_are(self):
+        apps = [{"id": "mealie", "port": 9925, "installed": True}, {"id": "immich", "port": 2283, "installed": True}, {"id": "kavita", "port": 5050, "installed": False}]
+        mock.patch.stopall()  # it asks them all at once, with real threads
+        with mock.patch.object(store.subprocess, "run", lambda *a, **k: mock.Mock(stdout=json.dumps(apps))), mock.patch.object(store, "running", lambda p: p == 9925), \
+                mock.patch.object(store, "address", lambda: "192.168.1.20"):
+            got = self.s.server_apps()
+        self.assertEqual([a.get("running") for a in got], [True, False, None])
+        self.assertEqual([a.get("address") for a in got], ["192.168.1.20", "192.168.1.20", None])
 
     def test_pictures_only_from_the_store(self):
         self.hits = [{**HIT, "icon": "http://127.0.0.1:8096/secret"}]

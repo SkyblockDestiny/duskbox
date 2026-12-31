@@ -4,7 +4,7 @@ import http.client, ipaddress, json, re, secrets, threading, time, urllib.error,
 from system import log, quiet
 
 PUBLIC = "https://ntfy.sh"
-WEEK = 7 * 86400
+DAY, WEEK = 86400, 7 * 86400
 LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"  # none that look alike, because people type it over
 # Start of a notice's id -> what the phone gets. Never the notice's own text: a drive can be named after a person, and strangers run the server.
 # The last one: whether it may come at night
@@ -16,6 +16,28 @@ KINDS = (
     (("heat-",), "The PC is running very hot", "Check that the fans turn and nothing blocks the air vents.", False),
     (("jellyfin",), "Jellyfin isn't answering", "Your library may not play. If it doesn't come back soon, restart the PC.", False),
     (("update-failed",), "Duskbox couldn't update itself", "The old version is still in use. It tries again later.", False))
+
+# English, German, Spanish. These don't go through the page, so languages/*.json can't reach them
+TEXTS = {en: {"de": de, "es": es} for en, de, es in (line.split("|") for line in """\
+A drive is reporting errors|Ein Laufwerk meldet Fehler|Una unidad da errores
+Copy anything important off it soon. The TV shows which drive it is.|Kopiere Wichtiges bald davon herunter. Der TV zeigt, welches Laufwerk es ist.|Copia pronto lo importante a otro sitio. La tele muestra qué unidad es.
+A drive is missing or broken|Ein Laufwerk fehlt oder ist kaputt|Falta una unidad o está rota
+The TV shows which drive it is and what to do.|Der TV zeigt, welches Laufwerk es ist und was zu tun ist.|La tele muestra qué unidad es y qué hacer.
+The backup needs a look|Schau bitte nach der Sicherung|Revisa la copia de seguridad
+It failed, is damaged or is too old. The TV shows what to do.|Sie ist fehlgeschlagen, beschädigt oder zu alt. Der TV zeigt, was zu tun ist.|Ha fallado, está dañada o es demasiado antigua. La tele muestra qué hacer.
+Storage is almost full|Der Speicher ist fast voll|El almacenamiento está casi lleno
+The TV shows which drive it is.|Der TV zeigt, welches Laufwerk es ist.|La tele muestra qué unidad es.
+The PC is running very hot|Der PC wird sehr heiß|El PC está muy caliente
+Check that the fans turn and nothing blocks the air vents.|Prüfe, ob sich die Lüfter drehen und nichts die Lüftungsschlitze verdeckt.|Comprueba que los ventiladores giran y que nada tapa las rejillas.
+Jellyfin isn't answering|Jellyfin antwortet nicht|Jellyfin no responde
+Your library may not play. If it doesn't come back soon, restart the PC.|Deine Mediathek läuft vielleicht nicht. Wenn es nicht bald wieder geht, starte den PC neu.|Puede que tu biblioteca no se reproduzca. Si no vuelve pronto, reinicia el PC.
+Duskbox couldn't update itself|Duskbox konnte sich nicht aktualisieren|Duskbox no se ha podido actualizar
+The old version is still in use. It tries again later.|Die alte Version läuft weiter. Später gibt es einen neuen Versuch.|Se sigue usando la versión anterior. Lo intentará de nuevo más tarde.
+Duskbox can reach your phone|Duskbox erreicht dein Handy|Duskbox llega a tu móvil
+This is a test. You get a message here when something needs a look.|Das ist ein Test. Hier kommt eine Nachricht, wenn etwas deine Aufmerksamkeit braucht.|Esto es una prueba. Aquí te llega un aviso cuando algo necesita atención.
+It happened again.|Es ist wieder passiert.|Ha vuelto a pasar.
+Still not solved.|Noch nicht gelöst.|Sigue sin resolverse.
+, and it seems to be over now.|. Es scheint jetzt vorbei zu sein.|. Parece que ya ha pasado.""".split("\n"))}
 
 
 def kind(notice):
@@ -101,6 +123,13 @@ class Alerts:
         self.absent = {}  # notice id -> since when it is gone
         self.fails, self.next, self.problem = 0, 0, ""
 
+    def language(self):
+        """The one of the first profile, whose phone this most likely is"""
+        return str(self.settings.get("language") or "").split("-")[0]
+
+    def say(self, text):
+        return TEXTS.get(text, {}).get(self.language(), text)
+
     # ---------- what the page asks for ----------
     def status(self):
         a = self.settings.get("alerts") or {}
@@ -121,7 +150,7 @@ class Alerts:
                 return {"error": "Turn on phone alerts first."}
             if self.demo:
                 return {"demo": True}
-            problem = send(a.get("server", PUBLIC), a["topic"], "Duskbox can reach your phone", "This is a test. You get a message here when something needs a look.", timeout=10)
+            problem = send(a.get("server", PUBLIC), a["topic"], self.say("Duskbox can reach your phone"), self.say("This is a test. You get a message here when something needs a look."), timeout=10)
             if not problem:
                 self.retry()
             return {"error": problem} if problem else {"ok": True}
@@ -181,21 +210,24 @@ class Alerts:
             for i in set(told) - here:
                 # Not solved at once: after a restart it takes a while until everything has been checked, and drives are only asked every 6 hours
                 if up - self.absent.setdefault(i, up) >= (13 if i.startswith("drive-") else 1) * 3600 and told[i]["sent"]:
-                    del told[i], self.absent[i]
+                    if kind(i)[3] or abs(now - told[i]["sent"]) >= DAY:
+                        del told[i], self.absent[i]
+                    else:  # something that comes and goes, such as heat, is told once a day and not every time
+                        told[i]["back"] = True
             if told != was:
                 self.save("alerts-told", told)
         if up < self.next:
             return
         for k in KINDS:  # the drives come first
-            due = {i: p for i, p in told.items() if kind(i) is k and (not p["sent"] or i in here and abs(now - p["sent"]) >= WEEK)}
+            due = {i: p for i, p in told.items() if kind(i) is k and (not p["sent"] or i in here and abs(now - p["sent"]) >= (DAY if p.get("back") else WEEK))}
             if not due or night(now) and not k[3]:
                 continue
-            first, text = min(p["at"] for p in due.values()), k[2]
+            first, text = min(p["at"] for p in due.values()), self.say(k[2])
             if any(p["sent"] for p in due.values()):
-                text = "Still not solved. " + text
+                text = self.say("It happened again." if any(p.get("back") for p in due.values()) else "Still not solved.") + " " + text
             elif now - first > 900:
-                text += time.strftime(" Noticed on %d %b at %H:%M", time.localtime(first)) + (", and it seems to be over now." if not here & set(due) else ".")
-            problem = send(a.get("server", PUBLIC), a["topic"], k[1], text, k[3])
+                text += time.strftime({"de": " Bemerkt am %d.%m. um %H:%M", "es": " Detectado el %d/%m a las %H:%M"}.get(self.language(), " Noticed on %d %b at %H:%M"), time.localtime(first)) + (self.say(", and it seems to be over now.") if not here & set(due) else ".")
+            problem = send(a.get("server", PUBLIC), a["topic"], self.say(k[1]), text, k[3])
             with self.lock:
                 if self.settings.get("alerts") != a:  # turned off or changed in the meantime, so what this was about no longer counts
                     return
@@ -204,5 +236,5 @@ class Alerts:
                     self.next, self.problem = up + min(60 * 2 ** min(self.fails - 1, 5), 1800), problem
                     return
                 self.fails, self.problem = 0, ""
-                told = {i: {**p, "sent": now} if i in due else p for i, p in told.items()}
+                told = {i: {"at": p["at"], "sent": now} if i in due else p for i, p in told.items()}
                 self.save("alerts-told", told)

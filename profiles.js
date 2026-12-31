@@ -35,7 +35,7 @@ const minutes=n=>!n?'No limit':n<60?`${n} min`:`${n/60} ${n==60?'hour':'hours'}`
 const pinned={title:'Kids PIN',text:'A grown-up can type the PIN here.'};
 
 // ---------- who it is now. The server says so together with its state ----------
-let me={who:'first',name:'',many:false,kid:false,locked:false,left:null},met=false,warned=false,told=false;
+let me={who:'first',name:'',many:false,kid:false,locked:false,left:null,bed:false},met=false,warned=false,told=false;
 const wallOf=()=>me.who=='first'?'wall':'wall-'+me.who;
 const whoBtn=button('opt line','',()=>picker()),wallBtn=button('opt line','Wallpaper',()=>wallpapers(closeView)),comfortBtn=button('opt line','Comfort',()=>comfort('',closeView));
 $('#sleepBtn').after(whoBtn,wallBtn,comfortBtn);
@@ -53,7 +53,7 @@ function people(p){
   if(!met){met=true;if(p.many&&!p.locked&&Date.now()-used>LONG)return void askAgain()} // the PC was off for a while
   if(p.locked)return grid()&&!moving?picker():0;
   if(p.left==null||p.left>300)warned=told=false;
-  else if(p.left&&!warned){warned=true;put($('#hud'),`${ICONS.clock}<span>${Math.ceil(p.left/60)} minutes left for today</span>`);announce($('#hud').textContent);$('#hud').classList.add('on');clearTimeout(hudAt);hudAt=setTimeout(()=>$('#hud').classList.remove('on'),6000)}
+  else if(p.left&&!warned){warned=true;const n=Math.ceil(p.left/60);put($('#hud'),`${ICONS.clock}<span>${n==1?(p.bed?'One minute until bedtime':'One minute left for today'):p.bed?`${n} minutes until bedtime`:`${n} minutes left for today`}</span>`);announce($('#hud').textContent);$('#hud').classList.add('on');clearTimeout(hudAt);hudAt=setTimeout(()=>$('#hud').classList.remove('on'),6000)}
   else if(!p.left&&!told&&grid()){told=true;timesUp()}
 }
 
@@ -66,7 +66,10 @@ async function picker(){
     const pin=r.pin&&(r.locked?!p.kid:me.kid&&p.id!=r.now);
     const b=button('',`${face(p)}<span>${esc(p.name)}</span><small>${pin?'PIN needed':p.id==r.now&&!r.locked?'Now':''}</small>`,()=>choose(p));b.dataset.id=p.id;box.append(b);
   }
-  view('Who’s watching?',[box],{first:[...box.children].find(b=>b.dataset.id==r.now),up:r.locked?()=>{}:closeView});
+  const extra=[];
+  if(me.kid&&me.left!=null)extra.push(button('pill','More time',()=>moreTime(picker)));
+  if(!r.locked&&!me.kid&&r.pin&&r.list.some(p=>p.kid))extra.push(button('pill','Lock for the kids',async()=>{await profile('leave');await state();picker()}));
+  view('Who’s watching?',[box,...(extra.length?[row(...extra)]:[])],{first:[...box.children].find(b=>b.dataset.id==r.now),up:r.locked?()=>{}:closeView});
 }
 async function choose(p,how={}){
   const ok=still(),r=await profile('switch',{id:p.id,...how});if(!ok())return;
@@ -76,11 +79,14 @@ async function choose(p,how={}){
   lastTile=viewFrom=null;closeView();await state();
 }
 function timesUp(){
-  view('That’s all for today',[say('Your time is used up. See you tomorrow!'),row(button('pill','Screen off',()=>{closeView();setTimeout(()=>{sleep();screenOff()},50)}),button('pill','30 more minutes',()=>moreTime()),button('pill','Switch profile',()=>picker()))]);
+  view(me.bed?'Time for bed':'That’s all for today',[say(me.bed?'Apps open again in the morning. Good night!':'Your time is used up. See you tomorrow!'),row(button('pill','Screen off',()=>{closeView();setTimeout(()=>{sleep();screenOff()},50)}),button('pill','More time',()=>moreTime(timesUp)),button('pill','Switch profile',()=>picker()))]);
 }
-async function moreTime(pin){
-  const ok=still(),r=await profile('more',{pin});if(!ok())return;
-  if(r.needs)return pinPad(pinned.title,r.error||pinned.text,moreTime,timesUp,!!r.error);
+function moreTime(up){
+  view('How much more?',[say('A grown-up has to type the PIN next.'),row(...[15,30,60].map(m=>button('pill',minutes(m),()=>addTime(m,up))))],{up});
+}
+async function addTime(minutes,up,pin){
+  const ok=still(),r=await profile('more',{minutes,pin});if(!ok())return;
+  if(r.needs)return pinPad(pinned.title,r.error||(r.wait?'Too many wrong tries. Wait a moment.':pinned.text),pin=>addTime(minutes,up,pin),()=>moreTime(up),!!r.error);
   if(r.error)return tellView('More time',r.error,closeView);
   closeView();state();
 }
@@ -142,14 +148,16 @@ async function editProfile(id,at){
     add('kid','people','Kids profile',p.kid?'On':'Off',()=>change({kid:!p.kid},'kid'));
     if(p.kid){
       add('apps','more','Allowed apps',p.apps.length?`${p.apps.length}`:'None yet',()=>kidsApps(p,()=>again('apps')));
-      add('minutes','clock','Time each day',minutes(p.minutes),()=>kidsTime(p,m=>change({minutes:m},'minutes'),()=>again('minutes')));
+      add('minutes','clock','Time each day',minutes(p.minutes),()=>kidsTime(p,'minutes',m=>change({minutes:m},'minutes'),()=>again('minutes')));
+      add('weekend','clock','Saturday and Sunday',p.weekend==null?'The same':minutes(p.weekend),()=>kidsTime(p,'weekend',m=>change({weekend:m},'weekend'),()=>again('weekend')));
+      add('bed','moon','Bedtime',p.bed?p.bed.map(clockTime).join(' – '):'Off',()=>kidsBed(p,bed=>change({bed},'bed'),()=>again('bed')));
     }
   }
   if(id!=r.now)add('jellyfin','jellyfin','Jellyfin account',p.jellyfin||'Not connected',()=>p.jellyfin?confirmView('Disconnect Jellyfin?',`Continue watching and library search stop for ${p.name}.`,'Disconnect',()=>api('jellyfin',{action:'disconnect',who:id}).then(()=>again('jellyfin')),()=>again('jellyfin')):connectJellyfin(()=>again('jellyfin'),id));
   if(id!=r.now)add('language','language','Language',LANGUAGE.list[p.language]||'',()=>chooseLanguage(()=>again('language'),id,p.language));
   if(id!='first'&&id!=r.now)add('remove','close','Remove','',()=>confirmView(`Remove ${p.name}?`,'Their home screen and their sign-ins for streaming sites are deleted from this PC. This can’t be undone.','Remove',async()=>{
     const x=await profile('remove',{id});if(x.error)return tellView(p.name,x.error,()=>again('remove'));try{delete localStorage['wall-'+id];delete localStorage['comfort-'+id]}catch{}state();profiles()},()=>again('remove')));
-  view(p.name,[list,...(p.kid?[say('Settings, the desktop, the browser and other profiles need the PIN. Inside an app, the app’s own rules apply: YouTube shows all of YouTube, so use the kids accounts of the apps too.','small')]:[])],{up,first:[...list.children].find(b=>b.dataset.id==at)});
+  view(p.name,[list,...(p.kid?[say(`Time used today: ${Math.round(p.used||0)} min`,'small'),say('Settings, the desktop, the browser and other profiles need the PIN. Inside an app, the app’s own rules apply: YouTube shows all of YouTube, so use the kids accounts of the apps too.','small')]:[])],{up,first:[...list.children].find(b=>b.dataset.id==at)});
 }
 function pickFace(p,done){
   const faces=el('div','faces small'),tints=el('div','faces small'),draw=()=>{for(const b of faces.children)put(b.firstChild,face({...p,face:b.dataset.id}))};
@@ -166,8 +174,19 @@ async function kidsApps(p,done){
     if(x.error)return tellView(p.name,x.error,done);yes.has(a.id)?yes.delete(a.id):yes.add(a.id);b.value_(yes.has(a.id)?'Allowed':'No')});b.dataset.id=a.id;list.append(b)}
   view('Allowed apps',[list],{up:done});
 }
-function kidsTime(p,save,up){
-  const list=el('div','list');
-  for(const m of [0,30,60,90,120,180,240]){const b=setting('clock',minutes(m),m==p.minutes?'Now':'',()=>save(m));b.dataset.id=m;list.append(b)}
-  view('Time each day',[list,say('Time counts while an app is open on the TV. Five minutes before the end there is a message, and at the end apps close. It starts again at midnight.','small')],{up,first:[...list.children].find(b=>b.dataset.id==p.minutes)});
+function kidsTime(p,key,save,up){
+  const list=el('div','list'),now=p[key]??null,weekend=key=='weekend';
+  for(const m of [...(weekend?[null]:[]),0,30,60,90,120,180,240]){const b=setting('clock',m==null?'The same as other days':minutes(m),m===now?'Now':'',()=>save(m));b.dataset.id=m;list.append(b)}
+  view(weekend?'Saturday and Sunday':'Time each day',[list,say('Time counts while an app is open on the TV. Five minutes before the end there is a message, and at the end apps close. It starts again at midnight.','small')],{up,first:[...list.children].find(b=>b.dataset.id==String(now))});
+}
+const clockTime=m=>new Date(2026,0,1,0,m).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+function kidsBed(p,save,up){
+  const pick=(title,text,from,to,now,off,done,up)=>{
+    const list=el('div','list');if(off)list.append(setting('moon','No bedtime',now==null?'Now':'',()=>save(null)));
+    for(let m=from;m<=to;m+=30){const b=setting('clock',clockTime(m),m===now?'Now':'',()=>done(m));b.dataset.id=m;list.append(b)}
+    view(title,[list,say(text,'small')],{up,first:[...list.children].find(b=>b.dataset.id==now)});
+  };
+  const start=()=>pick('Bedtime from','Apps close then, on every day of the week. Five minutes before there is a message. The PIN can add more time.',1020,1410,p.bed?.[0],true,
+    from=>pick('Bedtime until','From then on, apps open again.',300,600,p.bed?.[1]??420,false,to=>save([from,to]),start),up);
+  start();
 }

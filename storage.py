@@ -1,22 +1,23 @@
 """Drives, mirrors and people from the TV. nas-tool does the work as root and checks everything itself; this only passes it on."""
-import json, re, subprocess, threading, time
+import json, os, re, subprocess, threading, time
 from pathlib import Path
 
-from system import disks, failing_drives, log, quiet
+from system import backup, disks, failing_drives, log, quiet
 
 TOOL = "/usr/local/sbin/duskbox-storage"
 REPORT, PEOPLE = Path("/run/duskbox/mirror.json"), Path("/etc/samba/duskbox-people")
 # What the TV may ask for: which of its answers become arguments, and whether a password goes along
 ACTIONS = {"add": (("drive", "name"), False), "prepare": (("name", "drive"), False), "mirror": (("name", "drive", "second"), False), "replace": (("name", "drive"), False),
-           "continue": ((), False), "share": ((), True), "password": (("name",), True), "add-person": (("name",), True), "remove-person": (("name",), False)}
+           "continue": ((), False), "share": ((), True), "password": (("name",), True), "add-person": (("name",), True), "remove-person": (("name",), False), "backup": ((), False)}
 SETUP = "The TV isn't allowed to do this yet. Run the installer again."
 
 
 def pretend():
     tb = 10**12
     drive = lambda i, use, size, model, link, **more: {"id": i, "use": use, "size": size, "model": model, "link": link, "fs": "", "label": "", "why": "", **more}
-    mine = lambda name, size, free, models, **more: {"name": name, "fs": "btrfs", "open": True, "size": size, "free": free, "mirror": len(models) > 1, "missing": False, "errors": 0, "failing": False, "models": models, **more}
-    return {"on": True, "people": ["sam"], "unfinished": "", "copy": None,
+    mine = lambda name, size, free, models, **more: {"name": name, "fs": "btrfs", "open": True, "size": size, "free": free, "mirror": len(models) > 1, "missing": False, "errors": 0, "failing": False, "readonly": False, "models": models, **more}
+    now = int(time.time())
+    return {"on": True, "backup": {"to": "Backup", "ok": True, "message": "", "last": now - 5 * 3600, "since": now - 90 * 86400, "damaged": False, "running": False}, "people": ["sam"], "unfinished": "", "copy": None,
             "mine": [mine("Films", 8 * tb, 31 * tb // 10, ["WD Red Plus", "WD Red Plus"]), mine("Photos", 4 * tb, 18 * tb // 10, ["Seagate IronWolf"], mirror=True, missing=True)],
             "found": [drive("a1", "files", 1 * tb, "Samsung T7", "USB", fs="exfat", label="Holiday"), drive("b2", "empty", 4 * tb, "Seagate IronWolf", "SATA"), drive("c3", "empty", 4 * tb, "Toshiba N300", "SATA"),
                       drive("d4", "no", 64 * 10**9, "SanDisk Ultra", "USB", why="It has partitions, so it isn't empty.")]}
@@ -39,6 +40,7 @@ class Storage:
             bad = [plain(n) for n in failing_drives(disks())]
             for d in out["mine"]:
                 d["failing"] = any(plain(n) in bad for n in (d["name"], *d["models"]))
+                d["readonly"] = d["open"] and only_read(Path.home() / "Drives" / d["name"])
             out["found"] = [{k: d[k] for k in ("id", "use", "size", "model", "link", "fs", "label", "why")} for d in out["found"] if d["use"] != "busy"]
         except (ValueError, KeyError, TypeError):
             return {"error": "The drives couldn't be read. Try again."}
@@ -46,7 +48,13 @@ class Storage:
             people = PEOPLE.read_text().split()
         except OSError:
             people = []
-        return {**out, "on": quiet("systemctl", "is-active", "smbd") == "active", "people": people, "copy": self.copy()}
+        return {**out, "on": quiet("systemctl", "is-active", "smbd") == "active", "people": people, "copy": self.copy(), "backup": self.backup()}
+
+    @staticmethod
+    def backup():
+        """Where the backups go and how the last one went, or nothing while they are off"""
+        b = backup()
+        return b and {**b, "running": quiet("systemctl", "show", "-P", "ActiveState", "duskbox-backup.service") == "activating"}
 
     def copy(self):
         """How far the replacement of a mirror's drive is"""
@@ -77,7 +85,7 @@ class Storage:
             return r
         said = r.stderr.strip().splitlines() or [""]
         if r.returncode == 2:  # the tool's own way to say no
-            return said[-1]
+            return SETUP if TOOL in said[0] else said[-1]  # an older tool answers a word it doesn't know with its instructions
         log(f"storage: {args[0]}: {r.stderr.strip()[-800:]}")
         return SETUP if any(line.startswith("sudo:") for line in said) else "Something went wrong. Try again, or look at the messages with: duskbox logs"
 
@@ -121,7 +129,7 @@ class Storage:
             if any(m["name"].lower() == name.lower() for m in d["mine"]):
                 return f"There already is something called {name}. Choose another name."
             d["mine"].append({"name": name, "fs": used[0]["fs"] or "btrfs", "open": True, "size": used[0]["size"], "free": used[0]["size"] * (4 if action == "add" else 9) // 10,
-                              "mirror": action == "mirror", "missing": False, "errors": 0, "failing": False, "models": [u["model"] for u in used]})
+                              "mirror": action == "mirror", "missing": False, "errors": 0, "failing": False, "readonly": False, "models": [u["model"] for u in used]})
         elif action == "replace":
             m = next(m for m in d["mine"] if m["name"] == args[0])
             m["models"].append(used[0]["model"])
@@ -133,7 +141,15 @@ class Storage:
             d["people"].append(args[0])
         elif action == "remove-person":
             d["people"].remove(args[0])
+        elif action == "backup":
+            d["backup"]["running"] = True
+            threading.Thread(target=self.finish, args=(d["backup"],), daemon=True).start()
         d["found"] = [f for f in d["found"] if f not in used]
+
+    @staticmethod
+    def finish(b):
+        time.sleep(5)
+        b.update(running=False, last=int(time.time()))
 
     def fill(self, m):
         for n in range(0, 100, 7):
@@ -141,6 +157,13 @@ class Storage:
             time.sleep(.4)
         m["missing"] = False
         self.demo["copy"] = {"name": m["name"], "state": "done", "percent": 100, "message": ""}
+
+
+def only_read(folder):
+    try:
+        return bool(os.statvfs(folder).f_flag & os.ST_RDONLY)
+    except OSError:
+        return False
 
 
 def plain(text):

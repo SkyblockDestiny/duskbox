@@ -4,7 +4,7 @@ Thank you for having a look. The most useful help right now is **trying it on re
 
 ## Report a problem
 
-Open an [issue](https://github.com/SkyblockDestiny/duskbox/issues/new/choose). Say what you did, what you expected and what happened. On the PC, `duskbox doctor` checks the setup and `duskbox logs` shows the latest messages. Remove anything private before you post it.
+Open an [issue](https://github.com/SkyblockDestiny/duskbox/issues/new/choose). Say what you did, what you expected and what happened. On the PC, `duskbox doctor` checks the setup and says how to fix what it finds. `duskbox report` puts that and the latest messages in one file, without your name and addresses. Nothing is sent. Read it, and remove anything private before you post it.
 
 ## Change something
 

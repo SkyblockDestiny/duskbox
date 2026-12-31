@@ -5,7 +5,7 @@ set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-export HOME="$work/home" USER=sam DUSKBOX_CHECK="$work"
+export HOME="$work/home" USER=sam DUSKBOX_CHECK="$work" DUSKBOX_SYS="$work/sys"
 unset DEBIAN_FRONTEND
 first='first secret "1" $x' second='  second sécret'   # quotes and spaces must survive too
 
@@ -16,6 +16,8 @@ online() { [ ! -e "$DUSKBOX_CHECK/offline" ]; }
 sleep() { [ "$1" = 50 ] && command sleep 50 || :; }
 free_gb() { cat "$DUSKBOX_CHECK/free" 2>/dev/null || echo 100; }
 jellyfin_ready() { [ -e "$DUSKBOX_CHECK/jellyfin" ]; }
+nvidia_card() { [ -e "$DUSKBOX_CHECK/secure" ]; }
+secure_boot() { nvidia_card; }
 sudo() { echo "sudo $*" >> "$DUSKBOX_CHECK/sudo"; }
 address() { echo 192.168.1.50; }
 python3() { cat > "$DUSKBOX_CHECK/films"; }   # what jellyfin-setup.py would be given
@@ -33,7 +35,11 @@ fail() { echo "FAIL $*"; echo "----- the screen:"; cat "$work/screen"; echo "---
 ok() { checks=$((checks + 1)); echo "ok   $*"; }
 sees() { grep -qF -- "$1" "$work/screen" || fail "the screen doesn't say: $1"; }
 hidden() { if grep -qF -- "$1" "$work/screen"; then fail "the screen says: $1"; fi; }
-fresh() { rm -rf "$HOME" "$work"/{offline,free,jellyfin,sudo,films,files,ran,broken}; mkdir -p "$HOME"; }
+fresh() { rm -rf "$HOME" "$work"/{sys,offline,secure,free,jellyfin,sudo,films,files,ran,broken}; mkdir -p "$HOME"; }
+card() {   # number, maker, class: a pretend card in this PC
+  local at="$work/sys/bus/pci/devices/$1"; mkdir -p "$at"
+  echo "0x$1" > "$at/device"; echo "${2:-0x10de}" > "$at/vendor"; echo "${3:-0x030000}" > "$at/class"
+}
 run() {   # expected exit code, options, then one answer per line on stdin
   local want=$1 got=0; shift
   bash "$work/pretend.sh" "$@" > "$work/screen" 2>&1 || got=$?
@@ -81,6 +87,34 @@ sees "Shared folders:     no"; sees "Nothing was changed"
 [ ! -e "$work/ran" ] && [ ! -e "$work/sudo" ] && [ ! -e "$HOME/duskbox-install.log" ] || fail "something was changed"
 ok "saying no changes nothing"
 
+fresh; touch "$work/secure"   # Secure Boot with an NVIDIA card: just Enter stops, yes goes on
+printf '%s\n' n "$first" "$first" "" "" "" | run 1
+sees "Secure Boot is on"; sees "Nothing was changed"; [ ! -e "$work/ran" ] || fail "it started anyway"
+printf '%s\n' n "$first" "$first" "" "" y n | run 0
+sees "It worked"
+ok "Secure Boot is explained before anything is installed"
+
+for id in 1c03 1b06 13c2 1d01 0fc6; do   # GTX 1060, 1080 Ti, 970, GT 1030, GTX 650: just Enter stops
+  fresh; card "$id"
+  printf '%s\n' n "$first" "$first" "" "" "" | run 1
+  sees "your NVIDIA graphics card is too old"; sees "Nothing was changed"; [ ! -e "$work/ran" ] || fail "it started anyway with $id"
+done
+printf '%s\n' n "$first" "$first" "" "" y n | run 0
+sees "It worked"
+touch "$work/secure"; printf '%s\n' n "$first" "$first" "" "" "" | run 1
+sees "too old"; hidden "Secure Boot is on"
+fresh; card 1c03; run 0 --yes
+hidden "too old"; grep -qx nvidia "$work/ran" || fail "--yes changed"
+ok "a graphics card that is too old is explained before anything is installed"
+for id in 1e04 1e07 1e02 1f08 2184 1f82 2204 2684 2b85; do   # both RTX 2080 Ti, then other cards from the GTX 16 and RTX 20 on
+  fresh; card "$id"
+  printf '%s\n' n "$first" "$first" "" "" "" n | run 0
+  hidden "too old"; sees "It worked"
+done
+fresh; card 1c03; card 1e07; printf '%s\n' n "$first" "$first" "" "" "" n | run 0; hidden "too old"
+fresh; card 164e 0x1002; card 10f1 0x10de 0x040300; printf '%s\n' n "$first" "$first" "" "" "" n | run 0; hidden "too old"
+ok "an RTX 2080 Ti, other new cards and other makers get no such warning"
+
 fresh   # nobody there to answer
 run 1 </dev/null
 sees "No answer came in"; [ ! -e "$work/ran" ] || fail "it started anyway"
@@ -120,4 +154,111 @@ fresh
 run 0 --ui-only --no-root </dev/null
 [ "$(cat "$work/ran")" = ui ] && [ ! -e "$work/sudo" ] || fail "--ui-only did more than the interface"
 ok "--ui-only --no-root only updates the interface"
+
+# The real download steps, with a connection that breaks off
+cat > "$work/flaky.sh" <<'S'
+source ./install.sh
+sleep() { :; }
+apt_install() { :; }
+flatpak() { [ "$2" = org.fcast.Receiver ]; }   # there already
+online() { [ ! -e "$DUSKBOX_CHECK/offline" ]; }
+sudo() {
+  echo "$*" >> "$DUSKBOX_CHECK/ran"
+  case "$*" in
+    *VacuumTube) return 1 ;;   # never works
+    *RetroArch) [ "$(grep -c RetroArch "$DUSKBOX_CHECK/ran")" -ge 3 ] ;;   # works the third time
+  esac
+}
+install_media
+echo "came to the end"
+S
+fresh
+bash "$work/flaky.sh" > "$work/screen" 2>&1 || fail "one missing app stopped everything"
+sees "The app VacuumTube didn't install"; sees "came to the end"; hidden "The app RetroArch"
+if grep -q "install.*fcast" "$work/ran"; then fail "it installed an app that is there already"; fi
+[ "$(grep -c VacuumTube "$work/ran")" = 3 ] || fail "it didn't try three times"
+ok "a download that breaks off is tried again, and one missing app doesn't stop the rest"
+rm "$work/ran"; touch "$work/offline"
+if bash "$work/flaky.sh" > "$work/screen" 2>&1; then fail "it went on without internet"; fi
+hidden "came to the end"
+ok "without internet it stops there instead of skipping apps"
+
+# The first sign-in, after an earlier try was cut off while it fetched Duskbox
+cat > "$work/first.sh" <<'S'
+tty() { echo "$SCREEN"; }
+id() { echo 1000; }
+git() { for to in "$@"; do :; done; mkdir -p "$to"; echo 'echo "the setup runs"' > "$to/install.sh"; }
+wait_for_internet() { :; }
+bash() { if [ "$1" != -c ]; then command bash "$@"; fi; }
+. iso/firstrun.sh
+S
+fresh; mkdir -p "$HOME/duskbox/.git" "$HOME/.duskbox-new/half"
+echo | SCREEN=/dev/pts/0 bash "$work/first.sh" > "$work/screen" 2>&1; hidden "Welcome"   # not over SSH
+echo | XDG_SESSION_TYPE=wayland SCREEN=/dev/tty2 bash "$work/first.sh" > "$work/screen" 2>&1; hidden "Welcome"   # nor on the way into the desktop
+echo | XDG_SESSION_TYPE=tty SCREEN=/dev/tty3 bash "$work/first.sh" > "$work/screen" 2>&1 || fail "the first sign-in stopped"
+sees "the setup runs"; [ ! -e "$HOME/.duskbox-new" ] && [ ! -e "$HOME/duskbox/.git" ] || fail "the half copy is still used"
+ok "a copy of Duskbox that was cut off halfway is replaced"
+
+# duskbox doctor and report, on a pretend PC where everything works at first
+mkdir -p "$work/bin"
+cat > "$work/bin/any" <<'S'
+#!/bin/bash
+has() { [ -e "$DUSKBOX_CHECK/$1" ]; }
+name=$(basename "$0")
+case "$name $*" in
+  "systemctl "*NRestarts*) if has crashing; then echo 7; else echo 0; fi ;;
+  "timeout "*) ! has offline ;;
+  "ip "*) has unplugged || echo "default via 192.168.1.1" ;;
+  "dpkg --audit") if has halfway; then echo "half installed"; fi ;;
+  "loginctl show-user"*) echo 2 ;;
+  "loginctl show-session"*) echo wayland ;;
+  "lspci "*) echo "01:00.0 VGA compatible controller: NVIDIA TU102 [GeForce RTX 2080 Ti]" ;;
+  "nvidia-smi --query"*) echo "RTX 2080 Ti, 595.1" ;;
+  "nvidia-smi "*) ! has nodriver ;;
+  "mokutil "*) if has secure; then echo "SecureBoot enabled"; else echo "SecureBoot disabled"; fi ;;
+  "wpctl "*) if has muted; then echo "Volume: 0.40 [MUTED]"; else echo "Volume: 0.40"; fi ;;
+  "pactl get-default-sink") if has silent; then echo auto_null; else echo hdmi; fi ;;
+  "pactl "*) printf '\tName: hdmi\n\tDescription: TU102 HDMI Audio\n' ;;
+  "df "*) printf 'Use%% Avail\n 12%% 700G\n' ;;
+  "getent "*) echo "sam:x:1000:1000:Sam Example,,,:/home/sam:/bin/bash" ;;
+  "journalctl "*) echo "sam (Example) opened /films from 192.168.1.23, aa:bb:cc:dd:ee:ff, fe80::1:2:3:4, sam@example.org, box.tail12.ts.net, key abcdefghijklmnopqrstuvwxyz012345, sample at 127.0.0.1" ;;
+esac
+S
+chmod +x "$work/bin/any"
+for name in systemctl timeout ip dpkg loginctl lspci nvidia-smi mokutil wpctl pactl df getent journalctl curl udevadm kscreen-doctor tailscale google-chrome-stable; do ln -s any "$work/bin/$name"; done
+doctor() { PATH="$work/bin:$PATH" DUSKBOX_SYS="$work/sys" bash ./duskbox "$@" > "$work/screen" 2>&1 || true; if [ -n "$show" ]; then cat "$work/screen"; fi; }
+healthy() {
+  fresh; rm -rf "$work/sys" "$work"/{crashing,unplugged,halfway,nodriver,muted,silent}
+  mkdir -p "$work/sys/class/drm"/{card0-HDMI-A-1,card1-HDMI-A-1,card0/device,card1/device} "$HOME/.local/share/duskbox"
+  echo 0x1002 > "$work/sys/class/drm/card0/device/vendor"; echo 0x10de > "$work/sys/class/drm/card1/device/vendor"
+  echo disconnected > "$work/sys/class/drm/card0-HDMI-A-1/status"; echo connected > "$work/sys/class/drm/card1-HDMI-A-1/status"
+}
+healthy; doctor
+for good in "It is running" "The internet works" "The NVIDIA driver works: RTX 2080 Ti" "Volume: 0.40, to TU102 HDMI Audio" "Free space: 700 GB"; do sees "$good"; done
+hidden "cut off"; hidden "plugged into"; hidden "No screen"; hidden "command not found"
+ok "duskbox doctor finds nothing wrong on a healthy PC"
+trouble() { healthy; touch "$work/$1"; doctor; sees "$2"; sees "$3"; }
+trouble crashing "started again 7 times" "duskbox update"
+trouble halfway "cut off halfway" "sudo dpkg --configure -a"
+trouble offline "the internet doesn't" "Restart the router"
+healthy; touch "$work"/{offline,unplugged}; doctor; sees "isn't connected to your network"; sees "sudo nmtui connect"
+trouble muted "The sound is muted" "wpctl set-mute"
+trouble silent "No sound output found" "Turn the TV on"; hidden "Sound is on"
+trouble nodriver "The NVIDIA driver" "to fix, see above"
+hidden "The NVIDIA driver works"
+healthy; touch "$work"/{nodriver,secure}; doctor; sees "because Secure Boot is on"; sees "tap Delete"
+healthy; card 1c03; touch "$work"/{nodriver,secure}; doctor; sees "card is too old for the driver"; sees "GTX 16, an RTX 20 or newer"; hidden "Secure Boot"
+for id in 1e04 1e07; do healthy; card "$id"; doctor; hidden "too old"; touch "$work/nodriver"; doctor; hidden "too old"; done
+healthy; echo connected > "$work/sys/class/drm/card0-HDMI-A-1/status"; echo disconnected > "$work/sys/class/drm/card1-HDMI-A-1/status"; doctor
+sees "isn't plugged into the NVIDIA card"; sees "Move the HDMI cable"
+healthy; mkdir -p "$HOME/.config"; touch "$HOME/.config/duskbox-unfinished"; echo "$HOME/my folder" > "$HOME/.local/share/duskbox/source"; doctor
+sees "didn't reach its end"; sees "bash \"$HOME/my folder\"/install.sh"
+ok "duskbox doctor names each problem and its fix"
+healthy; mkdir -p "$HOME/.config"; touch "$HOME/.config/duskbox-unfinished"; echo "failed for sam" > "$HOME/duskbox-install.log"; doctor report
+sees "Nothing was sent"
+cp "$HOME/duskbox-report.txt" "$work/screen"
+[ -n "$(find "$HOME/duskbox-report.txt" -perm 600)" ] || fail "others can read the report"
+sees "The internet works"; sees "USER (NAME) opened /films from ADDRESS, ADDRESS, ADDRESS, EMAIL, ADDRESS, key HIDDEN, sample at 127.0.0.1"
+sees "failed for USER"; hidden "$HOME"; hidden "192.168"
+ok "duskbox report leaves out names, addresses and codes"
 echo "$checks checks passed"

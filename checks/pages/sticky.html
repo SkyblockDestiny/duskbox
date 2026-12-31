@@ -1,0 +1,6 @@
+<!DOCTYPE html><title>Bars that stay put</title><link rel="stylesheet" href="page.css">
+<style>header { position: sticky; top: 0; height: 170px; background: #224; z-index: 2 } footer { position: fixed; left: 0; right: 0; bottom: 0; height: 120px; background: #422; z-index: 2 } main { padding-bottom: 160px } .card { height: 330px; margin-bottom: 24px }</style>
+<header><a id="menu" href="#menu">Menu</a></header>
+<main></main>
+<footer><button id="fine">Fine</button></footer>
+<script>document.querySelector('main').innerHTML = Array.from({length: 6}, (_, i) => `<div class="line"><a class="card" id="s${i}" href="#s${i}">Row ${i}</a></div>`).join('');</script>

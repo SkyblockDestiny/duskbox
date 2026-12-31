@@ -1,9 +1,9 @@
 """Run with: python3 -m unittest"""
-import json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
+import errno, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
-import pad, server
+import extras, pad, server
 from pad import A, B, GUIDE, HATX, LX, SELECT, START, Mapper
 
 
@@ -138,6 +138,22 @@ class HubTest(unittest.TestCase):
         self.assertEqual({c.args[0] for c in kill.call_args_list}, {50, 51, 52, 53})
 
 
+class SpawnTest(unittest.TestCase):
+    def test_apps_start_without_a_log_and_the_log_stays_small(self):
+        with tempfile.TemporaryDirectory() as d:
+            hub, data = server.Hub(server.load_apps()), Path(d) / "data"
+            with mock.patch.object(server, "DATA", data):
+                data.write_text("in the way")  # stands in for a full or read-only disk
+                with mock.patch.object(server, "log"):
+                    self.assertEqual(hub.spawn([sys.executable, "-c", ""]).wait(20), 0)
+                data.unlink()
+                hub.spawn([sys.executable, "-c", "print('hi')"]).wait(20)
+                self.assertIn("hi", (data / "apps.log").read_text())
+                (data / "apps.log").write_bytes(b"x" * 10_000_001)
+                hub.trim_log()
+                self.assertEqual((data / "apps.log").stat().st_size, 0)
+
+
 @unittest.skipUnless(shutil.which("node"), "needs node")
 class WindowScriptTest(unittest.TestCase):
     def run_js(self, mode, new=None, **kw):
@@ -210,6 +226,25 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.call("/api/power", body, X_Duskbox="1", Origin="https://evil.example"), 403)
         self.assertEqual(self.call("/api/state", Host="evil.example"), 403)
         self.assertEqual(self.call("/api/open", b"[]", X_Duskbox="1"), 400)
+        for host in (f"192.168.1.20:{self.port}", f"127.0.0.1.evil.example:{self.port}", "127.0.0.1", ""):
+            self.assertEqual(self.call("/api/state", Host=host), 403)
+        for origin in ("null", "https://127.0.0.1", f"http://127.0.0.1:{self.port}.evil.example"):
+            self.assertEqual(self.call("/api/state", Origin=origin), 403)
+        for site, want in (("cross-site", 403), ("same-site", 403), ("same-origin", 200), ("none", 200)):
+            self.assertEqual(self.call("/api/state", Sec_Fetch_Site=site), want)
+        self.assertEqual(self.web.server_address[0], "127.0.0.1")
+
+    def test_trouble_gets_an_answer_in_plain_words(self):
+        for err, word in ((OSError(errno.ENOSPC, "No space left on device"), "full"), (RuntimeError("boom"), "went wrong")):
+            with mock.patch.object(self.extras, "post", side_effect=err), mock.patch.object(server, "log"):
+                req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/layout", b"{}", {"X-Duskbox": "1"})
+                with self.assertRaises(urllib.error.HTTPError) as e:
+                    urllib.request.urlopen(req)
+                said = json.load(e.exception)["error"]
+                self.assertIn(word, said)
+                self.assertNotIn("boom", said)
+            with mock.patch.object(self.extras, "get", side_effect=err), mock.patch.object(server, "log"):
+                self.assertEqual(self.call("/api/glance"), 500)
 
 
 class ExtrasTest(unittest.TestCase):
@@ -235,6 +270,20 @@ class ExtrasTest(unittest.TestCase):
             extras.Settings(p).set("a", 1)
             self.assertEqual(p.stat().st_mode & 0o777, 0o600)
             self.assertEqual(extras.Settings(p).get("a"), 1)
+
+    def test_damaged_settings_come_back_from_the_copy(self):
+        import extras
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(extras, "log", create=True):
+            p = Path(d) / "settings.json"
+            s = extras.Settings(p)
+            s.set("pin", "x"), s.set("a", 1)
+            for damage in (b"", b'{"pin": "x', b"\0" * 40, b"\xff\xfe"):
+                p.write_bytes(damage)
+                again = extras.Settings(p)
+                self.assertEqual(again.get("pin"), "x")
+                again.set("a", 1)
+                self.assertEqual(json.loads(p.read_text())["pin"], "x")
+            self.assertEqual({f.stat().st_mode & 0o777 for f in Path(d).iterdir()}, {0o600})
 
     def test_jellyfin_items(self):
         j = self.x.jellyfin
@@ -264,6 +313,101 @@ class ExtrasTest(unittest.TestCase):
         self.assertEqual(self.x.glance(False)["sleep"], 30)
         self.x.sleep_in(0)
         self.assertEqual(self.x.glance(False)["sleep"], 0)
+
+
+class WeatherTest(unittest.TestCase):
+    OSLO = {"name": "Oslo", "lat": 59.9, "lon": 10.7, "f": False}
+    GOT = {"current": {"temperature_2m": 3.6, "weather_code": 61, "is_day": 1},
+           "daily": {"time": ["2026-12-30", "2026-12-31", "2027-01-01"], "weather_code": [61, 0, None], "temperature_2m_max": [5.4, 1.2, None], "temperature_2m_min": [-0.6, -4, None], "precipitation_probability_max": [80, None, None]}}
+
+    def setUp(self):
+        self.w, self.clock = extras.Weather(extras.Settings()), 5000
+        self.fetch = mock.Mock(side_effect=lambda url: self.GOT)
+        for p in (mock.patch.object(extras, "fetch", self.fetch), mock.patch.object(extras.time, "monotonic", lambda: self.clock)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_nothing_is_asked_before_a_town_is_picked(self):
+        self.assertEqual((self.w.now(), self.w.forecast()), (None, {}))
+        self.w.degrees(True)
+        self.assertEqual((self.w.now(), self.fetch.call_count), (None, 0))
+
+    def test_forecast(self):
+        self.w.pick(self.OSLO)
+        self.assertEqual(self.w.now(), {"town": "Oslo", "temp": 4, "sky": "rain"})
+        got = self.w.forecast()
+        self.assertEqual((got["town"], got["f"], got["now"]["temp"], self.fetch.call_count), ("Oslo", False, 4, 1))
+        self.assertEqual(got["days"], [{"date": "2026-12-30", "sky": "rain", "high": 5, "low": -1, "rain": 80}, {"date": "2026-12-31", "sky": "sun", "high": 1, "low": -4, "rain": 0}])
+
+    def test_degrees(self):
+        self.w.pick(self.OSLO)
+        self.w.now()
+        self.w.degrees(True)
+        self.w.now()
+        self.assertEqual([("unit=" + u) in c.args[0] for c, u in zip(self.fetch.call_args_list, ("celsius", "fahrenheit"))], [True, True])
+        self.assertEqual(self.w.settings.get("weather"), {**self.OSLO, "f": True})
+
+    def test_two_questions_at_once(self):
+        """The second one waits for the answer, instead of saying there is none"""
+        self.w.pick(self.OSLO)
+        asked, go, got = threading.Event(), threading.Event(), []
+        self.fetch.side_effect = lambda url: (asked.set(), go.wait(5), self.GOT)[2]
+        both = [threading.Thread(target=lambda: got.append(self.w.now())) for _ in range(2)]
+        both[0].start()
+        asked.wait(5)
+        both[1].start()
+        go.set()
+        for t in both:
+            t.join(5)
+        self.assertEqual(([g and g["temp"] for g in got], self.fetch.call_count), ([4, 4], 1))
+
+    def test_the_home_screen_never_waits(self):
+        """It shows the last weather at once, while one question at a time runs behind it"""
+        x = extras.Extras(server.Hub({}, demo=True), Path("/nowhere"), lambda *a: None)
+        self.w, go = x.weather, threading.Event()
+        self.addCleanup(go.set)
+        self.w.pick(self.OSLO)
+        self.assertEqual(self.w.now()["temp"], 4)
+        self.fetch.side_effect = lambda url: (go.wait(20), {**self.GOT, "current": {**self.GOT["current"], "temperature_2m": 9}})[1]
+        self.clock += 1300
+        self.assertEqual([x.get("glance", {})["weather"]["temp"] for _ in range(5)], [4] * 5)
+        self.assertFalse(go.is_set())
+        go.set()
+        with self.w.fetching:  # the one behind it is done
+            self.assertEqual((self.w.last()["temp"], self.fetch.call_count), (9, 2))
+        self.fetch.side_effect = OSError("no network")
+        self.clock += 4 * 3600
+        self.assertIsNone(self.w.last())
+
+    def test_another_town_while_asking(self):
+        """An answer about the old town doesn't end up under the new one"""
+        self.w.pick(self.OSLO)
+        self.fetch.side_effect = lambda url: (self.w.pick({**self.OSLO, "name": "Bergen"}), self.GOT)[1]
+        self.assertIsNone(self.w.now())
+        self.fetch.side_effect = lambda url: self.GOT
+        self.assertEqual(self.w.now()["town"], "Bergen")
+
+    def test_without_internet(self):
+        """It keeps the last temperature for a while, but not all day, and says why no town is found"""
+        self.w.pick(self.OSLO)
+        self.w.now()
+        self.fetch.side_effect = OSError("no network")
+        self.clock += 3600
+        self.assertEqual(self.w.now()["temp"], 4)
+        self.clock += 3 * 3600
+        self.assertEqual((self.w.now(), self.w.forecast()), (None, {"town": "Oslo", "f": False, "now": None, "days": []}))
+        self.assertIn("internet", self.w.towns("Oslo")["error"])
+        self.fetch.side_effect = lambda url: self.GOT
+        self.clock += 130
+        self.assertEqual(self.w.now()["temp"], 4)
+
+    def test_demo(self):
+        x = extras.Extras(server.Hub({}, demo=True), Path("/nowhere"), lambda *a: None)
+        warm = x.get("forecast", {})
+        x.post("weather", {"f": False})
+        self.assertEqual((warm["now"]["temp"], x.get("forecast", {})["now"]["temp"], x.get("glance", {})["weather"]["temp"], len(warm["days"])), (64, 18, 18, 5))
+        x.post("weather", {"town": None})
+        self.assertEqual((x.get("forecast", {}), x.get("glance", {})["weather"]), ({}, None))
 
 
 class RemoteTest(unittest.TestCase):

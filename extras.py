@@ -1,5 +1,6 @@
 """Everything beyond opening apps: Jellyfin, sound, weather, photos, the sleep timer and home screen layout."""
 import json, os, re, shutil, socket, threading, time, urllib.error, urllib.parse, urllib.request
+from datetime import date, timedelta
 from pathlib import Path
 
 from alerts import Alerts
@@ -11,7 +12,7 @@ from storage import Storage
 from store import Store
 from bluetooth import Bluetooth
 from steam import Games, LAYER, OVERLAY
-from system import backup, care, Health, Updates, quiet
+from system import backup, care, Health, log, Updates, quiet
 
 
 def fetch(url, body=None, headers=None, timeout=8, raw=False):
@@ -27,11 +28,14 @@ class Settings:
 
     def __init__(self, path=None):
         self.path, self.lock, self.data = path, threading.RLock(), {}
-        try:
-            data = json.loads(path.read_text()) if path else {}
-            self.data = data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            pass
+        for file in (path, path.with_suffix(".bak")) if path else ():
+            try:
+                self.data = dict(json.loads(file.read_text()))
+                break
+            except OSError:
+                continue  # there are none yet, or a repair of the drive took the first away
+            except (ValueError, TypeError) as err:
+                log(f"{file} is damaged: {err}")
 
     def get(self, key, default=None):
         with self.lock:
@@ -50,9 +54,12 @@ class Settings:
             if self.path:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self.path.with_suffix(".tmp")
-                with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-                    json.dump(self.data, f, indent=1)
-                tmp.replace(self.path)
+                for file in (self.path, self.path.with_suffix(".bak")):  # the second is for when a power cut damages the first
+                    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                        json.dump(self.data, f, indent=1)
+                        f.flush()
+                        os.fsync(f.fileno())
+                    tmp.replace(file)
 
 
 class Jellyfin:
@@ -270,7 +277,11 @@ class Weather:
     """Open-Meteo, only after a town has been picked. Nothing but its coordinates is sent."""
 
     def __init__(self, settings):
-        self.settings, self.was, self.at = settings, None, 0
+        self.settings, self.lock, self.fetching = settings, threading.Lock(), threading.Lock()
+        self.forget()
+
+    def forget(self):
+        self.was, self.days, self.at, self.good = None, [], 0, 0
 
     def towns(self, text):
         if len(text) < 2:
@@ -279,27 +290,64 @@ class Weather:
             q = urllib.parse.urlencode({"name": text[:60], "count": 6})
             found = fetch(f"https://geocoding-api.open-meteo.com/v1/search?{q}").get("results", [])
         except (OSError, ValueError):
-            return []
+            return {"error": "Can't look up towns right now. Check the internet connection, then type again."}
         return [{"name": t["name"], "area": ", ".join(x for x in (t.get("admin1"), t.get("country")) if x),
                  "lat": t["latitude"], "lon": t["longitude"], "f": t.get("country_code") == "US"} for t in found]
 
     def pick(self, town):
         self.settings.set("weather", town and {"name": str(town["name"])[:80], "lat": float(town["lat"]), "lon": float(town["lon"]), "f": bool(town["f"])})
-        self.was, self.at = None, 0
+        self.forget()
+
+    def degrees(self, f):
+        """Fahrenheit or Celsius. A new town starts with what is usual there"""
+        town = self.settings.get("weather")
+        if town:
+            self.pick({**town, "f": f})
+
+    def forecast(self):
+        now, town = self.now(), self.settings.get("weather")
+        return {"town": town["name"], "f": town["f"], "now": now, "days": self.days if now else []} if town else {}
 
     def now(self):
+        with self.lock:  # the home screen and the settings can ask at once, and both want the answer
+            return self.look()
+
+    def last(self):
+        """For the home screen, which never waits: the last weather. A newer one is fetched meanwhile, for the next time it asks"""
+        now = time.monotonic()
+        if self.settings.get("weather") and (now - self.at > 1200 or not self.at) and self.fetching.acquire(blocking=False):
+            threading.Thread(target=self.renew, daemon=True).start()
+        return self.was if now - self.good <= 10800 else None
+
+    def renew(self):
+        try:
+            self.now()
+        finally:
+            self.fetching.release()
+
+    def look(self):
         town = self.settings.get("weather")
         if not town:
             return None
-        if time.monotonic() - self.at > 1200 or not self.at:
-            self.at = time.monotonic()
+        start = time.monotonic()
+        if start - self.at > 1200 or not self.at:
+            self.at = start
             q = urllib.parse.urlencode({"latitude": town["lat"], "longitude": town["lon"], "current": "temperature_2m,weather_code,is_day",
+                                        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max", "timezone": "auto", "forecast_days": 5,
                                         "temperature_unit": "fahrenheit" if town["f"] else "celsius"})
             try:
-                c = fetch(f"https://api.open-meteo.com/v1/forecast?{q}")["current"]
+                got = fetch(f"https://api.open-meteo.com/v1/forecast?{q}")
+                if self.settings.get("weather") != town:
+                    return self.was  # another town was picked meanwhile, which is asked about next
+                c, d = got["current"], got["daily"]
+                days = [{"date": day, "sky": self.sky(code, 1), "high": round(high), "low": round(low), "rain": rain or 0} for day, code, high, low, rain in
+                        zip(d["time"], *(d[k] for k in ("weather_code", "temperature_2m_max", "temperature_2m_min", "precipitation_probability_max"))) if None not in (code, high, low)]
                 self.was = {"town": town["name"], "temp": round(c["temperature_2m"]), "sky": self.sky(c["weather_code"], c["is_day"])}
-            except (OSError, ValueError, KeyError):
-                self.at -= 1080  # try again in two minutes, for example when the network came up late
+                self.days, self.good = days, start
+            except (OSError, ValueError, KeyError, TypeError):
+                self.at = self.at and self.at - 1080  # try again in two minutes, for example when the network came up late
+        if self.was and start - self.good > 10800:
+            self.was = None  # without internet for three hours, no temperature is better than an old one
         return self.was
 
     @staticmethod
@@ -329,7 +377,7 @@ class Extras:
         self.alerts = Alerts(self.settings, self.health, hub.demo)
         hub.extra = lambda app_id: OVERLAY.get(self.settings.get("overlay"), {}) if app_id in ("steam", "epic") else {}
         self.address = lambda: ""  # server.py knows it
-        self.demo_state = {"on": True, "level": 45, "muted": False, "out": 0}
+        self.demo_state = {"on": True, "level": 45, "muted": False, "out": 0, "weather": True, "f": True}
 
     # ---------- what belongs to one profile ----------
     def of(self, who):
@@ -381,14 +429,24 @@ class Extras:
             self.hub.home()
             self.hub.power("screen-off")
 
+    def sample(self):
+        """The weather in demo mode, until a town is picked"""
+        d, today = self.demo_state, date.today()
+        if not d["weather"]:
+            return {}
+        t = lambda f: f if d["f"] else round((f - 32) / 1.8)
+        return {"town": "Denver", "f": d["f"], "now": {"town": "Denver", "temp": t(64), "sky": "sun"},
+                "days": [{"date": str(today + timedelta(n)), "sky": sky, "high": t(high), "low": t(low), "rain": rain}
+                         for n, (sky, high, low, rain) in enumerate((("sun", 68, 45, 0), ("cloud", 63, 43, 10), ("rain", 54, 39, 70), ("snow", 36, 27, 80), ("sun", 48, 30, 5)))]}
+
     # ---------- what the screen asks for ----------
     def glance(self, full):
         """The small things around the home screen. full adds what only the control panel shows."""
         left = max(0, round((self.timer_ends - time.monotonic()) / 60)) if self.timer_ends else 0
-        out = {"sleep": left, "weather": self.weather.now()}
+        out = {"sleep": left, "weather": self.weather.last()}
         if self.hub.demo:
             d = self.demo_state
-            return {**out, "weather": out["weather"] or {"town": "Denver", "temp": 64, "sky": "sun"},
+            return {**out, "weather": out["weather"] or self.sample().get("now"),
                     "playing": {"on": d["on"], "title": "Clair de Lune", "artist": "Claude Debussy"},
                     "pads": [{"name": "Xbox Wireless Controller", "battery": 80, "charging": False}],
                     "notices": [{"id": "disk-System", "title": "Storage is almost full", "text": "System has 41 GB left of 1000 GB."}],
@@ -530,6 +588,8 @@ class Extras:
             return self.jellyfin.search(q)
         if path == "towns":
             return self.weather.towns(q)
+        if path == "forecast":
+            return self.weather.forecast() or (self.sample() if self.hub.demo else {})
         if path == "hidden":
             return (self.own.get("layout") or {}).get("hidden", [])
         if path == "games":
@@ -615,7 +675,12 @@ class Extras:
         if path == "sleep":
             return self.sleep_in(body.get("minutes", 0))
         if path == "weather":
-            self.weather.pick(body.get("town"))
+            if "f" in body:
+                self.weather.degrees(bool(body["f"]))
+                self.demo_state["f"] = bool(body["f"])
+            else:
+                self.weather.pick(body.get("town"))
+                self.demo_state["weather"] = bool(body.get("town"))
             return {"ok": True}
         if path == "media":
             if self.hub.demo:

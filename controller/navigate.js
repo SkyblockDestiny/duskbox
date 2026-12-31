@@ -81,6 +81,23 @@
     return over;
   }
   const free = c => !covered(c.el, c.r);
+  // A bar that stays put at the top or bottom of the screen while the page scrolls under it
+  function bar(el) {
+    for (; el; el = parent(el)) if (/fixed|sticky/.test(getComputedStyle(el).position)) {
+      const b = el.getBoundingClientRect();
+      if (b.width > innerWidth * .5 && b.height < innerHeight * .4 && (b.top <= 4 || b.bottom >= innerHeight - 4)) return {el, b, top: b.top <= 4};
+    }
+    return null;
+  }
+  // Only under such a bar: scrolling brings it out, so it can still be reached
+  function tucked({el, r}) {
+    const over = bar(covered(el, r));
+    if (!over || bar(el)) return false;
+    let p = parent(el);
+    while (p && p !== document.scrollingElement && !scrollsY(p)) p = parent(p);
+    return !!p && (over.top ? p.scrollTop + r.top >= over.b.bottom - 4 : p.scrollHeight - p.clientHeight - p.scrollTop >= r.bottom - over.b.top - 4);
+  }
+  const within = c => free(c) || tucked(c);
   // A frame of this same site with nothing in it isn't worth a stop
   function empty(f) { try { return f.contentDocument && !f.contentDocument.querySelector(CLICKABLE + ',video'); } catch { return false; } }
   const sameSite = f => { try { return !!f.contentDocument; } catch { return false; } };
@@ -150,7 +167,7 @@
   }
 
   // ---------- moving ----------
-  function nearest([dx, dy], from, list, good = free) {
+  function nearest([dx, dy], from, list, good = within) {
     const scored = [];
     for (const c of list) {
       if (c.el === cur) continue;
@@ -168,14 +185,17 @@
     return scored.slice(0, 80).map(s => s[1]).find(good);
   }
   // Scroll only what is meant to scroll. scrollIntoView() also shifts carousels that hide their overflow, which breaks them.
+  let bars = [], barsAt = -1e9; // asked again only now and then, as it is slow on huge pages
   function reveal(el, force) {
     let {left, right, top, bottom} = el.getBoundingClientRect();
-    for (let p = parent(el), last = getComputedStyle(el).position === 'fixed'; p && !last; p = parent(p)) {
+    if (performance.now() - barsAt > 500) { bars = [2, innerHeight - 3].map(y => bar(hit(innerWidth / 2, y))); barsAt = performance.now(); }
+    const [head, foot] = bars;
+    for (let p = parent(el), last = getComputedStyle(el).position === 'fixed' || !!bar(el); p && !last; p = parent(p)) {
       const page = p === document.scrollingElement;
       last = page || getComputedStyle(p).position === 'fixed';
       const x = page || p === force || scrollsX(p), y = page || scrollsY(p);
       if (!x && !y) continue;
-      const b = page ? {left: 0, top: 0, right: innerWidth, bottom: innerHeight} : p.getBoundingClientRect(), w = b.right - b.left, h = b.bottom - b.top;
+      const b = page ? {left: 0, top: head?.top ? head.b.bottom : 0, right: innerWidth, bottom: foot && !foot.top ? foot.b.top : innerHeight} : p.getBoundingClientRect(), w = b.right - b.left, h = b.bottom - b.top;
       const mx = Math.max(0, Math.min(w * .06, (w - right + left) / 2)), my = Math.max(0, Math.min(h * .12, (h - bottom + top) / 2));
       let dx = !x ? 0 : right > b.right - mx ? right - b.right + mx : left < b.left + mx ? left - b.left - mx : 0;
       let dy = !y || top >= b.top + my && bottom <= b.bottom - my ? 0 : bottom - top > h * .7 ? top - b.top - my : (top + bottom - b.top - b.bottom) / 2;
@@ -478,6 +498,21 @@
       return on.find(c => c.el === last) || on.sort((a, b) => far(a) - far(b))[0];
     }, 1000, c => c && select(c.el, {quiet: true}));
   }
+  // "Skip intro", or "Are you still watching?": A presses it straight away, without looking for it first
+  const OFFER = /^(skip|überspringen|saltar|omitir)( ads?)?$|skip (the )?(intro|opening|recap|credits|titles)\b|(intro|vorspann|abspann|rückblick|zusammenfassung|werbung) überspringen|(saltar|omitir) (la |el )?(intro|introducción|resumen|créditos|anuncios?)|(continue|keep|still) watching\??$|still here|weiter ?(an)?schauen|(seguir|continuar) viendo/i;
+  let offer = null, popup = false; // popup: one lies over the film
+  function offers(v) {
+    const was = offer;
+    offer = null;
+    if (v && Date.now() > controlsUntil) for (const el of deep('button,[role=button],a[href]', 1000)) {
+      const says = (el.innerText || el.getAttribute('aria-label') || '').trim();
+      if (!says || says.length > 60 || !OFFER.test(says) || !shown(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (onScreen(r) && !covered(el, r)) { offer = el; break; }
+    }
+    if (offer) { if (cur !== offer) { dim(); cur = offer; more = false; } }
+    else if (was && cur === was && v) cur = null;
+  }
   // Left and right belong to the site. Only if it does nothing with them do we skip ourselves.
   const ours = new WeakSet();
   function seek(v, dx, e) {
@@ -501,6 +536,12 @@
   }
 
   // ---------- highlight and on-screen keyboard ----------
+  // In the browser's language where we have it, otherwise in English. Short, because they have to fit on the keys
+  const WORDS = {
+    de: {Keyboard: 'Tastatur', More: 'Mehr', Hide: 'Verbergen', Show: 'Zeigen', Clear: 'Leeren', Next: 'Weiter', Letters: 'Buchstaben', Symbols: 'Zeichen', Space: 'Leertaste', Delete: 'Löschen', Done: 'Fertig'},
+    es: {Keyboard: 'Teclado', More: 'Más', Hide: 'Ocultar', Show: 'Mostrar', Clear: 'Vaciar', Next: 'Siguiente', Letters: 'Letras', Symbols: 'Símbolos', Space: 'Espacio', Delete: 'Borrar', Done: 'Listo'},
+  }[(navigator.language || '').toLowerCase().split('-')[0]] || {};
+  const say = word => WORDS[word] || word;
   let ui, ringEl, tip, board, field, keys = [], key = 0, page = 0, shift = false;
   function build() {
     const host = document.createElement('duskbox-ui');
@@ -512,7 +553,7 @@
       .ring{--w:max(4px,.5vh);position:fixed;border-radius:12px;box-shadow:0 0 0 var(--w) #fff,0 0 0 calc(var(--w)*1.8) #000b,inset 0 0 0 calc(var(--w)*.4) #0009,0 10px 34px #0009;transition:all .13s ease-out;display:none}
       .tip{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#1b2130f2;color:#fff;font-size:18px;font-weight:600;padding:10px 20px;border-radius:30px;display:none}
       .tip b{background:#ffffff38;border-radius:20px;padding:2px 9px;margin-right:8px}
-      .board{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);width:min(900px,92vw);background:#1b2130f7;border-radius:26px;padding:22px;box-shadow:0 20px 70px #000b;display:none}
+      .board{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);width:min(900px,92vw/var(--z,1));background:#1b2130f7;border-radius:26px;padding:22px;box-shadow:0 20px 70px #000b;display:none}
       .text{color:#fff;font-size:24px;min-height:52px;padding:10px 16px;background:#0005;border-radius:12px;margin-bottom:14px;overflow:hidden;white-space:pre}
       .keys{display:grid;grid-template-columns:repeat(10,1fr);gap:8px}
       .k{height:54px;border-radius:11px;background:#ffffff1f;color:#fff;font-size:21px;font-weight:600;display:grid;place-items:center}
@@ -525,10 +566,12 @@
   let above = null;
   function ring() {
     if (!ui) { if (!cur) return; build(); }
+    board.style.zoom = tip.style.zoom = Math.min(Math.max(1, innerHeight / 1080), innerHeight / 540); // readable from the couch at 4K, and whole in a small sign-in frame
+    const z = Math.min(board.style.zoom, innerWidth / 760); board.style.zoom = z; board.style.setProperty('--z', Math.min(1, z)); // the words on the keys need this much width
     const own = ui.host_, full = document.fullscreenElement, home = full && full.localName !== 'video' ? full : document.documentElement;
     if (own.parentNode !== home) { home.append(own); above = null; }
     const r = cur?.isConnected && document.activeElement?.localName !== 'iframe' && cur.getBoundingClientRect();
-    const on = r && r.width && onScreen(r) && !(player() && Date.now() > controlsUntil);
+    const on = r && r.width && onScreen(r) && !(player() && Date.now() > controlsUntil && cur !== offer && !popup);
     ringEl.style.display = on ? 'block' : 'none';
     // The browser shows these above everything else, the newest on top
     let over = full || document.documentElement;
@@ -539,7 +582,7 @@
       Object.assign(ringEl.style, {left: left + 'px', top: top + 'px', width: Math.min(r.right + 4, innerWidth - w) - left + 'px', height: Math.min(r.bottom + 4, innerHeight - w) - top + 'px'});
     }
     tip.style.display = on && !field && !hover && (isText(cur) || more) ? 'block' : 'none';
-    tip.lastChild.textContent = isText(cur) ? 'Keyboard' : 'More';
+    tip.lastChild.textContent = say(isText(cur) ? 'Keyboard' : 'More');
   }
   // Stay with it while the page scrolls
   let followUntil = 0;
@@ -548,38 +591,67 @@
     followUntil = Date.now() + 600;
     if (!going) requestAnimationFrame(function step() { ring(); if (Date.now() < followUntil) requestAnimationFrame(step); });
   }
+  let beat = 0;
   setInterval(() => {
-    if (!mark && !cur || document.hidden || !active()) return;
+    if (document.hidden || !active()) return;
+    if (++beat % 4 === 0 && !field && !trying) {
+      const film = player(), box = film && dialog();
+      popup = !!box && !inside(film, box) && shown(box);
+      if (popup) { offer = null; if (!alive(cur) || !inside(cur, box)) enter(look().list, true); }
+      else offers(film);
+    }
+    if (!mark && !cur) return;
     heal(); ring();
     const v = Date.now() < controlsUntil && Date.now() - wokeAt > 700 && player();
     if (v) wakeControls(v); // or they would hide while being used
   }, 120);
 
   const PAGES = ['1234567890qwertyuiopasdfghjkl-zxcvbnm._@', '1234567890!@#$%^&*()-_=+[]{}/\\:;"\'<>?|~`'];
-  function openBoard() {
-    const el = isText(cur) ? cur : isText(document.activeElement) ? document.activeElement : null;
+  let seen = false, behind = 0; // password shown; how many characters are right of the cursor (email fields don't tell)
+  const written = () => field.value ?? field.textContent;
+  function openBoard(el = isText(cur) ? cur : isText(document.activeElement) ? document.activeElement : null) {
     if (!el) return;
     if (!ui) build();
-    field = el; field.focus(); page = 0; shift = false; key = 10;
+    page = 0; shift = seen = false; key = 10; edit(el);
     board.style.display = 'block'; drawBoard(); ring();
   }
-  function closeBoard() { field = null; board.style.display = 'none'; ring(); }
+  function edit(el) { // start at the end of what is there already
+    field = el; field.focus(); behind = 0;
+    getSelection().modify('move', 'forward', 'documentboundary');
+  }
+  function closeBoard() { field = null; seen = false; board.style.display = 'none'; ring(); }
   function drawBoard() {
-    const chars = [...PAGES[page]].map(c => [shift ? c.toUpperCase() : c, 1]);
+    const chars = [...PAGES[page]].map(c => [shift ? c.toUpperCase() : c, 1]), v = written(), secret = field.type === 'password';
     while (chars.length % 10) chars.push(['', 1]);
-    keys = [...chars, [shift ? 'abc' : 'ABC', 2, 'shift'], [page ? 'Letters' : 'Symbols', 2, 'page'], ['Space', 2, 'space'], ['Delete', 2, 'delete'], ['Done', 2, 'done']];
+    keys = [...chars, ['◀', 2, 'left'], ['▶', 2, 'right'], ['.com', 2], secret ? [say(seen ? 'Hide' : 'Show'), 2, 'show'] : [say('Clear'), 2, 'clear'], [say('Next'), 2, 'next'],
+      [shift ? 'abc' : 'ABC', 2, 'shift'], [say(page ? 'Letters' : 'Symbols'), 2, 'page'], [say('Space'), 2, 'space'], [say('Delete'), 2, 'delete'], [say('Done'), 2, 'done']];
     key = Math.min(key, keys.length - 1);
     const box = board.querySelector('.keys'); box.textContent = '';
     keys.forEach(([label, w], i) => { const k = document.createElement('div'); k.className = 'k' + (w > 1 ? ' w' : '') + (i === key ? ' on' : ''); k.textContent = label; box.append(k); });
-    const v = field.value ?? field.textContent;
-    board.querySelector('.text').textContent = (field.type === 'password' ? '•'.repeat(v.length) : v).slice(-52) + '▏';
+    if (typeof field.selectionEnd === 'number') behind = v.length - field.selectionEnd;
+    behind = Math.max(0, Math.min(behind, v.length));
+    const text = secret && !seen ? '•'.repeat(v.length) : v, at = v.length - behind;
+    board.querySelector('.text').textContent = text.slice(Math.max(0, at - 44), at) + '▏' + text.slice(at, at + 52);
   }
   function moveBoard([dx, dy]) {
-    const chars = keys.length - 5, rows = chars / 10, last = key >= chars;
-    let row = last ? rows : Math.floor(key / 10), col = last ? (key - chars) * 2 : key % 10;
-    if (dx) { const n = last ? 5 : 10, c = last ? key - chars : col, next = (c + dx + n) % n; key = last ? chars + next : row * 10 + next; }
-    else { row = (row + dy + rows + 1) % (rows + 1); key = row === rows ? chars + Math.floor(col / 2) : row * 10 + col; }
+    const chars = keys.length - 10, small = chars / 10, rows = small + 2, wide = key >= chars;
+    let row = wide ? small + Math.floor((key - chars) / 5) : Math.floor(key / 10), col = wide ? (key - chars) % 5 * 2 : key % 10;
+    if (dx) { const step = wide ? 2 : 1; col = (col + dx * step + 10) % 10; }
+    else row = (row + dy + rows) % rows;
+    key = row < small ? row * 10 + col : chars + (row - small) * 5 + Math.floor(col / 2);
     drawBoard();
+  }
+  function slide(dx) {
+    field.focus(); getSelection().modify('move', dx > 0 ? 'forward' : 'backward', 'character');
+    behind -= dx; drawBoard();
+  }
+  // On to the next field, or the button after the last one
+  function nextField() {
+    const form = field.closest('form') || field.getRootNode(), all = [...form.querySelectorAll('input,textarea,[contenteditable=true],[contenteditable=""],button,[role=button]')].filter(el => visible(el));
+    const rest = all.slice(all.indexOf(field) + 1), text = rest.find(el => isText(el) && !el.readOnly);
+    if (text) { select(text); edit(text); key = 10; seen = false; return drawBoard(); }
+    const go = all.find(el => el.type === 'submit') || rest[0];
+    closeBoard(); if (go) select(go);
   }
   function pressKey() {
     const [label, , action] = keys[key];
@@ -587,10 +659,14 @@
     if (action === 'shift') shift = !shift;
     else if (action === 'page') page = 1 - page;
     else if (action === 'done') return closeBoard();
+    else if (action === 'next') return nextField();
+    else if (action === 'left' || action === 'right') return slide(action === 'left' ? -1 : 1);
+    else if (action === 'show') seen = !seen;
+    else if (action === 'clear') { document.execCommand('selectAll'); document.execCommand('delete'); behind = 0; }
     else if (action === 'delete') document.execCommand('delete'); // execCommand tells the page, unlike setting .value
     else if (action === 'space') document.execCommand('insertText', false, ' ');
     else if (label) document.execCommand('insertText', false, label);
-    drawBoard();
+    if (field) drawBoard();
   }
 
   // ---------- keys ----------
@@ -600,7 +676,8 @@
     if (field && !field.isConnected) closeBoard();
     if (field) {
       if (dir) { take(); return moveBoard(dir); }
-      if (e.key === 'Enter') { take(); return pressKey(); }
+      if (e.key === 'Enter') { take(); return void (e.repeat && !/delete|left|right/.test(keys[key][2]) || pressKey()); } // held: only these go on
+      if (e.key === 'PageUp' || e.key === 'PageDown') { take(); return slide(e.key === 'PageUp' ? -1 : 1); } // LB and RB move the cursor
       if (e.key === 'Escape' || e.key === 'ContextMenu') { take(); return closeBoard(); }
       return void setTimeout(() => field && drawBoard()); // typing on a real keyboard still works
     }
@@ -609,16 +686,16 @@
     if (trying && e.repeat && dir) return take(); // the row is still turning
     const v = player(), d = v && dialog();
     if (v && (!d || inside(v, d))) {
-      const browsing = Date.now() < controlsUntil, on = browsing && shown(cur);
+      const browsing = Date.now() < controlsUntil, on = (browsing || cur && cur === offer) && shown(cur);
       if (dir && dir[0] && (!browsing || slides(cur))) { if (browsing) controlsUntil = Date.now() + 5000; return seek(v, dir[0], e); }
       if (dir) { // up or down brings up the player's own buttons
         take();
-        if (!on) return browse(v);
+        if (!browsing || !on) return browse(v);
         controlsUntil = Date.now() + 5000; wakeControls(v);
         return move(dir);
       }
       if (e.key === 'Enter' && !on) { take(); return void (e.repeat || (v.paused ? v.play().catch(() => {}) : v.pause())); }
-      if (e.key === 'Enter') controlsUntil = Date.now() + 5000;
+      if (e.key === 'Enter' && browsing) controlsUntil = Date.now() + 5000;
       if (e.key === 'Escape' && browsing) { take(); controlsUntil = 0; pending++; trying = false; return ring(); }
     }
 
@@ -626,6 +703,7 @@
       if (dir[0] && (isText(cur) && cur === document.activeElement && cur.value || slides(cur))) return;
       take(); return move(dir);
     }
+    if (e.key === 'Enter' && e.repeat && isText(cur)) return take(); // still held from "Done", which must not send the form
     if (e.key === 'Enter' && cur?.isConnected && !isText(cur)) {
       take();
       if (e.repeat) return; // one press, one click
@@ -648,6 +726,7 @@
     const el = e.composedPath()[0];
     if (!active() || el === cur || !el.matches?.(CLICKABLE) || huge(el, el.getBoundingClientRect())) return;
     dim(); cur = el; more = false; lostAt = 0;
+    if (field && field !== el && isText(el)) { edit(el); drawBoard(); } // code fields that jump to the next box by themselves
     mark = {el, name: name(el), r: el.getBoundingClientRect(), url: location.href};
     ring();
   }, true);

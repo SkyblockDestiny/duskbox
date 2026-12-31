@@ -15,10 +15,18 @@ quiet="" screen=1 level=0 changing="" doing="" notes="" spinner="" awake=""
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { trap - ERR; echo "$*" >&2; exit 1; }
 warn() { echo "WARNING: $*"; notes+="  - $*"$'\n'; }   # goes by in the log, and is shown again at the end
-fetch() { curl -fsSL --connect-timeout 20 --retry 3 --speed-limit 500 --speed-time 90 "$@"; }   # gives up instead of hanging
+fetch() { curl -fsSL --connect-timeout 20 --retry 4 --retry-all-errors --speed-limit 500 --speed-time 90 "$@"; }   # gives up instead of hanging
+again() {   # tries something up to three times, for downloads that break off
+  local try
+  for try in 1 2 3; do
+    if "$@"; then return 0; fi
+    [ "$try" = 3 ] || { echo "That didn't work. Trying again soon."; sleep $((try * 10)); }
+  done
+  return 1
+}
 # Never asks anything: settings files that were changed by hand stay as they are, and it waits if Debian is updating itself
 apt_get() {
-  sudo DEBIAN_FRONTEND="${DEBIAN_FRONTEND:-readline}" APT_LISTCHANGES_FRONTEND=none apt-get -o DPkg::Lock::Timeout=600 \
+  sudo DEBIAN_FRONTEND="${DEBIAN_FRONTEND:-readline}" APT_LISTCHANGES_FRONTEND=none apt-get -o DPkg::Lock::Timeout=600 -o Acquire::Retries=5 \
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
 }
 apt_install() { apt_get install -y --no-install-recommends ${SIMULATE:+--simulate} "$@"; }
@@ -150,6 +158,24 @@ check_space() {
   left. Free some space or use a bigger drive, then run this again.
   Nothing was changed."
 }
+nvidia_card() {
+  local card
+  for card in /sys/bus/pci/devices/*; do
+    case "$(cat "$card/class" 2>/dev/null) $(cat "$card/vendor" 2>/dev/null)" in 0x03*" 0x10de") return 0 ;; esac
+  done
+  return 1
+}
+old_nvidia_card() {   # true if every NVIDIA card is from before Turing (GTX 16, RTX 20), whose numbers start at 1e02
+  local card id old=""
+  for card in "${DUSKBOX_SYS:-/sys}"/bus/pci/devices/*; do
+    case "$(cat "$card/class" 2>/dev/null) $(cat "$card/vendor" 2>/dev/null)" in 0x03*" 0x10de") ;; *) continue ;; esac
+    id=$(cat "$card/device" 2>/dev/null) || return 1
+    [[ $id =~ ^0x[0-9a-fA-F]{4}$ ]] && [ $((id)) -lt $((0x1e00)) ] || return 1
+    old=1
+  done
+  [ -n "$old" ]
+}
+secure_boot() { [ "$(od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | awk 'NR == 1 { print $5 }')" = 1 ]; }
 online() { timeout 8 bash -c ': </dev/tcp/deb.debian.org/80' 2>/dev/null; }
 wait_for_internet() {   # also used by iso/firstrun.sh. Explains how to connect until it works
   local try reply
@@ -258,8 +284,13 @@ install_media() {
   say "AirPlay"   # avahi is how iPhones and Macs find it
   apt_install uxplay gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl avahi-daemon
   say "Jellyfin, YouTube, RetroArch and FCast apps"
-  sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-  sudo flatpak install -y --noninteractive flathub org.jellyfin.JellyfinDesktop rocks.shy.VacuumTube org.libretro.RetroArch org.fcast.Receiver
+  again sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  local app
+  for app in org.jellyfin.JellyfinDesktop rocks.shy.VacuumTube org.libretro.RetroArch org.fcast.Receiver; do   # one that is missing doesn't stop the rest
+    if flatpak info "$app" >/dev/null 2>&1 || again sudo flatpak install -y --noninteractive flathub "$app"; then continue; fi
+    online || return 1
+    warn "The app ${app##*.} didn't install. Everything else still works. Run this setup again later to retry."
+  done
 }
 
 install_server() {
@@ -285,7 +316,7 @@ services:
     restart: unless-stopped
 S
   fi
-  sudo docker compose -f "$dir/compose.yaml" up -d ||
+  again sudo docker compose -f "$dir/compose.yaml" up -d ||
     warn "Jellyfin didn't start. Restart the PC and run this setup again."
 }
 # Small root-owned tools the TV may run without a password: server apps from apps.sh's list, the browser's ad blocker, drives and people, the home page, and updating these tools
@@ -323,10 +354,10 @@ install_remote() {
     grep -o 'https://[^"]*debiantrixie_amd64\.deb' | head -n1) || true
   if [ -n "$url" ]; then
     tmp=$(mktemp -d); chmod 755 "$tmp"
-    fetch -o "$tmp/sunshine.deb" "$url"
-    apt_install "$tmp/sunshine.deb"
+    if fetch -o "$tmp/sunshine.deb" "$url" && apt_install "$tmp/sunshine.deb"; then
+      systemctl --user enable app-dev.lizardbyte.app.Sunshine.service || warn "Sunshine, for playing on other devices, couldn't be set to start on its own."
+    else warn "Sunshine, for playing on other devices, didn't install. Everything else still works. Run this setup again later to retry."; fi
     rm -r "$tmp"
-    systemctl --user enable app-dev.lizardbyte.app.Sunshine.service || warn "Sunshine, for playing on other devices, couldn't be set to start on its own."
   else
     warn "Sunshine, for playing on other devices, couldn't be found and was skipped. Everything else still works."
   fi
@@ -339,7 +370,10 @@ install_ui() {
   for f in "$here"/*.{py,html,js,json,svg}; do
     name=$(basename "$f")
     case "$name" in test_*) continue ;; esac
-    install -m644 "$f" "$app/$name"
+    install -m644 "$f" "$app/$name.new"
+    # A power cut must never leave half of this one, because it is what repairs an update that was cut off
+    if [ "$name" = server.py ]; then sync "$app/$name.new"; fi
+    mv -f "$app/$name.new" "$app/$name"
     keep+="$name "
   done
   install -m755 "$here/duskbox" "$app/duskbox"   # the terminal command
@@ -392,6 +426,8 @@ X-KDE-Shortcuts=Meta+H
 S
   install -m755 "$HOME/.local/share/applications/duskbox-go.desktop" "$HOME/Desktop/"
   kwriteconfig6 --file kglobalshortcutsrc --group services --group duskbox-go.desktop --key _launch "Meta+H"
+  # Set up by hand, so there is no update left to repair. The in-app updater still needs its note until it has tried the new version
+  if [ -z "${no_root:-}" ]; then rm -f "$HOME/.local/share/duskbox-data/installing"; fi
   if systemctl --user is-active -q duskbox.service; then
     echo "The new version loads the next time the PC restarts, so open apps aren't interrupted."
   fi
@@ -492,6 +528,24 @@ ${bold}Also good to know${plain}
   - It downloads a lot. On a slow connection this can take more than an hour.
 
 S
+  if old_nvidia_card; then   # comes first, because turning Secure Boot off wouldn't help such a card
+    cat <<S
+${bold}Stop here: your NVIDIA graphics card is too old${plain}
+  Duskbox needs a GTX 16, an RTX 20 or newer. NVIDIA's driver that it installs
+  doesn't work with older cards, such as a GTX 10. The TV would probably stay
+  black, or the picture would be very slow.
+  Type n below, put a newer card in this PC, then start the setup again.
+
+S
+  elif nvidia_card && secure_boot; then
+    cat <<S
+${bold}Fix this first: Secure Boot is on${plain}
+  With it on, your NVIDIA graphics card won't work and the TV may stay black.
+  Type n below, then: sudo reboot
+  Tap Delete while the PC starts, turn Secure Boot off, save, and sign in again.
+
+S
+  fi
 }
 
 ending() {
@@ -552,7 +606,7 @@ main() {
     source "$here/nas.sh"   # for ask_password
     ask_everything
     summary
-    ask_yes "Start the setup now?" yes
+    if old_nvidia_card || { nvidia_card && secure_boot; }; then ask_yes "Start the setup anyway?" no; else ask_yes "Start the setup now?" yes; fi
     [ "$answer" = yes ] || die "
   Nothing was changed. To start later, type: bash $folder/install.sh"
     printf '\n  This PC now needs your password once, to be allowed to install things. The\n  first time, Linux may show a short standard warning. That is normal.\n\n'

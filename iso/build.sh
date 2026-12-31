@@ -9,11 +9,11 @@ work=$(mktemp -d)
 base=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
 
 echo "== Debian's installer"
-curl -fsSL -o "$work/SHA512SUMS" "$base/SHA512SUMS"
-curl -fsSL -o "$work/SHA512SUMS.sign" "$base/SHA512SUMS.sign"
+curl -fsSL --retry 4 --retry-all-errors -o "$work/SHA512SUMS" "$base/SHA512SUMS"
+curl -fsSL --retry 4 --retry-all-errors -o "$work/SHA512SUMS.sign" "$base/SHA512SUMS.sign"
 gpgv --keyring /usr/share/keyrings/debian-role-keys.gpg "$work/SHA512SUMS.sign" "$work/SHA512SUMS"
 name=$(awk '{print $2}' "$work/SHA512SUMS" | grep -E '^debian-13[0-9.]*-amd64-netinst\.iso$')
-curl -fL --retry 3 -o "$work/$name" "$base/$name"
+curl -fL --retry 4 --retry-all-errors -o "$work/$name" "$base/$name"
 (cd "$work" && grep " $name\$" SHA512SUMS | sha512sum -c)
 
 echo "== adding Duskbox"

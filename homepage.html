@@ -37,6 +37,7 @@ a:focus-visible,summary:focus-visible{outline:3px solid var(--mark);outline-offs
 .jellyfin{--tint:#6b4c9a}.immich{--tint:#1f6f8b}.homeassistant{--tint:#1c6ea4}.navidrome{--tint:#2f5fb3}.audiobookshelf{--tint:#8a5a2b}.kavita{--tint:#2c7a55}.mealie{--tint:#b0502f}
 .paperless{--tint:#2e7237}.stirlingpdf{--tint:#a53a4b}.freshrss{--tint:#a85a14}.linkding{--tint:#5856b8}.adguard{--tint:#2f7d4f}.syncthing{--tint:#0f738c}.uptimekuma{--tint:#3d7a43}
 details{margin-top:.625rem}
+.again{display:inline-block;margin-top:.75rem;padding:.75rem 1.25rem;border:1px solid var(--line);border-radius:1.125rem;background:var(--card);font-weight:650;text-decoration:none}.again:hover{border-color:var(--mark)}
 summary{cursor:pointer;padding:.9rem 1.125rem;font-weight:650;border-radius:1.125rem}
 details ol{padding:0 1.25rem 1.125rem 2.5rem}ol li{padding-left:.25rem;margin-top:.4rem}
 code{font:600 1em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
@@ -73,25 +74,81 @@ code{font:600 1em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-
 <!--apps-->
 </ul>
 <!--files-->
-<h2>Shared folders</h2>
+<h2 data-de="Geteilte Ordner" data-es="Carpetas compartidas">Shared folders</h2>
 <p class="soft">Choose your device. Sign in with the name <b>family</b>, and ask at home for the password.</p>
 <details data-for="windows"><summary>Windows</summary><ol><li>Open File Explorer.</li><li>Click the address bar at the top, type <code>\\%pc%</code> and press Enter.</li><li>If Windows doesn’t find it, check that both are on the same network.</li></ol></details>
 <details data-for="mac"><summary>Mac</summary><ol><li>In Finder, choose Go, then Connect to Server.</li><li>Type <code>smb://%host%</code> and choose Connect.</li></ol></details>
 <details data-for="iphone"><summary>iPhone and iPad</summary><ol><li>Open the Files app and tap Browse.</li><li>Tap the button with three dots, then Connect to Server.</li><li>Type <code>smb://%host%</code>, then choose Registered User.</li></ol></details>
 <details data-for="android"><summary>Android</summary><ol><li>Get a file manager that can open network folders, such as Material Files. Many phones don’t come with one.</li><li>In it, add an SMB server or network storage.</li><li>As its address, type <code>%host%</code></li></ol></details>
+<details data-for="linux"><summary>Linux</summary><ol><li>Open the file manager. In GNOME’s Files, choose Network or Other Locations.</li><li>In the address field, type <code>smb://%host%</code> and press Enter.</li></ol></details>
 <!--/files-->
 <!--remote-->
 <h2 id="phone">Control the TV</h2>
 <ul aria-labelledby="phone">
-<li><a href="http://%host%:8485/"><svg aria-hidden="true"><use href="#remote"/></svg><span><b>Phone remote</b><small>The first time, open Settings &gt; Phone remote on the TV to get a code</small></span></a></li>
+<li><a href="http://%host%:8485/"><svg aria-hidden="true"><use href="#remote"/></svg><span><b data-de="Handy als Fernbedienung" data-es="Móvil como mando">Phone remote</b><small data-de="Öffne beim ersten Mal am Fernseher Einstellungen &gt; Handy als Fernbedienung, um einen Code zu bekommen" data-es="La primera vez, abre Ajustes &gt; Móvil como mando en la tele para obtener un código">The first time, open Settings &gt; Phone remote on the TV to get a code</small></span></a></li>
 </ul>
 <!--/remote-->
 <h2>Does something not open?</h2>
-<p class="soft">These links only work at home. If an app isn’t answering, wait a minute and reload this page. If it stays like that, restart the PC from the TV.</p>
+<p class="soft">These links only work at home. If an app isn’t answering, wait a minute and look again. If it stays like that, restart the PC from the TV. The other apps keep working in the meantime.</p>
+<a class="again" href="/">Look again</a>
 </main>
 <script>
+// The page in German or Spanish, for visitors who use that. Each text is a whole piece of the page above, spaces included.
+// The names of the shared folders and the remote are in data-de and data-es instead, so they go when those are left out
+const words={
+"Duskbox at home":["Duskbox zu Hause","Duskbox en casa"],
+"What this PC has for you":["Was dieser PC für dich hat","Lo que este PC tiene para ti"],
+"Films, files and apps for every device at home.":["Filme, Dateien und Apps für alle Geräte zu Hause.","Películas, archivos y apps para todos los dispositivos de casa."],
+"Open in your browser":["Im Browser öffnen","Abrir en el navegador"],
+"Running":["Läuft","En marcha"],
+"Not answering now":["Antwortet gerade nicht","No responde ahora"],
+"Only opens on the TV":["Öffnet sich nur am Fernseher","Solo se abre en la tele"],
+"Films, shows and music":["Filme, Serien und Musik","Películas, series y música"],
+"Photos from your phones":["Fotos von euren Handys","Fotos de vuestros móviles"],
+"Lights, plugs and sensors":["Lampen, Steckdosen und Sensoren","Luces, enchufes y sensores"],
+"Your music":["Deine Musik","Tu música"],
+"Audiobooks and podcasts":["Hörbücher und Podcasts","Audiolibros y pódcasts"],
+"Books and comics":["Bücher und Comics","Libros y cómics"],
+"Recipes and shopping lists":["Rezepte und Einkaufslisten","Recetas y listas de la compra"],
+"Letters and scans":["Briefe und Scans","Cartas y documentos escaneados"],
+"Merge, split and sign PDFs":["PDFs verbinden, teilen und unterschreiben","Une, divide y firma archivos PDF"],
+"News from sites you choose":["Neues von Websites deiner Wahl","Noticias de las webs que elijas"],
+"Bookmarks":["Lesezeichen","Marcadores"],
+"Blocks ads on every device":["Blockiert Werbung auf allen Geräten","Bloquea anuncios en todos los dispositivos"],
+"Keeps folders the same everywhere":["Hält Ordner überall gleich","Mantiene las carpetas iguales en todas partes"],
+"Watches websites and devices":["Behält Websites und Geräte im Blick","Vigila webs y dispositivos"],
+"Choose your device. Sign in with the name ":["Wähle dein Gerät. Melde dich mit dem Namen ","Elige tu dispositivo. Inicia sesión con el nombre "],
+", and ask at home for the password.":[" an und frag zu Hause nach dem Passwort."," y pregunta en casa por la contraseña."],
+"Open File Explorer.":["Öffne den Explorer.","Abre el Explorador de archivos."],
+"Click the address bar at the top, type ":["Klicke oben in die Adressleiste, gib ","Haz clic en la barra de direcciones de arriba, escribe "],
+" and press Enter.":[" ein und drücke die Eingabetaste."," y pulsa Entrar."],
+"If Windows doesn’t find it, check that both are on the same network.":["Wenn Windows ihn nicht findet, prüfe, ob beide im selben Netzwerk sind.","Si Windows no lo encuentra, comprueba que los dos estén en la misma red."],
+"In Finder, choose Go, then Connect to Server.":["Wähle im Finder „Gehe zu“ und dann „Mit Server verbinden“.","En el Finder, elige Ir y luego Conectarse al servidor."],
+"Type ":["Gib ","Escribe "],
+" and choose Connect.":[" ein und wähle „Verbinden“."," y elige Conectar."],
+"iPhone and iPad":["iPhone und iPad","iPhone y iPad"],
+"Open the Files app and tap Browse.":["Öffne die App „Dateien“ und tippe auf „Durchsuchen“.","Abre la app Archivos y toca Explorar."],
+"Tap the button with three dots, then Connect to Server.":["Tippe auf die Taste mit den drei Punkten und dann auf „Mit Server verbinden“.","Toca el botón con tres puntos y luego Conectarse al servidor."],
+", then choose Registered User.":[" ein und wähle dann „Registrierter Benutzer“."," y luego elige Usuario registrado."],
+"Get a file manager that can open network folders, such as Material Files. Many phones don’t come with one.":["Hol dir einen Dateimanager, der Netzwerkordner öffnen kann, zum Beispiel Material Files. Viele Handys haben keinen dabei.","Consigue un gestor de archivos que abra carpetas de red, como Material Files. Muchos móviles no traen ninguno."],
+"In it, add an SMB server or network storage.":["Füge darin einen SMB-Server oder Netzwerkspeicher hinzu.","Añade en él un servidor SMB o un almacenamiento de red."],
+"As its address, type ":["Die Adresse dafür ist ","Como dirección, escribe "],
+"Open the file manager. In GNOME’s Files, choose Network or Other Locations.":["Öffne den Dateimanager. Wähle in „Dateien“ von GNOME „Netzwerk“ oder „Andere Orte“.","Abre el gestor de archivos. En Archivos de GNOME, elige Red u Otras ubicaciones."],
+"In the address field, type ":["Gib im Adressfeld ","En el campo de dirección, escribe "],
+"Control the TV":["Den Fernseher steuern","Controlar la tele"],
+"Does something not open?":["Öffnet sich etwas nicht?","¿Hay algo que no se abre?"],
+"These links only work at home. If an app isn’t answering, wait a minute and look again. If it stays like that, restart the PC from the TV. The other apps keep working in the meantime.":["Diese Links funktionieren nur zu Hause. Wenn eine App nicht antwortet, warte eine Minute und sieh noch einmal nach. Wenn es so bleibt, starte den PC am Fernseher neu. Die anderen Apps laufen so lange weiter.","Estos enlaces solo funcionan en casa. Si una app no responde, espera un minuto y vuelve a mirar. Si sigue igual, reinicia el PC desde la tele. Mientras tanto, las demás apps siguen funcionando."],
+"Look again":["Noch einmal nachsehen","Volver a mirar"]
+};
+const language=navigator.language.slice(0,2).toLowerCase(),column=['de','es'].indexOf(language);
+if(column>=0){
+  document.documentElement.lang=language;
+  const texts=document.createTreeWalker(document.documentElement,NodeFilter.SHOW_TEXT);
+  while(texts.nextNode()){const said=words[texts.currentNode.data];if(said)texts.currentNode.data=said[column]}
+  for(const e of document.querySelectorAll(`[data-${language}]`))e.textContent=e.dataset[language];
+}
 // Opens the steps for the device this is
-const ua=navigator.userAgent,touch=navigator.maxTouchPoints>1,is=/iPhone|iPad/.test(ua)||/Mac/.test(ua)&&touch?'iphone':/Android/.test(ua)?'android':/Windows/.test(ua)?'windows':/Mac/.test(ua)?'mac':'';
+const ua=navigator.userAgent,touch=navigator.maxTouchPoints>1,is=/iPhone|iPad/.test(ua)||/Mac/.test(ua)&&touch?'iphone':/Android/.test(ua)?'android':/Windows/.test(ua)?'windows':/Mac/.test(ua)?'mac':/Linux/.test(ua)?'linux':'';
 const mine=is&&document.querySelector(`[data-for=${is}]`);if(mine)mine.open=true;
 // What is running may have changed when someone comes back to this page later
 let away=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else if(away&&Date.now()-away>3e5)location.reload()});

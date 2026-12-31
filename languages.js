@@ -90,7 +90,7 @@ const LANGUAGE=(()=>{
     if(b?.matches('.tile'))return e.matches('.label')?flat?null:tr:ours(b)?tr:null;
     if(b?.matches('.hit')){
       const pic=b.querySelector('.pic'),film=pic&&!pic.matches('.app');
-      if(e.tagName=='B')return b.dataset.id||film||t.toLowerCase()==typing?.value?.().toLowerCase()?null:tr;
+      if(e.tagName=='B')return!b.matches('.own')&&(b.dataset.id||film||t.toLowerCase()==typing?.value?.().toLowerCase())?null:tr; // .own: one of our settings, also when typed exactly
       if(film)return few;
       return b.dataset.id&&!pic?.querySelector('svg')&&t!='Installed'?null:tr;
     }
@@ -147,7 +147,7 @@ const LANGUAGE=(()=>{
   // ---------- which language ----------
   // The region the browser was set to, if it speaks this language: 24 hours in Britain, 12 in the US
   const locale=()=>navigator.languages.find(l=>l.split('-')[0]==code.split('-')[0])||code;
-  for(const f of['toLocaleString','toLocaleTimeString','toLocaleDateString']){const real=Date.prototype[f];Date.prototype[f]=function(l,o){return real.call(this,l?.length?l:locale(),o)}}
+  for(const f of['toLocaleString','toLocaleTimeString','toLocaleDateString']){const real=Date.prototype[f];Date.prototype[f]=function(l,o){const h=o?.hour&&store('clock');return real.call(this,l?.length?l:locale(),h==12||h==24?{...o,hourCycle:h==24?'h23':'h12'}:o)}}
   const automatic=()=>{for(const l of navigator.languages)for(const c of[l,l.split('-')[0]])if(list[c])return c;return'en'};
   const file=async f=>{try{const r=await real(`languages/${f}.json`);return r.ok?await r.json():null}catch{return null}};
   let changing=Promise.resolve();
@@ -173,7 +173,7 @@ const LANGUAGE=(()=>{
   // What a part of the page said before it was translated
   const english=e=>{const out=[],seen=new Set,w=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);
     while(w.nextNode()){const n=w.currentNode,u=unit(n);if(!n.data.trim()||seen.has(u))continue;seen.add(u);const now=read(u),o=was.get(u);out.push((o?.out==now?o.en:now).replace(/[\uE000-\uE002]/g,'').trim())}return out.join(' ')};
-  return {use,english,missing,get code(){return code},get list(){return list},get name(){return list[code]}};
+  return {use,english,missing,tr,get code(){return code},get list(){return list},get name(){return list[code]}};
 })();
 
 // ---------- choosing one ----------

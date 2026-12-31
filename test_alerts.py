@@ -83,6 +83,35 @@ class AlertsTest(unittest.TestCase):
         self.assertIn("error", self.a.act("test"))
         self.assertEqual(self.ntfy.got, [])
 
+    def test_in_the_language_of_the_first_profile(self):
+        for k in alerts.KINDS:
+            self.assertLessEqual({k[1], k[2]}, set(alerts.TEXTS))
+        self.a.settings.set("language", "de")
+        self.assertEqual(self.after(0, "disk-System"), ["Der Speicher ist fast voll"])
+        self.after(WEEK, "disk-System")
+        self.a.settings.set("language", "es")
+        self.after(WEEK, "disk-System")
+        self.a.act("test")
+        self.assertEqual([(b["title"], b["message"]) for _, b in self.ntfy.got], [("Duskbox llega a tu móvil", "Esto es una prueba. Aquí te llega un aviso cuando algo necesita atención.")])
+        self.ntfy.got.clear()
+        self.a.settings.set("language", "fr")
+        self.assertEqual(self.after(60, "disk-System", "jellyfin"), ["Jellyfin isn't answering"])
+
+    def test_late_and_again_in_german(self):
+        self.a.settings.set("language", "de")
+        self.ntfy.answer = 500, {}, "{}".encode()
+        self.after(0, "disk-System")
+        self.ntfy.answer = None
+        self.ntfy.got.clear()
+        self.health.notices = []
+        self.a.step(self.now + 2 * HOUR, self.up + 2 * HOUR)
+        self.assertRegex(self.ntfy.got[0][1]["message"], r"^Der TV zeigt, welches Laufwerk es ist\. Bemerkt am \d\d\.\d\d\. um \d\d:\d\d\. Es scheint jetzt vorbei zu sein\.$")
+        self.ntfy.got.clear()
+        for days in (0, 7):
+            self.health.notices = [notice("jellyfin")]
+            self.a.step(self.now + 2 * HOUR + days * 24 * HOUR, self.up + 2 * HOUR + days * 24 * HOUR)
+        self.assertTrue(self.ntfy.got[-1][1]["message"].startswith("Noch nicht gelöst. Deine Mediathek"))
+
     def test_each_problem_once(self):
         self.assertEqual(self.after(0, "disk-System"), ["Storage is almost full"])
         for _ in range(100):
@@ -102,8 +131,25 @@ class AlertsTest(unittest.TestCase):
         self.assertEqual(self.after(60, "jellyfin"), [])
         self.after(60), self.after(600)
         self.assertEqual(self.after(60, "jellyfin"), [])  # only away for a moment
-        self.after(60), self.after(HOUR)
+        self.after(60), self.after(25 * HOUR)
         self.assertEqual(self.after(60, "jellyfin"), ["Jellyfin isn't answering"])
+
+    def test_what_comes_and_goes_is_told_once_a_day(self):
+        sent = self.after(0, "heat-cpu")
+        for _ in range(11):  # hot for a while, then two hours fine, for almost a day
+            sent += self.after(300, "heat-cpu") + self.after(60) + self.after(2 * HOUR)
+        self.assertEqual(sent, ["The PC is running very hot"])
+        self.now, self.up = self.now + 2 * HOUR, self.up + 2 * HOUR
+        self.health.notices = [notice("heat-cpu")]
+        self.a.step(self.now, self.up)
+        self.assertIn("It happened again. ", self.ntfy.got[-1][1]["message"])
+        self.assertEqual(self.ntfy.titles(), ["The PC is running very hot"])
+        self.assertEqual(self.after(600, "heat-cpu"), [])
+        self.after(60)
+        self.after(25 * HOUR)
+        self.assertEqual(self.a.settings.get("alerts-told"), {})
+        self.after(0, "closed-Films"), self.after(60), self.after(HOUR)
+        self.assertEqual(self.after(60, "closed-Films"), ["A drive is missing or broken"])  # a drive is never held back
 
     def test_a_restart_is_not_a_solution(self):
         self.after(0, "drive-X")

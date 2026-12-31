@@ -71,11 +71,20 @@ class ArgumentsTest(Patched):
     def test_only_these_actions(self):
         key = "0123456789abcdef"
         for good in (["drives"], ["add", key, "Films"], ["prepare", "Films", key], ["prepare", "Films", key, key[::-1]], ["replace", "Films", key], ["continue"], ["share"], ["password"],
-                     ["password", "sam"], ["add-person", "sam"], ["remove-person", "sam"], ["settings"]):
+                     ["password", "sam"], ["add-person", "sam"], ["remove-person", "sam"], ["settings"], ["backup"]):
             self.assertTrue(callable(tool.understand(good)), good)
         for bad in ([], [""], ["work"], ["format", key], ["drives", "x"], ["add", key], ["add", "Films", key], ["prepare", "Films"], ["prepare", "Films", key, key, key], ["prepare", "Films", "/dev/sda"], ["prepare", "Films", key + "\n"],
-                    ["prepare", "Films", key.upper()], ["prepare", "Films", "--force"], ["prepare", "--force", key], ["share", "secret123"], ["password", "sam", "secret123"], ["continue", key], ["--help"]):
+                    ["prepare", "Films", key.upper()], ["prepare", "Films", "--force"], ["prepare", "--force", key], ["share", "secret123"], ["password", "sam", "secret123"], ["continue", key], ["--help"], ["backup", ""], ["backup", "now"], ["backup", key], ["backup", "duskbox-backup.service"], ["backup", "--force"]):
             self.no(tool.understand, bad)
+
+    def test_back_up_now(self):
+        self.assertIn("aren't set up", self.no(tool.backup_now))
+        self.assertEqual(self.ran, [])
+        unit = self.dir / "etc/systemd/system/duskbox-backup.service"
+        unit.parent.mkdir(parents=True)
+        unit.touch()
+        tool.understand(["backup"])()
+        self.assertEqual([cmd for cmd, _ in self.ran], [("systemctl", "start", "--no-block", "duskbox-backup.service")])
 
     def test_odd_names(self):
         key = "0123456789abcdef"
@@ -434,6 +443,39 @@ class TvTest(unittest.TestCase):
         self.assertTrue(got["on"] and got["mine"][0]["failing"])
         self.answer = said(0, "nonsense")
         self.assertIn("error", self.s.look())
+
+    def test_a_drive_that_can_only_be_read(self):
+        mine = [{"name": n, "models": [], "open": o} for n, o in (("Films", True), ("Photos", True), ("Old", False))]
+        self.answer = said(0, json.dumps({"found": [], "mine": mine, "unfinished": ""}))
+        flags = lambda f: mock.Mock(f_flag=os.ST_RDONLY if f.name != "Photos" else 0)
+        with mock.patch.object(storage, "failing_drives", lambda d: []), mock.patch.object(storage, "disks", lambda: []), mock.patch.object(storage, "quiet", lambda *a: ""), mock.patch.object(storage.os, "statvfs", flags):
+            self.assertEqual([d["readonly"] for d in self.s.look()["mine"]], [True, False, False])
+        self.assertFalse(storage.only_read("/nonexistent"))
+
+    def test_backups(self):
+        with mock.patch.object(storage, "backup", lambda: None):
+            self.assertIsNone(self.s.backup())
+        for state, running in (("activating", True), ("inactive", False), ("failed", False), ("", False)):
+            with mock.patch.object(storage, "backup", lambda: {"to": "Backup", "ok": True}), mock.patch.object(storage, "quiet", lambda *a: state):
+                self.assertEqual(self.s.backup(), {"to": "Backup", "ok": True, "running": running})
+        demo = storage.Storage(demo=True).look()["backup"]
+        self.assertEqual(set(demo), {"to", "ok", "message", "last", "since", "damaged", "running"})
+
+    def test_back_up_now(self):
+        self.assertEqual(self.s.act("backup", {"name": "x", "drive": "y"}), {"ok": True})
+        self.assertEqual(self.calls[-1][0], ["sudo", "-n", storage.TOOL, "backup"])
+        self.assertEqual(self.s.status()["state"], "done")
+        for err, want in ((tool.__doc__, "installer again"), ("Backups aren't set up on this PC yet.", "aren't set up")):  # the first is an older tool
+            self.answer = said(2, err=err + "\n")
+            self.s.act("backup", {})
+            self.assertEqual(self.s.status()["state"], "failed")
+            self.assertIn(want, self.s.status()["message"])
+        s = storage.Storage(demo=True)
+        s.demo["backup"]["last"] = 0
+        with mock.patch.object(storage.time, "sleep", lambda n: None):
+            s.act("backup", {})
+        self.assertEqual((s.status()["state"], s.look()["backup"]["running"]), ("done", False))
+        self.assertTrue(s.look()["backup"]["last"])
 
     def test_a_copy_that_stopped(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(storage, "REPORT", Path(d) / "mirror.json"):

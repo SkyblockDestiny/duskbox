@@ -5,15 +5,44 @@
   server.py home     go to the home screen (for a keyboard shortcut)
   server.py --demo   run on any computer without opening anything
 """
-import json, os, re, secrets, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
+import http.client, json, os, re, secrets, shutil, signal, socket, subprocess, sys, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+
+def whole(source, to):
+    """Copies a file so that a power cut leaves either the old one or the new one, never half of it"""
+    new = f"{to}.new"
+    shutil.copy2(source, new)
+    with open(new, "rb+") as f:
+        os.fsync(f.fileno())
+    os.replace(new, to)
+    return to
+
+
+def mend(here, data):
+    """After a power cut halfway through an update, old and new files are mixed and may not even start. Puts the whole old version back"""
+    try:
+        if Path((data / "installing").read_text()) != here or not (data / "previous/server.py").exists():
+            return False
+        shutil.copytree(data / "previous", here, copy_function=whole, dirs_exist_ok=True)
+        os.sync()
+        (data / "installing").unlink()
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+# Before the other files are read, because those may be the ones that don't fit together
+if __name__ == "__main__" and len(sys.argv) == 1 and mend(
+        Path(__file__).resolve().parent, Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "duskbox-data"):
+    os.execv(sys.executable, sys.orig_argv)
 
 import bus
 from extras import Extras, Settings, quiet
 from profiles import Profiles
 from remote import Remote
-from system import DATA, disks, log, temps
+from system import DATA, disks, FULL, full, log, temps
 
 HERE = Path(__file__).resolve().parent
 PORT = int(os.environ.get("DUSKBOX_PORT", 8484))
@@ -31,7 +60,7 @@ def load_apps():
             return {a["id"]: a for a in apps if a["name"]}
         except FileNotFoundError:
             continue
-        except (ValueError, KeyError, TypeError, AttributeError, re.error) as err:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, re.error) as err:
             log(f"{path} has a mistake, using the default apps: {err!r}")
     raise SystemExit("apps.json not found")
 
@@ -171,7 +200,7 @@ class Hub:
     """lock guards the state and is only ever held briefly. Anything slow, above all talking to KWin, happens outside it."""
 
     def __init__(self, apps, demo=False):
-        self.apps, self.demo = apps, demo
+        self.demo = demo
         self.lock = threading.RLock()
         self.running = {}  # id -> Popen
         self.started, self.seen = {}, {}  # id -> when it was started, and when it last had a window
@@ -179,7 +208,7 @@ class Hub:
         self.front = self.last = None
         self.home_pid = 0
         self.error = ""
-        self.screen_off = False
+        self.screen_off, self.dpms = False, threading.Lock()
         self.turn, self.wanted = threading.Lock(), None
         self.windows, self.home_at = None, None  # [(pid, class)], or None if KWin isn't telling us; when home became the active window
         self.gaming = False  # a game that an app such as the Epic launcher started is the active window
@@ -188,6 +217,22 @@ class Hub:
         self.extra, self.given = lambda app_id: {}, {}  # what to add to a program's environment, and what the running ones got
         self.nudge = threading.Event()
         self.changed = lambda: None  # tells the controller thread to look at pad_mode again
+        self.apps = apps
+
+    @property
+    def apps(self):
+        return self.known
+
+    @apps.setter
+    def apps(self, apps):
+        """An app can be removed while it is still open. Everything else here counts on open apps being known"""
+        with self.lock:
+            for i in [i for i in self.running if i not in apps]:
+                self.signal(i, signal.SIGKILL)
+                for kept in (self.running, self.started, self.seen, self.closing, self.later, self.given):
+                    kept.pop(i, None)
+            self.front, self.last = (i if i in apps else None for i in (self.front, self.last))
+            self.known = apps
 
     def pad_mode(self):
         front = self.front  # it can change between two looks
@@ -208,12 +253,24 @@ class Hub:
         return mine(pids if pids is not None else {proc.pid} if proc else ()) or (mine(self.pids(app_id)) if pids is None else [])
 
     def spawn(self, cmd, env=None):
-        DATA.mkdir(parents=True, exist_ok=True)
-        with open(DATA / "apps.log", "ab") as out:
-            if out.tell() > 10_000_000:  # programs keep appending to it, which still works after this
-                out.truncate(0)
+        try:
+            DATA.mkdir(parents=True, exist_ok=True)
+            out = open(DATA / "apps.log", "ab")
+        except OSError as err:  # a full disk shouldn't stop anyone from opening an app
+            log(f"no log for apps: {err}")
+            out = open(os.devnull, "ab")
+        with out:
             return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
                                     start_new_session=True, cwd=Path.home(), env={**os.environ, **env} if env else None)
+
+    @staticmethod
+    def trim_log():
+        """Programs that run for weeks can write a lot. They keep appending, which still works after this"""
+        try:
+            if (DATA / "apps.log").stat().st_size > 10_000_000:
+                os.truncate(DATA / "apps.log", 0)
+        except OSError:
+            pass
 
     def helper(self, cmd):
         """Run something short, such as "steam -shutdown", and forget about it"""
@@ -305,7 +362,8 @@ class Hub:
                     self.changed()
                     return told
                 now, proc, pids = time.monotonic(), self.running.get(app_id), self.pids(app_id)
-                if proc and "url" in app and proc.poll() is not None:  # Chrome has gone but left something behind
+                # Chrome has gone but left something behind, or it is stuck without a window
+                if proc and "url" in app and (proc.poll() is not None or self.own(app_id, pids) == [] and now - self.started.get(app_id, now) > 20):
                     self.signal(app_id, signal.SIGKILL)
                     pids = set()
                 own = self.own(app_id, pids) if proc else []
@@ -331,7 +389,7 @@ class Hub:
                         self.seen.pop(app_id, None)
                 except (OSError, KeyError) as err:
                     log(f"{app_id}: {err!r}")
-                    return {"error": f"{app['name']} isn't installed."}
+                    return {"error": FULL if full(err) else f"{app['name']} isn't installed."}
                 self.front = app_id
             plan = self.plan_front()
         self.changed()
@@ -460,19 +518,25 @@ class Hub:
                     continue
                 code, reopen = proc.poll(), self.closing.pop(app_id, None)
                 del self.running[app_id]
-                self.seen.pop(app_id, None)
+                seen, app = self.seen.pop(app_id, None), self.apps[app_id]
                 if self.front != app_id:
                     continue
                 if reopen:
                     again = app_id
                     continue
                 leave = True
-                if code and code > 0 and reopen is None:
-                    self.error = f"{self.apps[app_id]['name']} stopped unexpectedly."
+                if reopen is not None or code in (-signal.SIGHUP, -signal.SIGINT, -signal.SIGTERM):  # it was asked to stop
+                    continue
+                if code:
+                    self.error = f"{app['name']} stopped unexpectedly."
+                elif seen is None and self.windows is not None and "url" not in app and not app.get("patient"):
+                    self.error = f"{app['name']} closed before it opened. Try again, or restart the PC if it keeps happening."
             if self.front and not again:
                 leave = leave or self.strayed(now)
-        if again and "error" in self.open(again, self.later.pop(again, "")):
-            leave = True
+        if again:
+            told = self.open(again, self.later.pop(again, ""))
+            if "error" in told:
+                self.error, leave = told["error"], True
         if leave:
             self.home()
         if self.guard:
@@ -484,6 +548,7 @@ class Hub:
             self.nudge.clear()
             try:
                 self.check()
+                self.trim_log()
             except Exception as err:
                 log(f"check failed: {err!r}")
                 time.sleep(1)
@@ -492,7 +557,11 @@ class Hub:
     def screen(self, on):
         self.screen_off = not on
         self.changed()
-        threading.Thread(target=quiet, args=("kscreen-doctor", "--dpms", "on" if on else "off"), daemon=True).start()
+        threading.Thread(target=self.switch, daemon=True).start()
+
+    def switch(self):
+        with self.dpms:  # one at a time, and always to what is wanted last, so waking the TV at once can't leave it dark
+            quiet("kscreen-doctor", "--dpms", "off" if self.screen_off else "on")
 
     def power(self, action):
         if self.guard and self.guard.limited and action != "screen-off":
@@ -592,7 +661,7 @@ class Stats:
         try:
             with urllib.request.urlopen("http://127.0.0.1:8096/health", timeout=1) as r:
                 return r.status == 200
-        except OSError:
+        except (OSError, http.client.HTTPException):  # the second is half an answer, while it starts
             return False
 
 
@@ -625,6 +694,8 @@ def make_handler(hub, stats, port, extras, remote):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 60  # for connections that Chrome opens but never uses
+
         def log_message(self, *a):
             pass
 
@@ -633,9 +704,30 @@ def make_handler(hub, stats, port, extras, remote):
             origin = self.headers.get("Origin")
             if self.headers.get("Host") not in hosts or (origin and origin.removeprefix("http://") not in hosts):
                 return False
+            # Chrome says so itself when a website puts one of our addresses in its page
+            if self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site") and not self.path.startswith("/controller/"):
+                return False
             return self.command == "GET" or self.headers.get("X-Duskbox") == "1"
 
+        def safely(self, work):
+            """Every question gets an answer, also when something breaks"""
+            self.answered = False
+            try:
+                work()
+            except Exception as err:
+                if self.answered:  # the page was closed or reloaded meanwhile
+                    return
+                log(f"{self.command} {self.path.split('?')[0]}: {err!r}")
+                self.reply({"error": FULL if full(err) else "Something went wrong. Try again."}, 500)
+
+        def do_GET(self):
+            self.safely(self.get)
+
+        def do_POST(self):
+            self.safely(self.post)
+
         def reply(self, body, code=200, kind="application/json"):
+            self.answered = True
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(code)
             self.send_header("Content-Type", kind)
@@ -644,7 +736,7 @@ def make_handler(hub, stats, port, extras, remote):
             self.end_headers()
             self.wfile.write(data)
 
-        def do_GET(self):
+        def get(self):
             if not self.allowed():
                 return self.reply({"error": "forbidden"}, 403)
             page = self.path.split("?")[0]
@@ -673,7 +765,7 @@ def make_handler(hub, stats, port, extras, remote):
                     return self.reply(got)
             self.reply({"error": "not found"}, 404)
 
-        def do_POST(self):
+        def post(self):
             if not self.allowed():
                 return self.reply({"error": "forbidden"}, 403)
             try:

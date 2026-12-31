@@ -435,9 +435,14 @@ class CommandTest(RemoteCase):
         self.p.do("scroll", 10**9)
         self.assertEqual(self.pressed, [("rel", "REL_X", 12), ("rel", "REL_Y", -7), ("rel", "REL_X", 3000), ("rel", "REL_Y", -3000), ("rel", "REL_WHEEL", 30)])
 
+    def test_two_finger_scrolling(self):
+        self.p.do("glide", [0, 35]), self.p.do("glide", [-20, 0]), self.p.do("glide", [10**9, -10**9]), self.p.do("glide", [0, 0])
+        self.assertEqual(self.pressed, [("rel", "REL_WHEEL_HI_RES", 35), ("rel", "REL_HWHEEL_HI_RES", -20), ("rel", "REL_HWHEEL_HI_RES", 3600), ("rel", "REL_WHEEL_HI_RES", -3600)])
+        self.assertEqual(self.p.ask("/do", {"do": "glide", "value": "x"})[0], 400)
+
     def test_every_key_exists_on_the_virtual_keyboard(self):
         source = (server.HERE / "pad.py").read_text().split("evdev.UInput(")[1]
-        for key in {*remote.KEYS.values(), "KEY_BACK", "KEY_LEFTSHIFT", "KEY_BACKSPACE", "REL_WHEEL"} - {"KEY_" + k for k in pad.PLAIN.values()}:
+        for key in {*remote.KEYS.values(), "KEY_BACK", "KEY_LEFTSHIFT", "KEY_BACKSPACE", "REL_WHEEL", "REL_WHEEL_HI_RES", "REL_HWHEEL_HI_RES"} - {"KEY_" + k for k in pad.PLAIN.values()}:
             self.assertIn(key, source)
 
     def test_out_of_reach(self):
@@ -497,10 +502,14 @@ class CommandTest(RemoteCase):
     def test_play_without_a_known_player(self):
         with mock.patch.object(self.x, "glance", return_value={"playing": None, "volume": None, "sleep": 0}):
             self.p.ask("/state")
-            self.assertEqual(self.p.do("media", "play-pause"), {"error": "Nothing is playing."})
+            for what in ("play-pause", "next", "previous"):
+                self.assertEqual(self.p.do("media", what), {"error": "Nothing is playing."})
             self.hub.front = "netflix"
             self.assertEqual(self.p.do("media", "play-pause"), {"ok": True})
+            self.assertEqual(self.p.do("media", "next"), {"error": "Nothing is playing."})
         self.assertEqual(self.keys(), ["KEY_SPACE"])
+        self.r.fresh = 0  # music that has started since the phone last looked
+        self.assertEqual(self.p.do("media", "next"), {"ok": True})
 
     def test_the_first_press_in_the_dark_only_wakes(self):
         self.hub.screen_off = True
@@ -537,6 +546,37 @@ class CommandTest(RemoteCase):
         self.assertEqual(self.p.do("volume", "up"), {"level": 50, "muted": False})
         self.assertEqual(self.p.ask("/state")[1]["volume"]["level"], 50)
         self.assertEqual(set(self.p.ask("/apps")[1][0]), {"id", "name", "bg", "fg"})
+
+    def test_pages_of_the_tv_are_not_offered(self):
+        ids = {a["id"] for a in self.p.ask("/apps")[1]}
+        self.assertLessEqual({"netflix", "steam", "desktop"}, ids)
+        for page in ("store", "allgames"):
+            self.assertIn(page, self.hub.apps)
+            self.assertNotIn(page, ids)
+
+    def test_a_code_the_other_device_asks_for(self):
+        got = self.p.do("open", "airplay")
+        self.assertRegex(got["pin"], r"^\d{4}$")
+        self.assertIn("Screen Mirroring", got["tip"])
+
+    def test_the_list_of_apps_follows_the_profile(self):
+        """And a kids profile opens from the phone only what its home screen shows"""
+        everything = self.p.ask("/state")[1]["list"]
+        self.assertEqual(self.p.ask("/state")[1]["list"], everything)
+        with self.x.profiles.change() as data:
+            data["list"].append({"id": "k1", "name": "Mia", "kid": True, "apps": ["netflix"], "minutes": 0})
+            data["now"] = "k1"
+        self.assertTrue(self.x.profiles.limited)
+        self.assertNotEqual(self.p.ask("/state")[1]["list"], everything)
+        self.assertEqual([a["id"] for a in self.p.ask("/apps")[1]], ["netflix"])
+        shown = {a["id"] for a in self.x.apps()}
+        for app in self.hub.apps:
+            alone, batch = self.p.do("open", app), self.p.ask("/do", [{"do": "open", "value": app}])[1][0]
+            self.assertEqual(("error" in alone, "error" in batch), (app not in shown,) * 2, app)
+        with self.x.profiles.change() as data:
+            data["locked"] = True  # nobody has been chosen yet
+        self.assertEqual(self.p.ask("/apps")[1], [])
+        self.assertEqual(self.p.do("open", "netflix"), {"error": "Choose who's watching on the TV first."})
 
     def test_looking_is_cheap(self):
         with mock.patch.object(self.x, "glance", wraps=self.x.glance) as glance:
@@ -661,6 +701,27 @@ class ScriptTest(unittest.TestCase):
         got = self.node(self.TYPING + f"console.log(JSON.stringify({json.dumps(list(cases))}.map(t=>{{const p=plain(t);return [p.text,Object.fromEntries(p.odd)]}})))")
         for (text, want), have in zip(cases.items(), got):
             self.assertEqual(tuple(have), want, text)
+
+
+class Words(unittest.TestCase):
+    """The page in German and Spanish"""
+    TABLE = json.loads(re.search(r"const WORDS=(\{.*?\n?\});\n", SCRIPT, re.S)[1])
+
+    def test_every_error_text_is_translated(self):
+        code = (server.HERE / "remote.py").read_text()
+        sent = re.findall(r'"error": "([^"]+)"', code)
+        self.assertGreater(len(sent), 5)
+        self.assertEqual([s for s in sent if s not in self.TABLE and not re.fullmatch("line|pair|off|busy|too big", s)], [])  # the rest are codes, which the page never shows
+        self.assertEqual(re.findall(r'"error": f"([^"]+)"', code), ["The remote couldn't start: {err.strerror}"])  # only the TV's own settings show this one
+
+    def test_the_page_is_translated(self):
+        body = re.sub(r"<(style|script)>.*?</\1>", "", PAGE, flags=re.S)
+        texts = {t.strip() for t in re.findall(r">([^<>]+)<", body)} | set(re.findall(r'(?:aria-label|placeholder)="([^"]+)"', body))
+        self.assertEqual(sorted(t for t in texts if re.search("[a-z]{2}", t) and t not in self.TABLE and t != "Duskbox"), [])
+        self.assertEqual([t for q, t in re.findall(r"""\btr\((['"])(.*?)\1[,)]""", SCRIPT) if t not in self.TABLE], [])
+        for text, both in self.TABLE.items():
+            self.assertEqual([w.count("{}") for w in both], [text.count("{}")] * 2, text)
+            self.assertTrue(all(both), text)
 
 
 if __name__ == "__main__":

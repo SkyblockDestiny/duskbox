@@ -1,7 +1,7 @@
 // The screensaver: slow drifting hills under a changing sky, or your own photos.
 // Everything is drawn once and then only moved by the graphics card, so it costs next to nothing while it runs.
 const ambient=(()=>{
-  const MOODS=['Dusk','Night','Aurora','Lagoon'],STAY=110e3,box=()=>$('#ambient');
+  const MOODS=['Dusk','Night','Aurora','Lagoon','Desert','Forest','Plum'],STAY=110e3,box=()=>$('#ambient');
   let timer,at=0,now=null,shown=0;
   // One layer of hills whose right edge continues at its left edge, so it can scroll forever
   function hills(col,seed,rough,W,H){
