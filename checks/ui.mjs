@@ -29,7 +29,7 @@ function check(good, text, on = '') {
   checks++;
   if (good) return true;
   const where = [part, on, size].filter((w, i, a) => w && a.indexOf(w) == i).join(', ');if (!known(text)) failed++;
-  if (!problems.has(text)) problems.set(text, new Set());
+  if (!problems.has(text)) {problems.set(text, new Set());console.log(`  ? ${text} (${where})`)} // at once, in case the run never reaches its end
   problems.get(text).add(where);
   return false;
 }
