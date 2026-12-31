@@ -614,6 +614,10 @@ class Extras:
             return self.recover.status()
         if path == "storage":
             return self.storage.look()
+        if path == "backup-choices":
+            return self.storage.choices()
+        if path == "backup-days":
+            return self.storage.days()
         if path == "storage-status":
             return self.storage.status()
         if path == "store":

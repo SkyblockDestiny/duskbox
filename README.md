@@ -43,7 +43,7 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 |---|---|
 | **File sharing** | Shared and private folders for Windows, Mac, iPhone and Android, and Time Machine for Macs |
 | **Safe storage** | Mirrored drives, repair when one breaks, and hourly snapshots. Get deleted files back from the TV, with the controller |
-| **Backups** | An encrypted copy every night on another drive or computer, a page on the TV that says how the last one went, and a warning if one fails. Game saves are in it too, never whole games |
+| **Backups** | An encrypted copy every night on another drive or computer, set up and brought back from the TV, and a warning if one fails. Game saves are in it too, never whole games |
 | **Home page** | One page for every phone and computer at home, with Jellyfin, your server apps and how to open the shared folders |
 | **Server apps** | Immich for phone photos, Home Assistant, AdGuard Home, Paperless-ngx, Kavita, Mealie and more, installed from the TV |
 | **Phone alerts** | A failing drive, a backup that stopped or overheating reaches your phone through the free ntfy app. Off until you turn it on, and messages never contain names, files or addresses |

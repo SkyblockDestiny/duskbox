@@ -11,6 +11,10 @@ The TV runs it as root without a password, so any program of the owner can too. 
   remove-person PERSON      takes a login away. The files stay
   settings                  writes the sharing settings again
   backup                    starts the nightly backup now, if backups are set up
+  backup-choices            the drives that backups could go to, as JSON
+  backup-setup NAME yes|no yes|no NAME,NAME|-   turns nightly backups on: to which drive, all of Media, game saves, which other drives (key on stdin)
+  backup-days               the backups there are, as JSON
+  backup-restore ID PART    puts files from one of them in a new folder in the home folder
 ID comes from the list, never a device name. A drive that isn't completely blank is never prepared, and nothing can change that."""
 import ctypes, fcntl, grp, hashlib, json, os, pwd, re, stat, subprocess, sys, tempfile, time
 from contextlib import contextmanager
@@ -22,10 +26,13 @@ ETC, PROC, SYS = Path("/etc"), Path("/proc"), Path("/sys/class/block")
 PRIVATE = Path("/run/duskbox-storage")    # only root can enter it
 REPORT = Path("/run/duskbox/mirror.json")  # how far a replacement is. Everyone may read it
 JOB = Path("/var/lib/duskbox/mirror.json")  # the replacement that is under way, so that it can go on after a power cut
-UNIT = "duskbox-mirror"
+UNIT, RESTORE = "duskbox-mirror", "duskbox-restore"
+BACKUP = Path("/usr/local/sbin/duskbox-backup")
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,15}")
 PERSON = re.compile(r"[a-z][a-z0-9]{1,15}")
 ID = re.compile(r"[0-9a-f]{16}")
+YES, NAMES = re.compile(r"yes|no"), re.compile(rf"-|{NAME.pattern}(,{NAME.pattern}){{0,30}}")
+DAY, PIECE = re.compile(r"[0-9a-f]{64}"), re.compile(rf"all|Shared|People|Media|Photos|Drives/{NAME.pattern}")
 UUID = re.compile(r"[0-9A-Fa-f][0-9A-Fa-f-]{3,35}")
 DISK = re.compile(r"/dev/(sd[a-z]+|nvme\d+n\d+|mmcblk\d+|vd[a-z]+|loop\d+)", re.A)  # loop: only checks/drives.sh, because lsblk doesn't call those disks
 PART = re.compile(DISK.pattern + r"p?\d*", re.A)
@@ -699,10 +706,45 @@ def backup_now():
     run("systemctl", "start", "--no-block", "duskbox-backup.service")
 
 
+def backup_tool(*args, stdin=None, timeout=300):
+    """backup.sh as the installer put it there, never the copy in the home folder. It stops with 3 when it refuses, and says why"""
+    if not BACKUP.is_file():
+        raise No("The TV isn't allowed to do this yet. Run the installer again.")
+    r = run(BACKUP, *args, ok=(0, 3), stdin=stdin, timeout=timeout)
+    if r.returncode == 3:
+        raise No((r.stderr.strip().splitlines() or ["That didn't work."])[-1])
+    return r.stdout
+
+
+def backup_choices():
+    print(json.dumps(json.loads(backup_tool("tv-choices", owner.pw_name))))
+
+
+def backup_setup(drive, media, games, others):
+    word = ask()
+    backup_tool("tv-setup", owner.pw_name, drive, media, games, *(others.split(",") if others != "-" else ()), stdin=word + "\n", timeout=3000)
+
+
+def backup_days():
+    if not (ETC / "duskbox-backup/config").is_file():
+        raise No("Backups aren't set up on this PC yet.")
+    print(json.dumps([{k: d[k] for k in ("id", "time", "parts")} for d in json.loads(backup_tool("tv-days"))]))
+
+
+def backup_restore(day, part):
+    """Goes on by itself, because it can take hours. How it goes is in /run/duskbox/restore.json"""
+    if not (ETC / "duskbox-backup/config").is_file():
+        raise No("Backups aren't set up on this PC yet.")
+    if run("systemctl", "is-active", RESTORE, ok=()).stdout.strip() in ("active", "activating"):
+        raise No("Files are being brought back already. Wait until that is done.")
+    (REPORT.parent / "restore.json").unlink(missing_ok=True)
+    run("systemd-run", "--quiet", "--collect", f"--unit={RESTORE}", "--description=Duskbox brings files back from a backup", "--property=Nice=10", BACKUP, "tv-restore", day, part)
+
+
 # ---------- what may be asked ----------
 ACTIONS = {"drives": (lambda: print(json.dumps(report())),), "add": (add, ID, NAME), "prepare": (prepare, NAME, ID), "replace": (replace, NAME, ID), "continue": (go_on,),
            "share": (turn_on,), "password": (password,), "add-person": (add_person, PERSON), "remove-person": (remove_person, PERSON), "settings": (lambda: (ready(), settings()),),
-           "backup": (backup_now,)}
+           "backup": (backup_now,), "backup-choices": (backup_choices,), "backup-setup": (backup_setup, NAME, YES, YES, NAMES), "backup-days": (backup_days,), "backup-restore": (backup_restore, DAY, PIECE)}
 MORE = {"prepare": ID, "password": PERSON}  # one more argument, which may be left out
 
 

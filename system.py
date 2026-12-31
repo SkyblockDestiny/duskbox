@@ -270,7 +270,7 @@ class Health:
             if b and not b["ok"]:
                 out.append({"id": "backup", "title": "The last backup didn't work", "text": b["message"]})
             elif b and time.time() - max(b["last"], b["since"]) > 3 * 86400:
-                out.append({"id": "backup", "title": "No new backup for 3 days", "text": f"Check that {b['to']} is connected, then run: bash backup.sh now"})
+                out.append({"id": "backup", "title": "No new backup for 3 days", "text": f"Check that {b['to']} is connected, then choose Back up now under Settings > File sharing > Drives and people > Backups."})
             # The page asks for news every few seconds, except while the screensaver is on
             told = self.updates and self.updates.news(now, unused=now - self.asked > 180)
             if told:

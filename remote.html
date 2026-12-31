@@ -230,8 +230,23 @@ const WORDS={
 "Nothing is playing.":["Es läuft nichts.","No se está reproduciendo nada."],
 "Unknown command.":["Unbekannter Befehl.","Orden desconocida."],
 "Use the address shown on the TV.":["Nimm die Adresse, die auf dem Fernseher steht.","Usa la dirección que aparece en la tele."],
-"Reload this page.":["Lade diese Seite neu.","Vuelve a cargar esta página."]};
+"Reload this page.":["Lade diese Seite neu.","Vuelve a cargar esta página."],
+"That app isn't set up.":["Diese App ist nicht eingerichtet.","Esa app no está configurada."],
+"Open that on the TV.":["Öffne das am TV.","Ábrelo en la tele."],
+"{} is still open. Close it first.":["{} ist noch offen. Schließ es zuerst.","{} sigue abierto. Ciérralo primero."],
+"{} isn't installed.":["{} ist nicht installiert.","{} no está instalado."],
+"Choose who's watching on the TV first.":["Wähle zuerst am TV aus, wer schaut.","Elige antes en la tele quién está viendo."],
+"It's bedtime.":["Es ist Schlafenszeit.","Es hora de dormir."],
+"Time is up for today.":["Die Zeit für heute ist um.","Se acabó el tiempo por hoy."],
+"The system drive is full. Delete something you don't need, then try again.":["Das Systemlaufwerk ist voll. Lösche etwas, das du nicht brauchst, und versuch es noch einmal.","La unidad del sistema está llena. Borra algo que no necesites y prueba de nuevo."],
+"{} is taking very long to open. Try again in a moment.":["{} braucht sehr lange zum Öffnen. Versuch es gleich noch einmal.","{} está tardando mucho en abrirse. Prueba de nuevo en un momento."],
+"{} stopped unexpectedly.":["{} wurde unerwartet beendet.","{} se ha cerrado inesperadamente."],
+"{} closed before it opened. Try again, or restart the PC if it keeps happening.":["{} hat sich vor dem Öffnen wieder geschlossen. Versuch es noch einmal, oder starte den PC neu, wenn das öfter passiert.","{} se cerró antes de abrirse. Prueba de nuevo o reinicia el PC si sigue pasando."],
+"No sound output found.":["Keine Tonausgabe gefunden.","No hay ninguna salida de sonido."],
+"On your iPhone, iPad or Mac, open Screen Mirroring, choose Duskbox and enter this code:":["Öffne auf deinem iPhone, iPad oder Mac die Bildschirmsynchronisierung, wähle Duskbox und gib diesen Code ein:","En tu iPhone, iPad o Mac, abre Duplicar pantalla, elige Duskbox y escribe este código:"]};
 const tongue=['de','es'].indexOf((navigator.language||'').slice(0,2).toLowerCase()),tr=(s,...a)=>(Object.hasOwn(WORDS,s)&&WORDS[s][tongue]||s||'').replace(/\{\}/g,()=>a.shift());
+// Some of the TV's messages start with the name of an app
+const trTV=s=>{const k=!Object.hasOwn(WORDS,s)&&Object.keys(WORDS).find(k=>k.startsWith('{} ')&&s?.endsWith(k.slice(2)));return k?tr(k,s.slice(0,2-k.length)):tr(s)};
 if(tongue>=0){
   document.documentElement.lang=['de','es'][tongue];document.title=tr(document.title);
   for(const e of document.querySelectorAll('[aria-label],[placeholder]'))for(const n of ['aria-label','placeholder'])if(e.hasAttribute(n))e.setAttribute(n,tr(e.getAttribute(n)));
@@ -317,7 +332,7 @@ function reached(){failing=0;if(link!='ok'){link='ok';draw();if(!names.size&&tok
 function missed(off){failing=failing||now();link=off||link=='off'?'off':now()-failing>2500?'lost':'trying';draw()}
 async function look(){
   clearTimeout(look.t);if(document.hidden||!token)return;const mine=look.n=(look.n||0)+1;
-  try{const s=await ask('/state',null);if('error' in tv&&tv.error!=s.error&&s.error)say(tr(s.error));const list=tv.list;tv=s;draw();if(list&&list!=s.list)loadApps()}catch{}
+  try{const s=await ask('/state',null);if('error' in tv&&tv.error!=s.error&&s.error)say(trTV(s.error));const list=tv.list;tv=s;draw();if(list&&list!=s.list)loadApps()}catch{}
   if(mine==look.n)look.t=setTimeout(look,link=='ok'?3000:Math.min(5000,1000+(now()-failing)/5));
 }
 const lookSoon=ms=>{clearTimeout(look.t);look.t=setTimeout(look,ms)};
@@ -357,7 +372,7 @@ async function pair(code){
   try{
     const r=await ask('/pair',{code},4000);
     if(r.token){token=r.token;kept('duskbox',token);if(document.activeElement)document.activeElement.blur();show(true);newField();open('pad');look();loadApps()}
-    else{say(tr(r.error));$('#pair input').value=''}
+    else{say(trTV(r.error));$('#pair input').value=''}
   }catch{say(link=='off'?troubles()[0]+'.':tr("Can't reach the TV. Is this phone on your home Wi-Fi?"))}
   pair.busy=false;
 }
@@ -392,7 +407,7 @@ async function send(){
       if(opens){doing=tr('Opening {}…',opens.name);draw()}
       try{
         const got=await ask('/do',batch.map(({at,...o})=>o),typing?120000:long?20000:1500);
-        got.error?say(tr(got.error)):got.forEach((r,i)=>answered(batch[i],r));
+        got.error?say(trTV(got.error)):got.forEach((r,i)=>answered(batch[i],r));
       }catch{
         queue.length=0;dx=dy=wheel=slide=0;sent=plain(field.value).text;
         if(typing)note(tr('Some of what you typed may not have reached the TV.'));break;
@@ -402,10 +417,10 @@ async function send(){
   }finally{sending=false}
 }
 function answered(o,r){
-  if(r.error)return say(tr(r.error));
+  if(r.error)return say(trTV(r.error));
   if(o.do=='volume'&&'level' in r){tv.volume=r;draw()}
   else if(o.do=='open'){if(r.demo)say(tr('This is a demo, so nothing opened.'));
-    if(r.tip){sheet(names.get(o.value)?.name||'Duskbox',r.tip,[[tr('Done'),()=>{}]]);if(r.pin)$('#rows').prepend(el('b','code',r.pin))}} // such as AirPlay: the TV only shows its code when it was opened there
+    if(r.tip){sheet(names.get(o.value)?.name||'Duskbox',tr(r.tip),[[tr('Done'),()=>{}]]);if(r.pin)$('#rows').prepend(el('b','code',r.pin))}} // such as AirPlay: the TV only shows its code when it was opened there
   else if(r.skipped)note(tr("The TV can't type {}",r.skipped));
   if(/media|open|close|home|search|sleep|screen/.test(o.do)||tv.asleep)lookSoon(o.do=='media'?350:600);
 }

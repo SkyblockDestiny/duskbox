@@ -9,7 +9,7 @@ document.head.append(el('style','',`
 .cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}.cover.done img{opacity:1}.cover.done span,.cover.done svg{visibility:hidden}.cover.whole img{object-fit:contain}
 .cover.fav::after{content:'★';position:absolute;right:.6rem;top:.6rem;width:2.6rem;height:2.6rem;border-radius:50%;background:#000a;color:#ffd35c;font-size:1.6rem;line-height:2.6rem;text-align:center}
 .nogames{grid-column:1/-1;grid-row:span 2}
-.told{padding:0 1.4rem;margin-top:1rem;font-size:1.6rem;font-weight:600;line-height:1.5;height:2.4rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.told small{font-size:1.45rem;font-weight:500;opacity:.8;margin-left:1rem}.told small:first-child{margin-left:0}
+.told{padding:0 1.4rem;margin-top:1rem;font-size:1.6rem;font-weight:600;line-height:1.5;height:2.4rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.told small{font-size:1.45rem;font-weight:500;opacity:.8}.told span{margin-right:.6rem}
 .letters{grid-template-columns:repeat(9,6rem);margin-bottom:2rem}
 .game{display:grid;grid-template-columns:26rem minmax(0,1fr);gap:5rem;align-items:start}.game .cover{height:39rem;content-visibility:visible}.game .cover svg{width:3.4rem;height:3.4rem}.game .cover span{font-size:2.4rem}
 .game .acts{flex-wrap:wrap}.game dl{display:grid;grid-template-columns:12rem 1fr;gap:1rem 2rem;font-size:1.7rem}.game dt{opacity:.75}.game dd{font-weight:600}
@@ -85,7 +85,7 @@ async function allGames(at={}){
   const here=g=>()=>allGames({from,game:g?gameKey(g):''});
   // Only pictures on and near the screen are kept, so hundreds of them don't fill the graphics card
   const near=new IntersectionObserver(l=>{for(const e of l)e.isIntersecting?showPic(e.target,e.target.game):dropPic(e.target)},{root:out,rootMargin:'60% 0px'});
-  const tell=g=>put(told,g?`${esc(g.title)}<small>${esc([g.system||gameFrom(g),g.sub].join(' · '))}</small>`:gamesFor==me.who&&gamesAway?'<small>Some games are on a drive that isn’t connected.</small>':'');
+  const tell=g=>put(told,g?`<span>${esc(g.title)}</span> <small>${esc([g.system||gameFrom(g),g.sub].join(' · '))}</small>`:gamesFor==me.who&&gamesAway?'<small>Some games are on a drive that isn’t connected.</small>':'');
   const cover=g=>{
     const k=gameKey(g);let b=covers.get(k);if(b){b.game=g;b.classList.toggle('fav',!!g.fav);return b}
     b=coverOf(g,()=>startGame(b.game,here(b.game)));b.game=g;b.dataset.id=k;b.onpick=()=>tell(b.game);covers.set(k,b);near.observe(b);return b;
