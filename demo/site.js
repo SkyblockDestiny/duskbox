@@ -14,7 +14,7 @@
     const p=P.list.find(p=>p.id==b.id),none={error:'That profile isn\'t there any more.'};
     if(b.action=='switch'){if(!p)return none;if((cur().kid&&p.id!=P.now||P.locked&&!p.kid)&&b.pin!=pin)return{needs:'pin',wait:0,...(b.pin&&{error:'That PIN isn\'t right.'})};P.now=p.id;P.locked=false;return ok}
     if(b.action=='leave'){P.locked=!!pin&&!cur().kid&&P.list.some(p=>p.kid);return ok}
-    if(b.action=='more')return b.pin==pin?ok:{needs:'pin',wait:0};
+    if(b.action=='more')return b.pin==pin?ok:{needs:'pin',wait:0,...(b.pin&&{error:'That PIN isn\'t right.'})};
     if(limited())return refused;
     if(b.action=='apps')return R.apps.filter(fit).map(({id,name})=>({id,name}));
     if(b.action=='pin'){pin=b.pin;P.pin=true;return ok}
@@ -44,7 +44,7 @@
       case'recover':if(q.has('place'))return{more:false,items:q.get('path')?[{name:'Beach.jpg',dir:false,size:34e5,gone:true}]:[{name:'Holiday 2026',dir:true,size:0,gone:true},{name:'Wedding.mp4',dir:false,size:42e8,gone:true},{name:'Home videos',dir:true,size:0,gone:false}]};
         {const n=Math.floor(Date.now()/1e3);return[{id:'drive:Films',name:'Films',times:[1,2,3,26,50,170].map(h=>n-h*3600)},{id:'bin:Shared',name:'Shared',times:[]}]}
       case'recover-status':return back;
-      case'storage':R.storage.backup.last=Date.now()/1e3-18e3;return R.storage;
+      case'storage':R.storage.backup.last=backedUp||Date.now()/1e3-18e3;return R.storage;
       case'storage-status':return{...change,copy:R.storage.copy};
       case'adblock':return{state:ads};
       case'alerts':return alerts;
@@ -99,6 +99,7 @@
     return ok;
   }
   // The same steps as in storage.py, with its pretend drives
+  let backedUp=0;
   function storage(act,b){
     const s=R.storage,used=s.found.filter(d=>d.id==b.drive||d.id==b.second),no=message=>({state:'failed',message});
     if(['add','prepare','mirror'].includes(act)){
@@ -111,6 +112,7 @@
       if(s.people.includes(b.name))return no(`There already is a ${b.name} on this PC.`);
       s.people.push(b.name);
     }else if(act=='remove-person')s.people=s.people.filter(p=>p!=b.name);
+    else if(act=='backup'){s.backup.running=true;setTimeout(()=>{s.backup.running=false;backedUp=Date.now()/1e3},5e3)}
     s.found=s.found.filter(d=>!used.includes(d));return{state:'done',message:''};
   }
   const outside=window.fetch.bind(window);
