@@ -7,7 +7,7 @@ From an empty PC to the home screen. You don't need to know Linux. You need:
 - an internet cable to your router if possible. Wi-Fi can work too
 - another computer to make the USB stick, and your phone
 
-With an NVIDIA graphics card, it has to be a GTX 16, an RTX 20 or newer. The driver doesn't work with older ones.
+With an NVIDIA graphics card, it has to be a GTX 16, an RTX 20 or newer. The driver doesn't work with older ones, such as a GTX 10. The setup tells you before it installs anything if yours is too old.
 
 **The drive you choose in the new PC is erased too.** Copy anything you want to keep first.
 
@@ -354,7 +354,8 @@ If it says "command not found", the setup didn't get that far. Then type `bash ~
 3. Press **Ctrl + Alt + F3**. If text appears, sign in and type `duskbox doctor`. If not, use another computer with `ssh`, as above.
 4. "Secure Boot is on": turn it off in the BIOS, step 2 of this guide. Nothing has to be installed again.
 5. "The driver isn't loaded" or "isn't installed": run `bash ~/duskbox/install.sh` again.
-6. Black only since you changed the resolution or HDR: try another HDMI cable. On the TV, turn the enhanced HDMI mode for that port on.
+6. "Your NVIDIA graphics card is too old": it needs a GTX 16, an RTX 20 or newer. Put a newer card in, then run `bash ~/duskbox/install.sh` again.
+7. Black only since you changed the resolution or HDR: try another HDMI cable. On the TV, turn the enhanced HDMI mode for that port on.
 
 ### Picture and sound
 
