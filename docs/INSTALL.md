@@ -151,20 +151,23 @@ Mirrors and snapshots don't help against fire, theft or a power surge. For that,
 
 ### Back up your files
 
-You need a second drive (`bash nas.sh add-drive`) or another computer that allows SSH. Then run:
+**On the TV:** add an empty second drive under **Settings > File sharing > Drives and people > Add a drive**, then choose **Backups > Set up backups** on the same page. **Get files back** is there too: pick a day and what you want, and it arrives in a new folder in your home folder.
+
+**In a terminal** you can also back up to another computer that allows SSH, get back a single file, or put what comes back on another drive:
 
 ```bash
 bash backup.sh setup
 ```
 
-It asks where the copies go and what to include, then shows a **key**. Write it down on paper: if this PC breaks, nobody can open the backup without it. From then on it backs up every night at 2:30, and the TV tells you if that fails. Photos from your phones are always included; movies only if you want.
+It asks where the copies go and what to include, then shows a **key**, like the TV does. Write it down on paper: if this PC breaks, nobody can open the backup without it. From then on it backs up every night at 2:30, and the TV tells you if that fails. Photos from your phones are always included; movies only if you want.
 
 - **Get files back:** `bash backup.sh restore`. Pick a day, then everything or one folder. It all goes into a new folder, so nothing you have is overwritten. Try it once, so you know how.
-- **Back up now:** `bash backup.sh now`
+- **Back up now:** `bash backup.sh now`, or **Back up now** on the TV
 - **Game saves:** those from Steam, Epic Games and RetroArch are included unless you say no; the games themselves never are. Games that save in their own install folder, and Linux games that save elsewhere, are not covered. If you set up backups before this was added, game saves are now included too. To leave them out, run `bash backup.sh setup` again.
-- **See how it's going:** `bash backup.sh status`, or Settings > File sharing on the TV
+- **See how it's going:** `bash backup.sh status`, or the same page on the TV
 - **Stop:** `bash backup.sh off`. The backups you have stay.
-- **On a new PC:** install Duskbox, add the backup drive with `bash nas.sh add-drive`, run `bash backup.sh setup`, choose that drive and type your key. Then restore.
+- **On a new PC:** install Duskbox, add the backup drive, set up backups again on the TV or with `bash backup.sh setup`, choose that drive and type your key. Then get your files back.
+- **If the TV says to run the installer again:** your Duskbox is from before this was added. Run `bash ~/duskbox/install.sh` once.
 
 It keeps one backup a day for a week, one a week for five weeks and one a month for a year. A drive in the same PC doesn't help against fire or theft, but a computer somewhere else does. Server apps pause for a few seconds while their databases are copied, and with AdGuard Home the internet can stall for that moment.
 
