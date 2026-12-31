@@ -80,7 +80,7 @@ class OnePersonTest(Case):
         o = self.x.get("options", {})
         self.assertEqual((o["weather"], o["jellyfin"], o["hidden"]), ("Denver", "sam", 1))
         self.assertEqual(self.x.jellyfin.login["token"], "t1")
-        self.assertEqual(self.p.state(), {"who": "first", "name": "Me", "many": False, "kid": False, "locked": False, "left": None, "language": ""})
+        self.assertEqual(self.p.state(), {"who": "first", "name": "Me", "many": False, "kid": False, "locked": False, "left": None, "bed": False, "language": ""})
         self.x.get("profiles", {})
         self.act("leave")
         self.assertEqual(self.file.read_bytes(), before)
@@ -356,6 +356,25 @@ class PinTest(Case):
         self.act("pin", pin=PIN)
         self.assertNotEqual(self.x.settings.get("profiles")["pin"]["hash"], kept["hash"])  # another salt
 
+    def test_a_full_drive_keeps_nobody_in_or_out(self):
+        self.kid("netflix", minutes=1)
+        self.hub.open("netflix")
+        with mock.patch.object(self.x.settings, "save", side_effect=OSError(28, "No space left on device")), mock.patch.object(profiles, "log"):
+            with mock.patch.object(self.hub, "close_all") as closed:
+                for _ in range(70):
+                    self.clock += 1
+                    self.p.tick()
+            self.assertTrue(closed.called)
+            self.assertEqual(self.act("switch", id="first", pin="0000")["error"], "That PIN isn't right.")
+            self.assertTrue(self.act("switch", id="first", pin=PIN, sure=True).get("ok"))
+        self.assertEqual(self.p.who, "first")
+
+    def test_the_second_copy_of_the_settings(self):
+        self.act("pin", pin=PIN)
+        self.file.unlink()
+        self.boot()
+        self.assertTrue(self.x.settings.get("profiles")["pin"])
+
     def test_waiting_grows_and_survives_a_restart(self):
         self.kid("netflix")
         guess = lambda pin="0000": self.act("switch", id="first", pin=pin)
@@ -417,6 +436,24 @@ class TimeTest(Case):
         self.boot()
         self.assertIn("Time is up", self.hub.open("netflix")["error"])
 
+    def test_the_warning_speaks_the_language_of_the_profile(self):
+        finish = {"": "Finish what you're watching, or save your game.", "de": "Schau zu Ende oder speichere dein Spiel.", "es": "Termina lo que estás viendo o guarda tu partida."}
+        for language, bed, seconds, title, text in (
+                ("", False, 300, "Almost time to stop", "Time left for today: 5 minutes."), ("", True, 60, "Almost time to stop", "Bedtime is in a minute."), ("", True, 1, "Almost time to stop", "Bedtime is in 1 second."),
+                ("de", False, 300, "Gleich ist Schluss", "Zeit übrig für heute: 5 Minuten."), ("de", True, 60, "Gleich ist Schluss", "Schlafenszeit ist in 1 Minute."), ("de", True, 59.7, "Gleich ist Schluss", "Schlafenszeit ist in 1 Minute."),
+                ("de", True, 45, "Gleich ist Schluss", "Schlafenszeit ist in 45 Sekunden."), ("de", True, .2, "Gleich ist Schluss", "Schlafenszeit ist in 1 Sekunde."),
+                ("es", False, 300, "Ya casi es hora de parar", "Tiempo que te queda hoy: 5 minutos."), ("es", True, 60, "Ya casi es hora de parar", "Hora de dormir en 1 minuto."), ("es", True, 1, "Ya casi es hora de parar", "Hora de dormir en 1 segundo.")):
+            self.assertEqual(profiles.message(language, bed, seconds), (title, f"{text} {finish[language]}"))
+        self.assertEqual(profiles.message("fr", True, 300), profiles.message("", True, 300))
+        self.assertEqual(profiles.message(None, True, 300), profiles.message("", True, 300))
+        who = self.kid("netflix", minutes=30)
+        profiles.Own(self.x.settings, who).set("language", "de")  # only the child's, the first profile stays English
+        self.hub.open("netflix")
+        self.hub.check()
+        self.watch(1500)
+        time.sleep(.05)
+        self.assertEqual(self.told, [("Gleich ist Schluss", "Zeit übrig für heute: 5 Minuten. Schau zu Ende oder speichere dein Spiel.")])
+
     def test_more_time_takes_the_pin(self):
         self.kid("netflix", minutes=30)
         self.p.spend(5400)  # the limit was longer when this was used up
@@ -466,6 +503,54 @@ class TimeTest(Case):
         self.watch(600)
         self.assertAlmostEqual(self.p.left(), 1740, delta=2)
 
+    def test_how_much_more(self):
+        who = self.kid("netflix", minutes=30)
+        self.p.spend(1800)
+        for asked, given in ((15, 15), (60, 60), (9999, 30), ("x", 30), (-5, 30)):
+            before = self.p.left()
+            self.assertEqual(self.act("more", pin=PIN, minutes=asked), {"ok": True})
+            self.assertEqual(self.p.left() - before, given * 60)
+        self.assertEqual(self.p.used(who), 1800)  # what was used stays what it is
+        self.boot()
+        self.assertEqual(self.p.left(), 165 * 60)
+        self.date = "2026-12-31"
+        self.assertEqual(self.p.left(), 1800)
+
+    def test_time_from_an_older_version(self):
+        """It took what the PIN added off the time that was used"""
+        who = self.kid("netflix", minutes=30)
+        with self.p.change() as d:
+            d["time"] = {who: {self.date: -600}}
+        self.assertEqual(self.p.left(), 2400)
+        self.act("switch", id="first", pin=PIN)
+        self.assertEqual(self.p.look()["list"][1]["used"], 0)
+
+    def test_weekends(self):
+        who = self.kid("netflix", minutes=30, go=False)
+        self.act("edit", id=who, weekend=120)
+        self.act("switch", id=who)
+        for day, minutes in (("2027-01-01", 30), ("2027-01-02", 120), ("2027-01-03", 120), ("2027-01-04", 30)):
+            self.date = day
+            self.assertEqual(self.p.left(), minutes * 60)
+        self.act("switch", id="first", pin=PIN)
+        self.act("edit", id=who, weekend=0)
+        self.act("switch", id=who)
+        self.date = "2027-01-02"
+        self.assertIsNone(self.p.left())  # no limit then
+        self.act("switch", id="first", pin=PIN)
+        self.act("edit", id=who, weekend=None)
+        self.assertEqual(self.p.left(self.p.find(who)), 1800)
+
+    def test_a_grown_up_sees_the_time_also_without_a_limit(self):
+        who = self.kid("netflix")
+        self.hub.open("netflix")
+        self.hub.check()
+        self.watch(600)
+        self.assertIsNone(self.p.left())
+        self.assertNotIn("used", self.p.look()["list"][1])
+        self.act("switch", id="first", pin=PIN, sure=True)
+        self.assertEqual([p["used"] for p in self.p.look()["list"] if p["id"] == who], [10])
+
     def test_grown_ups_have_no_limit(self):
         self.kid("netflix", minutes=30, go=False)
         self.hub.open("netflix")
@@ -479,6 +564,95 @@ class TimeTest(Case):
             profiles.Profiles.tell("Title", "Text")
         self.assertIn("susssasa{sv}i", said[0])
         self.assertEqual(said[1][-3:], ("CloseNotification", "u", "7"))
+
+
+class BedtimeTest(Case):
+    def at(self, hour, minute=0, day=30):
+        self.wall, self.date = time.mktime((2026, 12, day, hour, minute, 0, 0, 0, -1)), f"2026-12-{day}"
+
+    def bed(self, *bed, **more):
+        self.at(15)
+        who = self.kid("netflix", go=False, **more)
+        self.assertEqual(self.act("edit", id=who, bed=list(bed)), {"ok": True})
+        self.act("switch", id=who)
+        return who
+
+    def test_nothing_opens_at_night(self):
+        self.bed(20 * 60, 7 * 60)
+        for hour, minute, free in ((15, 0, True), (19, 59, True), (20, 0, False), (23, 59, False), (0, 0, False), (6, 59, False), (7, 0, True)):
+            self.at(hour, minute)
+            self.assertEqual(self.p.refuse("netflix"), "" if free else "It's bedtime.", (hour, minute))
+        self.at(15)
+        self.assertIsNone(self.p.state()["left"])  # hours away, so nobody has to hear about it
+        self.at(21)
+        self.boot()
+        self.assertEqual(self.hub.open("netflix")["error"], "It's bedtime.")
+        self.assertEqual((self.p.state()["left"], self.p.state()["bed"]), (0, True))
+
+    def test_after_midnight(self):
+        self.bed(30, 6 * 60)
+        for hour, minute, free in ((23, 59, True), (0, 29, True), (0, 30, False), (5, 59, False), (6, 0, True)):
+            self.at(hour, minute)
+            self.assertEqual(self.p.refuse("netflix") == "", free, (hour, minute))
+
+    def test_a_message_and_then_the_end(self):
+        self.bed(20 * 60, 7 * 60, minutes=240)
+        self.at(19, 54)
+        self.hub.open("netflix")
+        self.hub.check()
+        for _ in range(61):
+            self.wall += 1
+            self.watch(1)
+        time.sleep(.05)
+        self.assertEqual(len(self.told), 1)
+        self.assertIn("Bedtime is in", self.told[0][1])
+        self.assertEqual(self.hub.front, "netflix")
+        self.at(20)
+        self.watch(1)
+        self.assertEqual((self.hub.front, self.ended), (None, [500]))
+
+    def test_the_pin_moves_it_for_one_night(self):
+        self.bed(20 * 60, 7 * 60)
+        self.at(21)
+        self.assertEqual(self.act("more", minutes=15)["needs"], "pin")
+        self.assertEqual(self.p.refuse("netflix"), "It's bedtime.")
+        self.assertEqual(self.act("more", minutes=15, pin=PIN), {"ok": True})
+        self.assertEqual((self.p.left(), self.p.refuse("netflix")), (900, ""))
+        self.boot()
+        self.at(21, 14)
+        self.assertEqual(self.p.left(), 60)
+        self.at(21, 15)
+        self.assertEqual(self.p.left(), 0)
+        self.at(9)  # the clock was set back by hours: the extra time doesn't become the whole night
+        self.at(5)
+        self.assertEqual(self.p.left(), 0)
+        self.at(20, 0, 31)
+        self.assertEqual(self.p.left(), 0)
+
+    def test_the_pin_before_bedtime_counts_from_bedtime(self):
+        self.bed(20 * 60, 7 * 60, minutes=30)
+        self.at(19, 50)
+        self.p.spend(1800)
+        self.act("more", minutes=30, pin=PIN)
+        self.assertEqual(self.p.left(), 1800)
+        self.at(20, 5)
+        self.assertEqual(self.p.refuse("netflix"), "")
+        self.at(20, 30)
+        self.assertEqual(self.p.refuse("netflix"), "It's bedtime.")
+
+    def test_choices(self):
+        self.act("pin", pin=PIN)
+        who = self.act("add", name="Robin")["id"]
+        self.act("edit", id=who, kid=True)
+        for wrong in ([60], [60, 60], [1, 2, 3], [0, 1440]):
+            self.assertIn("error", self.act("edit", id=who, bed=wrong))
+        self.act("edit", id=who, bed=[1200, 420])
+        self.assertEqual(self.p.look()["list"][1]["bed"], [1200, 420])
+        self.act("edit", id=who, bed=None)
+        self.assertIsNone(self.p.to_bed(self.p.find(who)))
+        self.act("edit", id=who, bed=[1200, 420])
+        self.act("switch", id=who)
+        self.assertIn("error", self.act("edit", id=who, bed=None))  # not from the kids profile itself
 
 
 if __name__ == "__main__":

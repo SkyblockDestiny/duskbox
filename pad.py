@@ -17,6 +17,7 @@ import ctypes, math, os, queue, struct, threading, time
 A, B, X, Y = 304, 305, 307, 308
 LB, RB, RIGHT_STICK = 310, 311, 318
 SELECT, START, GUIDE = 314, 315, 316
+OLD_XBOX = {158: SELECT, 172: GUIDE}  # Xbox controllers with old firmware send these as keyboard keys over Bluetooth
 DPAD = {544: "UP", 545: "DOWN", 546: "LEFT", 547: "RIGHT"}
 LX, LY, Z, RX, RY, RZ, GAS, BRAKE, HATX, HATY = 0, 1, 2, 3, 4, 5, 9, 10, 16, 17
 HOME_AFTER, CLOSE_AFTER, BACK_HOLD = 0.5, 2.5, 0.6
@@ -206,14 +207,40 @@ class Pad:
         self.known = set(caps[e.EV_KEY])
         # PlayStation and Nintendo drivers name the top and left buttons by position, the Xbox ones by letter
         self.swap = {X: Y, Y: X} if dev.info.vendor in (0x054C, 0x057E) else {}
+        self.swap |= {old: new for old, new in OLD_XBOX.items() if old in self.known and new not in self.known}
+        self.rest, self.still = {}, {}  # where worn sticks rest, and since when they have been where they are
         self.axes = {a: a for a in (LX, LY, RX, RY, HATX, HATY)}
-        if RX not in self.info and Z in self.info and RZ in self.info and (GAS in self.info or BRAKE in self.info):
+        # Without triggers of their own these two can only be told apart by where they rest: a stick in the middle, a trigger at the end
+        if RX not in self.info and Z in self.info and RZ in self.info and (
+                GAS in self.info or BRAKE in self.info or all(abs(self.scale(a, dev.absinfo(a).value)) < 0.5 for a in (Z, RZ))):
             self.axes = {LX: LX, LY: LY, Z: RX, RZ: RY, HATX: HATX, HATY: HATY}  # Xbox and others over plain Bluetooth
         self.axes = {a: to for a, to in self.axes.items() if a in self.info}
+        # A worn stick rests beside the middle, which would push the pointer along forever. So its middle is where it is now.
+        for a, to in self.axes.items():
+            v = self.scale(a, dev.absinfo(a).value)
+            if to not in (HATX, HATY) and 0.05 < abs(v) < 0.45:
+                self.rest[a] = v
 
     def scale(self, code, value):
         lo, hi = self.info[code].min, self.info[code].max
-        return (2 * value - lo - hi) / ((hi - lo) or 1)
+        v, rest = (2 * value - lo - hi) / ((hi - lo) or 1), self.rest.get(code, 0)
+        return (v - rest) / (1 - rest if v > rest else 1 + rest)
+
+    def settle(self, now):
+        """If a stick comes to rest closer to the middle than when it was connected, it was being held then, and isn't worn"""
+        out = []
+        for code, rest in list(self.rest.items()):
+            value, since = self.still.get(code, (0, now))
+            if now - since < 1 or self.masked:
+                continue
+            del self.rest[code], self.still[code]
+            v = self.scale(code, value)
+            if abs(v) > abs(rest) - 0.05:
+                self.rest[code] = rest
+            else:
+                self.rest |= {code: v} if abs(v) > 0.05 else {}
+                out += self.map.axis(self.axes[code], self.scale(code, value))
+        return out
 
     def refresh(self):
         """Read where the sticks are now, without acting on it"""
@@ -227,7 +254,7 @@ class Pad:
                 only_buttons(self.dev.fd, mode == "native")
                 self.masked = mode == "native"
                 if self.masked:
-                    m.axes.clear()
+                    m.axes.clear(), self.still.clear()
                 else:
                     self.refresh()
             out = m.set_mode(mode)
@@ -262,6 +289,8 @@ class Pad:
             return out + self.map.button(self.swap.get(ev.code, ev.code), bool(ev.value), now)
         if ev.type == e.EV_ABS and ev.code in self.axes and not self.masked:
             v = self.scale(ev.code, ev.value)
+            if ev.code in self.rest:
+                self.still[ev.code] = ev.value, now
             out = [("wake",)] if self.map.mode == "off" and abs(v) > 0.5 else []
             return out + self.map.axis(self.axes[ev.code], v)
         if ev.type == e.EV_SYN and ev.code == e.SYN_DROPPED:
@@ -434,6 +463,7 @@ def watch(evdev, pads, get_mode, act, log):
             now = time.monotonic()
             dt, last = min(now - last, 0.05) if busy else 0, now  # no jump after a pause
             for p in pads.values():
+                perform(p.settle(now))
                 perform(p.map.tick(now, dt))
     finally:
         if out:

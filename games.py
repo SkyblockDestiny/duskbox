@@ -4,6 +4,7 @@ The files belong to other programs, so any of them may be missing, broken, huge 
 import hashlib, json, os, re, stat, threading, time
 from pathlib import Path
 
+from profiles import Own
 from steam import COVER, MOST, names, picture, slurp, tidy, when
 from system import log
 
@@ -26,6 +27,14 @@ def parse(data):
         return {}
 
 
+def unplugged(path, seen):
+    """Whether something is gone together with the folder it was in, as when its drive isn't connected. An empty folder is what a drive leaves behind"""
+    folder = os.path.dirname(path.rstrip("/"))
+    if folder not in seen:
+        seen[folder] = not names(folder)
+    return seen[folder]
+
+
 class Epic:
     """The launcher writes a line to installations.jsonl for every change to a game, so reading it from the top gives what is installed now.
     Names are in its copy of the catalog. It keeps no pictures there, only links to them, and not when a game was played, so neither is shown."""
@@ -33,7 +42,7 @@ class Epic:
     OTHER = {"engines", "addons", "plugins", "software"}  # what else its store has
 
     def __init__(self, home):
-        self.home, self.titles, self.stamp = home, {}, None
+        self.home, self.titles, self.stamp, self.away = home, {}, None, 0
 
     def catalog(self, f):
         """item id -> name, or "" for things that aren't games. It can be large, so it is only read again when it changed"""
@@ -62,15 +71,20 @@ class Epic:
                 now.pop(i, None)
             elif got.get("complete") is True:  # while it updates, a game that was complete stays installed
                 now[i] = got
-        titles, out = self.catalog(data / "cache/prod/catalog-cache.json"), {}
+        titles, out, away, seen = self.catalog(data / "cache/prod/catalog-cache.json"), {}, 0, {}
         for got in now.values():
             ids = [got.get(k) for k in ("namespace", "itemId", "artifactId")]
             folder = got.get("dir")
             if got.get("parentInstallationId") or not all(isinstance(i, str) and self.WORD.fullmatch(i) for i in ids) or titles.get(ids[1]) == "":
                 continue  # an addition to a game, something that can't be started, or not a game
-            if isinstance(folder, str) and folder.startswith("/") and "\0" not in folder and os.path.isdir(folder):
+            if not isinstance(folder, str) or not folder.startswith("/") or "\0" in folder:
+                continue
+            if not os.path.isdir(folder):
+                away += unplugged(folder, seen)
+            else:
                 out[ids[2]] = {"id": ids[2], "title": titles.get(ids[1]) or tidy(Path(folder).name) or ids[2], "at": 0, "minutes": 0, "size": 0, "cover": False,
                                "start": f"com.epicgames.launcher://apps/{'%3A'.join(ids)}?action=launch&silent=true", "folder": folder}
+        self.away = away
         return list(out.values())[:MOST]
 
 
@@ -80,7 +94,7 @@ class RetroArch:
     KINDS = ("Named_Boxarts", "Named_Titles", "Named_Snaps")
 
     def __init__(self, home):
-        self.base = home / ".var/app/org.libretro.RetroArch/config/retroarch"
+        self.base, self.away = home / ".var/app/org.libretro.RetroArch/config/retroarch", 0
 
     def lists(self, folder, wanted):
         for n in sorted(names(self.base / folder))[:300]:
@@ -108,7 +122,7 @@ class RetroArch:
         cores = {n for n in names(self.base / "cores") if n.endswith("_libretro.so")}
         # A playlist can name any file, so only the core's name counts, and only when it is one that RetroArch installed
         core = lambda *paths: next((n for n in (str(p or "").replace("\\", "/").rsplit("/", 1)[-1] for p in paths) if n in cores), None)
-        used, times, found, shelves = {}, self.times(), {}, {}
+        used, times, found, shelves, away, seen = {}, self.times(), {}, {}, set(), {}
         for folder in (".", "playlists/builtin"):
             for _, _, items in self.lists(folder, lambda n: n == "content_history.lpl"):
                 for i in items:
@@ -121,8 +135,10 @@ class RetroArch:
                     continue
                 try:
                     info = os.stat(inside[1] if inside else path)
-                except (OSError, ValueError):
-                    continue  # not there any more, or its drive isn't connected
+                except (OSError, ValueError):  # not there any more, or its drive isn't connected
+                    if unplugged(inside[1] if inside else path, seen):
+                        away.add(path)
+                    continue
                 if not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
                     continue
                 file = (inside[2] if inside else path).rsplit("/", 1)[-1]
@@ -134,6 +150,7 @@ class RetroArch:
                 found[path] = {"id": hashlib.sha256(path.encode(errors="surrogatepass")).hexdigest()[:16], "title": tidy(label) or tidy(stem) or "Unnamed", "system": tidy(name, 60), "at": min(at, int(time.time())),
                                "minutes": spent, "size": 0 if small else info.st_size, "cover": bool(cover), "picture": cover,
                                "start": ["-L", str(self.base / "cores" / runs), path] if runs else None}
+        self.away = len(away)
         return list(found.values())
 
     def cover(self, system, playlist, stem, label, shelves):
@@ -177,7 +194,7 @@ class AllGames:
         """What is known now. busy: something is still being read, so it's worth asking again"""
         mine = [a for a in APPS if self.may(a)]
         if self.hub.demo:
-            return {"games": [g for g in self.demo() if g["from"] in mine], "busy": False}
+            return {"games": [self.liked(g) for g in self.demo() if g["from"] in mine], "busy": False, "away": 0}
         with self.lock:
             for app in mine:
                 if app not in self.busy and time.monotonic() - self.at.get(app, -FRESH) >= FRESH:
@@ -186,7 +203,27 @@ class AllGames:
             self.lock.wait_for(lambda: all(a in self.found for a in mine), wait)
             games, now = [(a, g) for a in mine for g in self.found.get(a, {}).values()], time.time()
             busy = any(a in self.busy for a in mine)
-        return {"games": [self.card(a, g, now) for a, g in games], "busy": busy}
+        likes = set(self.likes())
+        return {"games": [self.liked(self.card(a, g, now), likes) for a, g in games], "busy": busy, "away": sum((self.steam if a == "steam" else getattr(self, a)).away for a in mine)}
+
+    # ---------- favourites, which each profile has its own of ----------
+    def likes(self):
+        got = Own(self.profiles.settings, self.profiles.who).get("favourites")
+        return [i for i in got if isinstance(i, str)] if isinstance(got, list) else []
+
+    def liked(self, card, likes=None):
+        return {**card, "fav": True} if f"{card['from']}/{card['id']}" in (self.likes() if likes is None else likes) else card
+
+    def like(self, app, game, on):
+        """One that isn't installed any more stays in the list, so it's a favourite again when it comes back"""
+        known = any((g["from"], g["id"]) == (app, game) for g in self.demo()) if self.hub.demo else self.known(app, game)
+        if on and not known:
+            return {"error": "That game isn't installed."}
+        key = f"{app}/{game}"
+        with self.profiles.settings.lock:
+            rest = [i for i in self.likes() if i != key]
+            Own(self.profiles.settings, self.profiles.who).set("favourites", (rest + [key] if on else rest)[-MOST:] or None)
+        return {"ok": True}
 
     @staticmethod
     def card(app, g, now):
@@ -227,9 +264,11 @@ class AllGames:
         return {"size": total}
 
     def open(self, app, game, act="", sure=False):
-        """act: "manage" shows it in Steam instead of starting it"""
+        """act: "manage" shows it in Steam instead of starting it. "favourite" and "unfavourite" only note it for this profile"""
         if app not in APPS or not self.may(app):
             return {"error": "That isn't part of this profile." if app in APPS else "That game isn't installed."}
+        if act in ("favourite", "unfavourite"):
+            return self.like(app, game, act == "favourite")
         if self.hub.demo:
             return {"demo": True}
         if app == "steam":  # also when it isn't in the list yet: Steam itself knows best

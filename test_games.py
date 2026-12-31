@@ -82,6 +82,22 @@ class SteamTest(Base):
         self.assertIsNone(g.image("2", steam.COVER))  # a link to somewhere else
 
 
+    def test_a_drive_that_is_gone_or_failing(self):
+        root, bad = ".steam/debian-installation/", str(self.dir / "Drives/Bad")
+        self.put(root + "steamapps/appmanifest_1.acf", '"AppState" { "appid" "1" "name" "Still here" "StateFlags" "4" }')
+        self.put(root + "steamapps/libraryfolders.vdf", f'"libraryfolders" {{ "0" {{ "path" "{self.dir / root}" "apps" {{ "1" "5" }} }} "1" {{ "path" "{self.dir}/Drives/Gone" "apps" {{ "1" "5" "2" "5" "3" "5" "228980" "5" }} }} "2" {{ "path" "{bad}" }} }}')
+        real = os.stat
+
+        def stat(path, *a, **k):  # what a failing drive or a lost network folder answers
+            if str(path).startswith(bad):
+                raise OSError(5, "Input/output error")
+            return real(path, *a, **k)
+        g = steam.Games(self.dir)
+        with mock.patch("os.stat", stat):
+            self.assertEqual([x["title"] for x in g.all()], ["Still here"])
+        self.assertEqual(g.away, 2)  # not the one that is here as well, or what games share
+
+
 def installed(i, folder, **more):
     """A line as the launcher writes it, after a report by one of its users"""
     return {"installationId": i, "complete": True, "dir": str(folder), "platform": "Windows", "namespace": "ns" + i, "itemId": "item" + i, "artifactId": "Art" + i, "version": "1.0", "tags": [""],
@@ -122,6 +138,13 @@ class EpicTest(Base):
 
     def test_nothing_there(self):
         self.assertEqual(games.Epic(self.dir).look(), [])
+
+    def test_a_drive_that_is_not_connected(self):
+        (self.dir / "Games/Here").mkdir(parents=True)
+        (self.dir / "Drives/Empty").mkdir(parents=True)  # where a drive goes
+        self.put(EGL + "installations.jsonl", "\n".join(json.dumps(installed(i, d)) for i, d in (("1", self.dir / "Games/Here"), ("2", self.dir / "Games/Thrown away"), ("3", self.dir / "Drives/Empty/A"), ("4", self.dir / "Drives/Gone/B"))))
+        e = games.Epic(self.dir)
+        self.assertEqual(([g["id"] for g in e.look()], e.away), (["Art1"], 2))
 
 
 class RetroArchTest(Base):
@@ -268,13 +291,43 @@ class PageTest(Base):
         for app in ("steam", "epic"):
             self.assertIn("error", self.x.post("game", {"from": app, "id": ids[app]}))
             self.assertIn("error", self.x.post("game", {"from": app, "id": ids[app], "action": "manage"}))
+            self.assertIn("error", self.x.post("game", {"from": app, "id": ids[app], "action": "favourite"}))
             self.assertEqual(self.x.get("game-room", {"from": [app], "q": [ids[app]]}), {"size": 0})
         self.x.steam.image = mock.Mock(return_value=(b"x", "image/png"))
         self.assertEqual(self.x.get("game-image/steam/220", {}), (b"", "image/png"))
+        self.assertEqual(self.x.post("game", {"from": "retroarch", "id": ids["retroarch"], "action": "favourite"}), {"ok": True})
+        self.assertIsNone(self.x.settings.get("favourites"))  # those of the grown-up
         self.assertEqual(self.x.post("game", {"from": "retroarch", "id": ids["retroarch"]}), {"ok": True})
         with p.change() as d:
             d["locked"] = True
         self.assertEqual(self.ids(), {})
+
+    def test_favourites_belong_to_one_profile(self):
+        ids, p = self.ids(), self.x.profiles
+        like = lambda app, game, act="favourite": self.x.post("game", {"from": app, "id": game, "action": act})
+        liked = lambda: sorted(g["from"] for g in self.x.get("all-games", {})["games"] if g.get("fav"))
+        self.assertEqual([like(a, ids[a]) for a in ("epic", "steam", "steam")], [{"ok": True}] * 3)
+        self.assertEqual((liked(), len(self.x.settings.get("favourites"))), (["epic", "steam"], 2))
+        for app, game in (("steam", "999"), ("epic", None), ("epic", ["x"]), ("netflix", "1")):
+            self.assertIn("error", like(app, game))
+        self.hub.spawn.assert_not_called()
+        self.lib.found, self.lib.at = {}, {}  # after a restart
+        self.assertEqual(liked(), ["epic", "steam"])
+        other = p.act("add", {"name": "Sam"})["id"]
+        p.act("switch", {"id": other})
+        self.assertEqual(liked(), [])
+        like("retroarch", ids["retroarch"])
+        self.assertEqual(liked(), ["retroarch"])
+        p.act("switch", {"id": "first"})
+        self.assertEqual((liked(), like("epic", ids["epic"], "unfavourite"), liked()), (["epic", "steam"], {"ok": True}, ["steam"]))
+        for odd in ("x", 5, [5, None, "steam/220"], {"a": 1}):
+            self.x.settings.set("favourites", odd)
+            self.assertEqual(liked(), ["steam"] if isinstance(odd, list) else [])
+
+    def test_roms_on_a_drive_that_is_not_connected(self):
+        self.put(RETRO + "playlists/Homebrew.lpl", {"items": [{"path": str(p), "label": "x"} for p in (self.rom, self.dir / "Drives/Gone/a.bin", self.dir / "roms/deleted.bin")]})
+        got = self.x.get("all-games", {})
+        self.assertEqual((got["away"], len(got["games"])), (1, 3))
 
     def test_one_that_hangs_or_fails_does_not_stop_the_others(self):
         stop = games.threading.Event()
@@ -295,6 +348,8 @@ class PageTest(Base):
         got = x.get("all-games", {})["games"]
         self.assertEqual((len(got), {g["from"] for g in got}, x.post("game", {"id": "1"})), (30, set(games.APPS), {"demo": True}))
         self.assertEqual([g["title"] for g in x.get("games", {})], [g["title"] for g in got[:5]])
+        self.assertEqual(x.post("game", {"from": "epic", "id": "2", "action": "favourite"}), {"ok": True})
+        self.assertEqual([g["title"] for g in x.get("all-games", {})["games"] if g.get("fav")], ["Copper Sky"])
         self.assertIn("error", server.Hub(server.load_apps()).open("allgames"))
 
 

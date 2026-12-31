@@ -26,7 +26,10 @@ class Machines:
         return parse(quiet(*VIRSH, "domstats", "--state", "--balloon", "--vcpu", timeout=8))
 
     def status(self):
-        return {"installed": bool(shutil.which("virsh")), "machines": self.list()}
+        out = {"installed": bool(shutil.which("virsh")), "machines": self.list()}
+        if out["installed"] and not out["machines"] and not quiet(*VIRSH, "uri", timeout=8):  # it says so when it may, also without any machines
+            out["error"] = "Duskbox can't reach the virtual machines yet. Restart the PC, then look again."
+        return out
 
     def known(self, name):
         """Only names that libvirt just told us, and none that a program could take for an option"""

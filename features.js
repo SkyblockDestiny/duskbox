@@ -87,18 +87,40 @@ function typer(placeholder,onchange,enter,more=''){
 
 // ---------- search ----------
 let appList=[];
+const plain=t=>t.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N} ]/gu,'').trim();
+// The fewest typos between what was typed and the start of a name. Two swapped letters count as one
+function typos(a,b){
+  let old=[],row=[...Array(b.length+1).keys()];
+  for(let i=1;i<=a.length;i++){const now=[i];
+    for(let j=1;j<=b.length;j++){now[j]=Math.min(now[j-1]+1,row[j]+1,row[j-1]+(a[i-1]!=b[j-1]));if(i>1&&j>1&&a[i-1]==b[j-2]&&a[i-2]==b[j-1])now[j]=Math.min(now[j],old[j-2]+1)}
+    old=row;row=now}
+  return Math.min(...row);
+}
+// 0: the name starts with it, 1: it is somewhere in there, 2: almost, 9: no
+function fits(name,typed){
+  const n=plain(name),q=plain(typed),n1=n.replaceAll(' ',''),q1=q.replaceAll(' ','');if(!q1)return 9;
+  if(n.startsWith(q)||n1.startsWith(q1))return 0;if(n.includes(q)||n1.includes(q1))return 1;
+  const like=[n1,...n.split(' ')].filter(w=>w[0]==q1[0]); // the first letter is hardly ever the wrong one
+  return q1.length>3&&Math.min(9,...like.map(w=>typos(q1,w)))<=(q1.length>7?2:1)?2:9;
+}
+// The best ones first. Those that are only almost right show up when nothing is
+function matching(list,typed,...names){
+  const got=list.map(x=>[x,Math.min(...names.map((f,i)=>{const s=fits(f(x)||'',typed);return i&&s<2?1:s}))]),best=got.some(([,s])=>s<2)?1:2;
+  return got.filter(([,s])=>s<=best).sort((a,b)=>a[1]-b[1]).map(([x])=>x);
+}
 const tileOf=id=>id?document.querySelector(`.tile[data-id="${CSS.escape(id)}"]`):null;
 function openSearch(){
+  if(me.locked)return void picker(); // first someone has to say who is watching
   const out=el('div','results'),split=el('div','split');let asked=0;
   const hit=(pic,title,sub,f)=>button('hit',`${pic}<span><b>${esc(title)}</b><small>${esc(sub)}</small></span>`,f);
-  const t=typer('Search apps, movies and shows',async q=>{
+  const t=typer('Search apps, movies, shows and settings',async q=>{
     const mine=++asked;out.scrollTop=0;if(!q){out.replaceChildren();return}
-    const s=q.toLowerCase(),starts=a=>a.name.toLowerCase().startsWith(s);
-    const apps=appList.filter(a=>a.name.toLowerCase().includes(s)||s.length>3&&a.sub?.toLowerCase().includes(s)).sort((a,b)=>starts(b)-starts(a)).slice(0,4);
-    const games=findGames(s);
+    const apps=matching(appList,q,a=>a.name,a=>q.length>3&&a.sub).slice(0,4),games=findGames(q.toLowerCase());
+    const set=on('kid')||q.length<2?[]:matching(SETTINGS.flatMap(([,...l])=>l),q,s=>LANGUAGE.tr(s[2]),s=>s[2],s=>q.length>3&&LANGUAGE.tr(s[3]),s=>q.length>3&&s[3]).slice(0,3);
     const was=sel?.closest('.results');
     out.replaceChildren(...apps.map(a=>hit(`<span class="pic" style="background:${esc(a.bg)};color:${esc(a.fg||'#fff')}">${a.icon||esc(a.name[0])}</span>`,a.name,'App',()=>{const b=tileOf(a.id);closeView();if(b)launch(a,b)})),
-      ...games.map(g=>hit(`<span class="pic"${g.image?` style="background-image:url(${gamePic(g)})"`:''}>${g.image?'':gameIcon(g)}</span>`,g.title,gameFrom(g)+' game',()=>startGame(g))));
+      ...games.map(g=>hit(`<span class="pic"${g.image?` style="background-image:url(${gamePic(g)})"`:''}>${g.image?'':gameIcon(g)}</span>`,g.title,gameFrom(g)+' game',()=>startGame(g))),
+      ...set.map(([id,icon,name])=>{const b=hit(`<span class="pic app">${ICONS[icon]}</span>`,name,'Settings',()=>prefs(id));b.classList.add('own');return b}));
     if(was)pick(out.querySelector('button')||t.first);
     const found=await api('search?q='+encodeURIComponent(q));if(mine!=asked||!out.isConnected)return;
     if(Array.isArray(found))out.append(...found.map(i=>hit(`<span class="pic"${i.image?` style="background-image:url(/api/image/${esc(i.id)}/card)"`:''}></span>`,i.title,[i.sub,i.kind=='Series'?'Series':''].filter(Boolean).join(' · '),()=>SHELF.jellyfin.open(i))));
@@ -121,17 +143,22 @@ function library(group='popular',at){
     const found=await api(g=='server'?'store-server':'store?group='+g);if(mine!=asked||!out.isConnected)return;
     if(!Array.isArray(found)||!found.length)return out.replaceChildren(el('p','none',esc(found.error||(g=='installed'?'Nothing yet. Apps you add show up here.':'Nothing found'))));
     const up=Object.assign(id=>library(g,id),{group:g});
-    out.replaceChildren(...found.map(a=>appHit(a,up)));
+    const draw={adguard:ICONS.shield,immich:ICONS.picture,kavita:ICONS.book,navidrome:ICONS.note,audiobookshelf:ICONS.headphones,homeassistant:S('<path d="M4 11 12 4l8 7v9H4zM12 20v-6M12 14l3-2.500M12 16.500 9 14"/>'),
+      mealie:S('<path d="M7 3v18M4 3v4.500a3 3 0 0 0 6 0V3M17 21v-7M17 14c-2 0-3-2-3-5s1.200-6 3-6 3 3 3 6-1 5-3 5z"/>'),paperless:S('<path d="M6 3h8l5 5v13H6zM14 3v5h5M9.500 13h6M9.500 17h6"/>'),
+      stirlingpdf:S('<path d="M5 21h14M6.500 17l1-4L16 4.500l3 3L10.500 16z"/>'),freshrss:S('<path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14M6 18.500h.01"/>'),linkding:S('<path d="M6.500 3.500h11v17L12 16l-5.500 4.500z"/>'),
+      syncthing:S('<path d="M4.500 11a7.500 7.500 0 0 1 13-4l2 2M19.500 13a7.500 7.500 0 0 1-13 4l-2-2M19.500 4.500V9H15M4.500 19.500V15H9"/>'),uptimekuma:S('<path d="M2.500 12.500H7l3-7.500 4 14 3-6.500h4.500"/>')};
+    out.replaceChildren(...found.map(a=>{const b=appHit(a,up),i=/^web-/.test(a.id)?ICONS[/^Music/.test(a.sub)?'note':/TV/.test(a.sub)?'antenna':'play']:a.port&&draw[a.id];if(i)b.querySelector('.pic').innerHTML=i;return b}));
     if(g=='installed')out.append(button('hit',`<span class="pic app">${ICONS.update}</span><span><b>Update all</b><small>Get the newest versions</small></span>`,async()=>{const r=await api('store',{action:'update'});
       r.error?tellView('Update apps',r.error,()=>library(g)):storeWait({id:'update',name:'Update apps'},'app','update',()=>library(g))}));
     if(at){const b=[...out.children].find(b=>b.dataset.id==at);at=null;if(b&&menu.contains(sel))pick(b)}
   };
   menu.append(setting('search','Search','',()=>storeSearch()));
-  for(const [id,icon,name] of GROUPS){
+  for(const [id,icon,name] of [...GROUPS.slice(0,2),['tv','antenna','TV & streaming'],...GROUPS.slice(2)]){
     const b=setting(icon,name,'',()=>{const f=out.querySelector('button');if(f)pick(f)});b.dataset.id=id;
     b.onpick=()=>{if(b.classList.contains('on'))return;clearTimeout(timer);timer=setTimeout(()=>fill(id),180)};menu.append(b); // moving past a category doesn't load it
   }
   const first=[...menu.children].find(b=>b.dataset.id==group);first.classList.add('on');
+  menu.style.gap='.35rem';for(const b of menu.children)b.style.cssText=`height:calc((100vh - 21.5rem)/${menu.children.length} - .35rem);padding-top:0;padding-bottom:0`; // they all fit, because this list doesn't scroll
   split.append(menu,out);view('Apps',[split],{first,onclose:()=>clearTimeout(timer)});fill(group);
 }
 function storeSearch(){
@@ -147,14 +174,19 @@ function storeSearch(){
   split.append(t.wrap,out);view('Search apps',[split],{first:t.first,up:()=>library()});typing=t;hints();
 }
 function storeItem(a,kind,up){
-  const back=()=>up(a.id),again=()=>storeItem(a,kind,up),tile=kind=='app'&&a.installed&&tileOf('flat-'+a.id);
+  const back=()=>up(a.id),again=()=>storeItem(a,kind,up),site=/^web-/.test(a.id),its=a.tile||'flat-'+a.id,tile=kind=='app'&&a.installed&&tileOf(its);
   const start=action=>async()=>{const r=await api('store',{action,kind,id:a.id});if(r.error)return tellView(a.name,r.error,again);storeWait(a,kind,action,up)};
   const remove=()=>confirmView(`Remove ${a.name}?`,a.id=='adguard'?'First set your router’s DNS back to automatic, or your devices lose the internet.':kind=='server'?'It stops running. Its data stays on this PC.':'Its tile goes away too.','Remove',start('remove'),again);
   const facts=el('p','say small'),text=el('div'),about=el('div','about plain');
-  text.append(say(a.sub),facts,row(...(tile?[button('pill','Open',()=>{closeView();launch(appList.find(x=>x.id=='flat-'+a.id),tile)})]:[]),
-    a.installed?button('pill','Remove',remove):button('pill','Install',start('install')),button('pill','Back',back)));
-  about.append(text);view(a.name,[about],{up:back});
+  text.append(say(a.sub),facts,row(...(tile?[button('pill','Open',()=>{closeView();launch(appList.find(x=>x.id==its),tile)})]:[]),
+    a.installed?button('pill','Remove',remove):button('pill',site?'Add':'Install',start('install')),button('pill','Back',back)));
+  about.append(text);view(a.name,[about],{up:back,first:a.installed&&!tile&&text.querySelector('.pill:last-child')}); // never starts on Remove
+  // Someone may come back while it's still being installed, or after that went wrong
+  api('store-status').then(j=>{if(!about.isConnected||j.id!=a.id)return;if(j.state=='working')storeWait(a,kind,j.action,up);else if(j.state=='failed'&&(j.action=='install')!=!!a.installed)facts.before(say(j.message,'small'))});
+  if(site){facts.textContent=a.installed?'':'It gets its own tile under More apps. Some sites only play in their own country, or ask you to sign in.';return}
   if(kind=='server'){
+    if(a.installed&&a.address&&!a.local&&a.id!='adguard')facts.before(el('p','url',esc(a.address+':'+a.port)));
+    if(a.installed&&'running'in a)facts.before(say(a.running?'Running':'Not answering. If you just installed it, give it a few minutes. Otherwise restart the PC.','small'));
     if(a.id=='adguard'){facts.innerHTML=a.installed?`In your router’s settings, set the DNS server to <b>${esc(a.address)}</b>, and have the router always give this PC that address.<br><br>To see what it blocks, open port ${a.port} on a computer or phone. Sign in as <b>duskbox</b> with <b>${esc(a.password)}</b>.<br><br>`:'';
       facts.append('While this PC is off, devices that use it have no internet. Setting the router’s DNS back to automatic undoes it. Ads inside YouTube and streaming apps mostly get through.');return}
     if(a.user){facts.innerHTML=a.installed?`Open it on a computer or phone, at port ${a.port} of this PC’s address. Sign in as <b>${esc(a.user)}</b> with <b>${esc(a.password)}</b>, unless you changed it there.<br><br>`:'';
@@ -171,13 +203,14 @@ function storeItem(a,kind,up){
   });
 }
 function storeWait(a,kind,action,up){
-  const text=say(action=='remove'?'Removing…':action=='update'?'Updating. You can leave this page.':'Installing. Big apps can take a few minutes, and you can leave this page.');
+  const site=/^web-/.test(a.id),text=say(action=='remove'?'Removing…':action=='update'?'Updating. You can leave this page.':site?'Adding…':'Installing. Big apps can take a few minutes, and you can leave this page.');
   const done=()=>(a.id=='adguard'||a.user)&&action=='install'?api('store-server').then(l=>{const now=Array.isArray(l)&&l.find(x=>x.id==a.id);now?.installed?storeItem(now,kind,up):up(a.id)}):up(a.id);
-  const timer=setInterval(async()=>{const j=await api('store-status');if(!text.isConnected||j.id!=a.id||j.state=='working'||j.error)return;
-    clearInterval(timer);if(kind=='app')await rebuild();
-    const good=action=='remove'?'Removed.':action=='update'?'Everything is up to date.':kind=='app'?'Installed. You’ll find it under More apps.':a.id=='adguard'?'Installed. One step is left, in your router. Choose OK to see it.':a.user?'Installed. Choose OK to see how to sign in.':`Installed. Give it a minute, then open port ${a.port} of this PC’s address on a computer or phone.`;
+  const timer=setInterval(async()=>{const j=await api('store-status');if(!text.isConnected||j.error||j.id==a.id&&j.state=='working')return;
+    clearInterval(timer);if(j.id!=a.id)return done(); // Duskbox started again in the meantime, so nobody knows how it went
+    if(kind=='app')await rebuild();
+    const good=action=='remove'?'Removed.':action=='update'?'Everything is up to date.':site?'Added. You’ll find it under More apps.':kind=='app'?'Installed. You’ll find it under More apps.':a.id=='adguard'?'Installed. One step is left, in your router. Choose OK to see it.':a.user?'Installed. Choose OK to see how to sign in.':`Installed. Give it a minute, then open port ${a.port} of this PC’s address on a computer or phone.`;
     if(a.local&&action=='install'&&j.state=='done')return tellView(a.name,`Installed. To set it up, go to 127.0.0.1:${a.port} in the Browser app.`,done);
-    const t=j.state=='done'&&action=='install'&&kind=='app'&&tileOf('flat-'+a.id);
+    const t=j.state=='done'&&action=='install'&&kind=='app'&&tileOf(a.tile||'flat-'+a.id);
     if(t)view(a.name,[say(good),row(button('pill','Open',()=>{closeView();launch(appList.find(x=>x.id==t.dataset.id),t)}),button('pill','Done',done))],{up:done});
     else tellView(a.name,j.state=='done'?good:j.message,done)},1500);
   view(a.name,[text,el('div','wait','<i></i>'),row(button('pill','Back',done))],{up:done,onclose:()=>clearInterval(timer)});
@@ -233,7 +266,7 @@ setInterval(()=>{if(photos>1&&awake()&&grid()&&!on('deep')&&!sel?.classList.cont
 
 // ---------- around the edges: weather, now playing, notices, volume, sleep timer ----------
 let seen={},toldOf=0;
-const SKY={sun:'Sunny',moon:'Clear',cloud:'Cloudy',fog:'Fog',rain:'Rain',snow:'Snow',storm:'Thunderstorm'};
+const SKY={sun:'Sunny',moon:'Clear sky',cloud:'Cloudy',fog:'Fog',rain:'Rain',snow:'Snow',storm:'Thunderstorm'};
 async function glance(more=on('panel')){
   const g=await api('glance'+(more?'?full=1':''));if(g.error)return;seen={...seen,...g};
   const w=g.weather,p=g.playing;$('#weather').hidden=!w;$('#weather').setAttribute('aria-label',w?`${SKY[w.sky]||'Weather'}, ${w.temp}°`:'');put($('#weather'),w?`${ICONS[w.sky]||''}${esc(w.temp)}°`:'');
@@ -271,32 +304,48 @@ $('#sleepBtn').onclick=()=>{const steps=[0,15,30,60,90,120],now=seen.sleep||0,ne
 $('#searchBtn').onclick=openSearch;
 
 // ---------- Duskbox settings ----------
+// Each group: its title, then [id, icon, name, other words the search finds it by, which can be translated too]
+const SETTINGS=[
+  ['Home screen',['weather','sun','Weather','forecast temperature celsius fahrenheit town'],['clock','clock','Clock','time 24-hour 12-hour'],['wall','picture','Wallpaper','background photos picture'],['saver','moon','Screensaver','screen off idle minutes oled burn-in'],['comfort','sofa','Comfort','text font size contrast motion dimming evening accessibility'],
+    ['sounds','bell','Menu sounds','click beep audio'],['layout','eye','Home screen layout','hidden tiles reset']],
+  ['People and accounts',['people','people','Profiles','kids children pin'],['jellyfin','jellyfin','Jellyfin account','movies shows sign in'],['language','language','Language','translate english']],
+  ['Controllers and phones',['devices','bluetooth','Controllers and headphones','bluetooth pair xbox keyboard mouse speaker gamepad'],['controls','pad','What the buttons do','controls help keys shortcuts'],['phone','phone','Phone remote','type pair'],
+    ['alerts','phone','Phone alerts','notifications messages'],['cast','cast','Cast to this TV','airplay chromecast mirror']],
+  ['This PC',['update','update','Updates','new version'],['files','files','File sharing','network drives nas backup storage folders'],['homepage','browser','Home page','address links'],['ads','shield','Ad blocker','adblock'],
+    ['machines','server','Virtual machines','vm proxmox'],['overlay','pad','Performance overlay','fps frame rate']]
+];
 $('#prefs').onclick=()=>prefs();
 async function prefs(at){
   const ok=still(),o=await api('options');if(!ok())return;
   if(o.error)return view('Duskbox settings',[say(o.error),row(button('pill','OK',closeView))]);
-  const list=el('div','list'),sounds=store('sounds')!='off',add=(id,...a)=>{const b=setting(...a);b.dataset.id=id;list.append(b);return b};
-  add('language','language','Language',LANGUAGE.name,()=>chooseLanguage());
-  add('jellyfin','jellyfin','Jellyfin account',o.jellyfin||'Not connected',()=>o.jellyfin?confirmView('Disconnect Jellyfin?','Continue watching and library search will stop until you connect again.','Disconnect',()=>api('jellyfin',{action:'disconnect'}).then(loadShelves).then(()=>prefs('jellyfin')),()=>prefs('jellyfin')):connectJellyfin());
-  const devices=add('devices','bluetooth','Controllers and headphones','',()=>bluetooth());
-  add('people','people','Profiles',me.many?me.name:'',()=>profiles());
-  add('phone','phone','Phone remote',o.remote?'On':'Off',()=>phoneRemote());
-  add('alerts','phone','Phone alerts',o.alerts?'On':'Off',()=>phoneAlerts());
-  const files=add('files','files','File sharing','',()=>sharing());
-  const page=add('homepage','browser','Home page','',()=>homePage());api('homepage').then(r=>page.value_(homePageState(r)));
-  add('cast','cast','Cast to this TV','',()=>casting());
-  const boxes=add('machines','server','Virtual machines','',()=>machines());
-  const ads=add('ads','shield','Ad blocker','',async()=>{const r=await api('adblock',{action:ads.lastChild.was=='On'?'off':'on'});
+  const list=el('div','list'),sounds=store('sounds')!='off',rows={};
+  // The rows below fill in what the table above names, so the table alone decides the order
+  const add=(id,value,f)=>{const [,icon,name]=SETTINGS.flat().find(s=>s[0]==id),b=setting(icon,name,value,f);b.dataset.id=id;return rows[id]=b};
+  add('language',LANGUAGE.name,()=>chooseLanguage());
+  add('jellyfin',o.jellyfin||'Not connected',()=>o.jellyfin?confirmView('Disconnect Jellyfin?','Continue watching and library search will stop until you connect again.','Disconnect',()=>api('jellyfin',{action:'disconnect'}).then(loadShelves).then(()=>prefs('jellyfin')),()=>prefs('jellyfin')):connectJellyfin());
+  const devices=add('devices','',()=>bluetooth());
+  add('people',me.many?me.name:'',()=>profiles());
+  add('phone',o.remote?'On':'Off',()=>phoneRemote());
+  add('alerts',o.alerts?'On':'Off',()=>phoneAlerts());
+  const files=add('files','',()=>sharing());
+  const page=add('homepage','',()=>homePage());api('homepage').then(r=>page.value_(homePageState(r)));
+  add('controls','',()=>controls());
+  add('cast','',()=>casting());
+  const boxes=add('machines','',()=>machines());
+  const ads=add('ads','',async()=>{const r=await api('adblock',{action:ads.lastChild.was=='On'?'off':'on'});
     if(r.error)return tellView('Ad blocker',r.error,()=>prefs('ads'));ads.value_(r.state=='on'?'On':'Off')});
   api('adblock').then(r=>ads.value_(r.state=='on'?'On':r.state=='off'?'Off':'Not set up'));
-  add('overlay','pad','Performance overlay',OVERLAY[o.overlay]||'Off',()=>overlay());
-  add('weather','sun','Weather',o.weather||'Off',()=>o.weather?confirmView('Weather',`Showing the weather for ${o.weather}.`,'Turn off',()=>api('weather',{town:null}).then(()=>{glance();prefs('weather')}),()=>prefs('weather'),['Change town',()=>pickTown()]):pickTown());
-  add('wall','picture','Wallpaper',wall,()=>wallpapers());
-  add('comfort','sofa','Comfort',comfortNow(),()=>comfort());
-  const mute=add('sounds','bell','Menu sounds',sounds?'On':'Off',()=>{const now=store('sounds')=='off';store('sounds',now?'on':'off');mute.value_(now?'On':'Off');snd('open')});
-  add('layout','eye','Home screen layout',o.hidden?`${o.hidden} hidden`:o.layout?'Changed':'Standard',()=>o.layout?confirmView('Reset the home screen?','Every app goes back to its usual place, and hidden apps return.','Reset',()=>api('layout',{layout:null}).then(rebuild).then(()=>prefs('layout')),()=>prefs('layout')):tellView('Home screen layout',`Select any tile and press ${last=='pad'?'Y':'E'} to move or hide it.`,()=>prefs('layout')));
-  const update=add('update','update','Updates','',()=>updates());
-  view('Duskbox settings',[list],{first:[...list.children].find(b=>b.dataset.id==at)});
+  add('overlay',OVERLAY[o.overlay]||'Off',()=>overlay());
+  add('weather',o.weather||seen.weather?.town||'Off',()=>weather());
+  const clock=add('clock',CLOCKS[store('clock')]||CLOCKS.auto,()=>{const all=Object.keys(CLOCKS),now=all[(Math.max(0,all.indexOf(store('clock')))+1)%all.length];store('clock',now);clock.value_(CLOCKS[now]);tick()});
+  add('wall',wall,()=>wallpapers());
+  const wait=(n=saverAfter())=>n?n+' minutes':'Off (screen off after 30 minutes)',saver=add('saver',wait(),()=>{store('saver',SAVER[(SAVER.indexOf(saverAfter())+1)%SAVER.length]);saver.value_(wait());wake()});
+  add('comfort',comfortNow(),()=>comfort());
+  const mute=add('sounds',sounds?'On':'Off',()=>{const now=store('sounds')=='off';store('sounds',now?'on':'off');mute.value_(now?'On':'Off');snd('open')});
+  add('layout',o.hidden?`${o.hidden} hidden`:o.layout?'Changed':'Standard',()=>o.layout?confirmView('Reset the home screen?','Every app goes back to its usual place, and hidden apps return.','Reset',()=>api('layout',{layout:null}).then(rebuild).then(()=>prefs('layout')),()=>prefs('layout')):tellView('Home screen layout',`Select any tile and press ${last=='pad'?'Y':'E'} to move or hide it.`,()=>prefs('layout')));
+  const update=add('update','',()=>updates());
+  for(const [title,...own] of SETTINGS)list.append(el('h3','',esc(title)),...own.map(([id])=>rows[id]));
+  view('Duskbox settings',[list],{first:rows[at]});
   // These two can take a moment, so the page doesn't wait for them
   api('bluetooth').then(r=>{const d=(r.devices||[]).filter(d=>d.connected);devices.value_(d.length>1?`${d.length} connected`:d[0]?.name||'')});
   api('machines').then(m=>{const n=(m.machines||[]).filter(x=>x.state=='on').length;boxes.value_(!m.installed?'Not set up':n?`${n} running`:'None running')});
@@ -316,6 +365,17 @@ async function connectJellyfin(done=()=>prefs('jellyfin'),who){
   },2500),code=el('div','code',esc(r.code));
   view('Connect Jellyfin',[el('p','say','On a phone or computer signed in to Jellyfin, open your profile, choose <b>Quick Connect</b> and enter:'),code,row(button('pill','Cancel',done))],{up:done,onclose:()=>clearInterval(timer)});
 }
+const CLOCKS={auto:'Automatic',12:'12 hours',24:'24 hours'};
+// ---------- the weather for the next days ----------
+async function weather(at){
+  const ok=still(),w=await api('forecast'),done=()=>prefs('weather');if(!ok())return;
+  if(w.error)return tellView('Weather',w.error,done);if(!w.town)return pickTown();
+  const change=body=>()=>{const ok=still();return api('weather',body).then(r=>{glance();if(!ok())return;return r.error?tellView('Weather',r.error,()=>weather()):body.town===null?done():weather('unit')})},now=w.now,unit=button('pill',w.f?'Show in Celsius':'Show in Fahrenheit',change({f:!w.f}));unit.dataset.id='unit';
+  const day=d=>new Date(d.date+'T12:00'),box=el('div','days',(w.days||[]).map((d,n)=>`<div><b translate="no">${esc(day(d).toLocaleDateString([],{weekday:'short'}))}</b><span role="img" aria-label="${SKY[d.sky]||'Weather'}">${ICONS[d.sky]||''}</span><b translate="no">${+d.high}°</b><em translate="no">${+d.low}°</em><small translate="no">${d.rain>=20?+d.rain+' %':''}</small></div>`).join(''));
+  const body=now?[el('p','say',`<b translate="no">${esc(w.town)}</b> · ${SKY[now.sky]||'Weather'} · ${+now.temp}°`),...(box.children.length?[box,say('The percentage is the chance of rain or snow.','small')]:[])]
+    :[say(`The weather for ${w.town} can’t be reached right now. It comes back by itself once the internet does.`)];
+  view('Weather',[...body,row(button('pill','Done',done),button('pill','Change town',()=>pickTown(()=>weather())),unit,button('pill','Turn off',change({town:null})))],{up:done,first:at&&unit});
+}
 function pickTown(done=()=>prefs('weather')){
   const out=el('div','results'),split=el('div','split');let asked=0;
   const t=typer('Type your town',async q=>{const mine=++asked,found=q?await api('towns?q='+encodeURIComponent(q)):[];if(mine!=asked||!out.isConnected)return;
@@ -325,6 +385,15 @@ function pickTown(done=()=>prefs('weather')){
     if(was)pick(out.querySelector('button')||t.first);
   },()=>out.querySelector('.hit')?.click());
   split.append(t.wrap,out);view('Weather',[split],{first:t.first,up:done});typing=t;hints();
+}
+// ---------- what each button does ----------
+const BUTTONS=[['Open','A','Enter'],['Back','B','Esc'],['Control panel','☰ Menu','M'],['Volume','LB  RB','−  +'],['Go home from any app','Hold View + Menu','Windows key + H']];
+const guide=list=>el('div','guide',`<span></span><small>Controller</small><small>Keyboard</small>`+list.map(([t,a,b])=>`<span>${t}</span><b>${a}</b><b>${b}</b>`).join(''));
+function controls(){
+  const done=()=>prefs('controls'),part=(title,list)=>[el('h3','',title),el('div','ways two tight',list.map(([a,b])=>`<b>${a}</b><span>${b}</span>`).join(''))];
+  view('What the buttons do',[guide([...BUTTONS,['Close the app you’re in','Keep holding View + Menu','–'],['Close a running app from here','X','Delete'],['Move or hide a tile','Y','E'],['Search','The magnifier, top right','/']]),row(button('pill','In apps and games',()=>
+    view('In apps and games',[...part('Streaming apps',[['A','Play and pause'],['Left, right','Skip back and forward'],['Up, down','Show the player’s buttons'],['Y','Type with the keyboard on the screen, or show hidden buttons'],['LB  RB','Page up and down'],['Right stick','Move a pointer, and press the stick to click']]),
+      ...part('Browser and desktop',[['Left stick','Move the pointer'],['A','Click'],['X','Right-click'],['Right stick','Scroll']]),say('Games get every button themselves. Only View + Menu always brings you back here.','small'),row(button('pill','Done',controls))],{up:controls})),button('pill','Done',done))],{up:done});
 }
 // ---------- casting ----------
 function casting(done=()=>prefs('cast')){
@@ -445,7 +514,9 @@ function bluetooth(done=()=>prefs('devices'),job){
   const tip=say('To add something, put it in pairing mode. On an Xbox controller, hold the small button beside the USB port until the logo blinks quickly.','small'),rows=new Map();
   let gone=false,busy=null,timer,scanAt=0,fresh=true,lost=false;told.setAttribute('role','status');h1.hidden=true;
   const end=button('pill','Done',done);
-  view('Controllers and headphones',[told,h1,mine,h2,tip,near,row(end)],{up:done,first:end,onclose:()=>{gone=true;clearTimeout(timer);api('bluetooth',{action:'stop'})}});
+  const typed=say('Type this on the keyboard, then press Enter'),digits=el('div'),code=el('div');
+  code.append(typed,digits);code.hidden=true;code.setAttribute('role','status');digits.style.cssText='font-size:4em;font-weight:700;letter-spacing:.15em;line-height:1.3';
+  view('Controllers and headphones',[told,code,h1,mine,h2,tip,near,row(end)],{up:done,first:end,onclose:()=>{gone=true;clearTimeout(timer);api('bluetooth',{action:'stop'})}});
   const text=d=>busy?.[1]==d.id?DOING[busy[0]]:linked(d);
   const look=async()=>{
     clearTimeout(timer);if(idle()){timer=setTimeout(look,2000);return}
@@ -457,10 +528,12 @@ function bluetooth(done=()=>prefs('devices'),job){
       if(lost)told.textContent='';lost=h2.hidden=tip.hidden=false;h2.textContent=r.scanning?'Looking nearby…':'Nearby';
       if(!r.scanning&&!busy&&Date.now()-scanAt>8000){scanAt=Date.now();api('bluetooth',{action:'scan'})}
     }
+    const now=busy?.[0]=='pair'&&r.code||'';
+    if(now!=digits.textContent){digits.textContent=now;code.hidden=!now;if(now)code.scrollIntoView({block:'center'})}
     if(busy?.[2]){ // accepted, but it can take a while: the device itself shows when it worked
       const d=(r.devices||[]).find(d=>d.id==busy[1]);
       if(busy[0]=='pair'?d?.paired:d?.connected)busy=null;
-      else if(Date.now()>busy[2]){busy=null;told.textContent='That didn’t work. Check that it’s on and close by, then try again.'}
+      else if(!now&&Date.now()>busy[2]){busy=null;told.textContent='That didn’t work. Check that it’s on and close by, then try again.'}
     }
     const found=(r.devices||[]).filter(d=>d.name),was=sel,at=scope().indexOf(sel);
     for(const[id,b]of rows)if(!found.some(d=>d.id==id)&&busy?.[1]!=id&&!r.error){b.remove();rows.delete(id)}
@@ -520,9 +593,8 @@ async function updates(done=()=>prefs('update')){
 async function welcome(step=0){
   const ok=still(),o=await api('options');if(!ok())return;
   const go=n=>()=>welcome(n),finish=()=>{api('welcome',{});closeView()};
-  const guide=el('div','guide',`<span></span><small>Controller</small><small>Keyboard</small>`+[['Open','A','Enter'],['Back','B','Esc'],['Control panel','☰ Menu','M'],['Volume','LB  RB','−  +'],['Go home from any app','Hold View + Menu','Windows key + H']].map(([t,a,b])=>`<span>${t}</span><b>${a}</b><b>${b}</b>`).join(''));
   const pages=[
-    ['Welcome to Duskbox',[guide],['Next',go(1)],['Pair a controller',()=>bluetooth(go(0))],['Skip setup',finish]],
+    ['Welcome to Duskbox',[guide(BUTTONS)],['Next',go(1)],['Pair a controller',()=>bluetooth(go(0))],['Skip setup',finish]],
     ['Your movies and shows',[say(o.jellyfin?`Jellyfin is connected as ${o.jellyfin}.`:'Connect Jellyfin to pick up where you left off, right from the home screen. You need a phone or computer that is signed in to it.')],...(o.jellyfin?[['Next',go(2)]]:[['Connect',()=>connectJellyfin(go(2))],['Not now',go(2)]])],
     ['Weather',[say(o.weather?`Showing the weather for ${o.weather}.`:'Show the temperature beside the clock. Only your town’s location is sent, to Open\u2011Meteo.')],...(o.weather?[['Next',go(3)]]:[['Choose your town',()=>pickTown(go(3))],['Not now',go(3)]])],
     ['Phone remote',[say('Use your phone to type, move the pointer and change the volume. There is no app to install.')],['Set it up',()=>phoneRemote(go(4))],['Not now',go(4)]],

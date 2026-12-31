@@ -14,11 +14,12 @@ document.head.append(el('style','',`
 .big .tile .art{flex-direction:column;gap:.3vw;padding:0 .6rem;text-align:center;line-height:1.15}.big .tile .art svg,.big .tile .art img{width:2.3vw;height:2.3vw}.big .tile .art span{line-height:1.12}
 .big .lib .results{grid-template-columns:repeat(2,minmax(0,1fr))}.big .lib .covers{grid-template-columns:repeat(4,minmax(0,1fr));height:min(43.2rem,100vh - 22rem)}.big .card .art{font-size:1.4rem;line-height:1.15;padding:.6rem .7rem 1rem}.big .game .cover{height:min(39rem,100vh - 25rem)}.big .lib .list{gap:.3rem}.big .lib .item{padding:.35rem 1.4rem}
 
+@media (prefers-reduced-transparency:reduce){#dock,#panel,#hud{background:#1b2130;backdrop-filter:none}}
 .strong{background:#000}
 .strong #shade{background:#000000b8}.strong.deep #shade,.strong.view #shade,.strong.panel #shade{background:#000000d9}
 .strong #hero p,.strong #nowPill,.strong #view h3,.strong #panel h3,.strong .item em,.strong .hit small,.strong .none,.strong .say.small,.strong .typed.empty,.strong .guide small,.strong .faces small,.strong .opt.line em,
 .strong #nowBox small,.strong .walls .label,.strong .ways.two span,.strong #appIn button{opacity:1}
-.strong .item,.strong .hit,.strong .key,.strong .pill,.strong .opt,.strong .round,.strong .typed,.strong #hints b,.strong .guide b,.strong #dock,.strong #notices p{background:#0a0d14;box-shadow:inset 0 0 0 .12rem #ffffff80}
+.strong .item,.strong .hit,.strong .key,.strong .pill,.strong .opt,.strong .round,.strong .typed,.strong #hints b,.strong .guide b,.strong #dock,.strong .days>div,.strong #notices p{background:#0a0d14;box-shadow:inset 0 0 0 .12rem #ffffff80}
 .strong #panel,.strong #hud{background:#000;backdrop-filter:none;box-shadow:0 0 0 .15rem #fff}.strong #dock{backdrop-filter:none}
 .strong .lib .item.on:not(.sel){background:#39415a}
 .strong #hero::before{display:none}

@@ -10,6 +10,7 @@ The TV runs it as root without a password, so any program of the owner can too. 
   add-person PERSON         a login with a private folder  (password on stdin)
   remove-person PERSON      takes a login away. The files stay
   settings                  writes the sharing settings again
+  backup                    starts the nightly backup now, if backups are set up
 ID comes from the list, never a device name. A drive that isn't completely blank is never prepared, and nothing can change that."""
 import ctypes, fcntl, grp, hashlib, json, os, pwd, re, stat, subprocess, sys, tempfile, time
 from contextlib import contextmanager
@@ -691,9 +692,17 @@ def remove_person(who):
     restart()
 
 
+def backup_now():
+    """Only starts what backup.sh set up. Where it goes and what is in it can't be chosen here"""
+    if not (ETC / "systemd/system/duskbox-backup.service").is_file():
+        raise No("Backups aren't set up on this PC yet.")
+    run("systemctl", "start", "--no-block", "duskbox-backup.service")
+
+
 # ---------- what may be asked ----------
 ACTIONS = {"drives": (lambda: print(json.dumps(report())),), "add": (add, ID, NAME), "prepare": (prepare, NAME, ID), "replace": (replace, NAME, ID), "continue": (go_on,),
-           "share": (turn_on,), "password": (password,), "add-person": (add_person, PERSON), "remove-person": (remove_person, PERSON), "settings": (lambda: (ready(), settings()),)}
+           "share": (turn_on,), "password": (password,), "add-person": (add_person, PERSON), "remove-person": (remove_person, PERSON), "settings": (lambda: (ready(), settings()),),
+           "backup": (backup_now,)}
 MORE = {"prepare": ID, "password": PERSON}  # one more argument, which may be left out
 
 

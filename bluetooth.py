@@ -2,13 +2,16 @@
 
 busctl reads the devices and does one-off jobs. BlueZ stops searching as soon as whoever asked for it is gone, and pairing needs
 an "agent" that stays connected, so while either is going on a bluetoothctl runs in the background and does both."""
-import json, re, subprocess, threading, time
+import json, os, re, struct, subprocess, threading, time
 
 from system import quiet
 
 SCAN = 120
 MAC = re.compile(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")
 KINDS = (("input-gaming", "gamepad"), ("audio-", "audio"), ("input-keyboard", "keyboard"), ("input-", "mouse"), ("phone", "phone"))
+# What bluetoothctl prints when a code has to be typed on the device. Only its own [agent] lines count, not a device's name
+CODE = re.compile(r"^(?:\[[^\]\n]*\][#>][ \t]*)*\[agent\][ \t]*(?:Passkey|PIN code):[ \t]*(\d{4,16})\b", re.M)
+COLOURS = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08]")
 FAILED = {"pair": "That didn't work. Put the device in pairing mode and try again.",
           "connect": "It didn't answer. Turn it on, or press a button on it, and try again.",
           "disconnect": "Couldn't disconnect it.", "forget": "Couldn't forget it."}
@@ -23,9 +26,29 @@ def busctl(*args, timeout=5):
         return False
 
 
+def code_in(text):
+    """The last code to type on a device in bluetoothctl's output, or None"""
+    found = CODE.findall(COLOURS.sub("", text).replace("\r", "\n"))
+    return found[-1] if found else None
+
+
+def unblock():
+    """Lift the kernel's own Bluetooth switch, which airplane mode turns off. Whoever sits at the PC may write to it"""
+    try:
+        switch = os.open("/dev/rfkill", os.O_WRONLY)
+        try:
+            os.write(switch, struct.pack("<IBBBB", 0, 2, 3, 0, 0))  # Bluetooth, change all, not blocked
+        finally:
+            os.close(switch)
+        time.sleep(.5)  # until BlueZ has noticed
+    except OSError:
+        pass
+
+
 class Bluetooth:
     def __init__(self):
         self.lock, self.helper, self.scan_ends, self.jobs = threading.Lock(), None, 0, set()
+        self.pairing, self.heard, self.code = False, "", None
 
     @staticmethod
     def objects():
@@ -66,7 +89,8 @@ class Bluetooth:
             if d["Address"] not in devices or new["paired"]:
                 devices[d["Address"]] = new
         order = lambda d: (not d["connected"], not d["paired"], d["kind"] != "gamepad", d["name"].lower())
-        return {"on": bool(adapter and tree[adapter]["org.bluez.Adapter1"].get("Powered")), "scanning": self.scanning, "devices": sorted(devices.values(), key=order)}
+        code = self.code
+        return {**({"code": code} if code else {}), "on": bool(adapter and tree[adapter]["org.bluez.Adapter1"].get("Powered")), "scanning": self.scanning, "devices": sorted(devices.values(), key=order)}
 
     # ---------- the helper that stays connected ----------
     def tell(self, line):
@@ -82,12 +106,29 @@ class Bluetooth:
             return True
         try:
             # NoInputNoOutput: devices that can't show a code, such as controllers and headphones, pair without asking anything
-            self.helper = subprocess.Popen(["bluetoothctl", "--agent", "NoInputNoOutput"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+            self.helper = subprocess.Popen(["bluetoothctl", "--agent", "NoInputNoOutput"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                            stderr=subprocess.DEVNULL, text=True)
         except OSError:
             return False
+        threading.Thread(target=self.listen, args=(self.helper.stdout,), daemon=True).start()
         threading.Thread(target=self.mind, args=(self.helper,), daemon=True).start()
         return True
+
+    def listen(self, out):
+        """Read all it prints, or it would get stuck, and pick out a code"""
+        try:
+            while chunk := os.read(out.fileno(), 4096):
+                self.hear(chunk.decode("utf-8", "replace"))
+            out.close()
+        except (OSError, ValueError, TypeError):
+            pass
+
+    def hear(self, text):
+        with self.lock:
+            if self.pairing:
+                self.heard += text  # a code can arrive in pieces
+                self.code = code_in(self.heard) or self.code
+                self.heard = self.heard[-2000:]
 
     def mind(self, helper):
         """Stop it when it is no longer needed"""
@@ -121,7 +162,8 @@ class Bluetooth:
         if not adapter:
             return {"error": "This PC has no Bluetooth, or it isn't working."}
         if action in ("scan", "pair", "connect") and not tree[adapter]["org.bluez.Adapter1"].get("Powered"):
-            if not busctl("set-property", "org.bluez", adapter, "org.bluez.Adapter1", "Powered", "b", "true"):
+            on = lambda: busctl("set-property", "org.bluez", adapter, "org.bluez.Adapter1", "Powered", "b", "true")
+            if not on() and (unblock() or not on()):
                 return {"error": "Bluetooth won't turn on."}
         if action == "scan":
             with self.lock:
@@ -162,7 +204,14 @@ class Bluetooth:
                 self.start_helper()
             if fresh:
                 time.sleep(1.5)  # until its agent is registered
-            if not call("Pair", 45) and not self.objects().get(path, {}).get("org.bluez.Device1", {}).get("Paired"):
+            with self.lock:
+                self.pairing, self.heard, self.code = True, "", None
+            try:
+                paired = call("Pair", 45)
+            finally:
+                with self.lock:
+                    self.pairing, self.heard, self.code = False, "", None
+            if not paired and not self.objects().get(path, {}).get("org.bluez.Device1", {}).get("Paired"):
                 return False
         # Trusted devices reconnect by themselves
         busctl("set-property", "org.bluez", path, "org.bluez.Device1", "Trusted", "b", "true")

@@ -27,8 +27,8 @@ class HomeTest(unittest.TestCase):
     def test_every_icon_is_drawn(self):
         drawn = set(re.findall(r"[\s,{](\w+):(?:S\(|'<svg)", BOTH))
         used = set(re.findall(r"ICONS\.(\w+)", BOTH)) | set(re.findall(r"setting\('(\w+)'", BOTH)) | \
-            set(re.findall(r"(?<!\.)add\([\w.']+,'(\w+)'", BOTH)) | set(re.findall(r"\w+:'(\w+)'", re.search(r"const KIND=\{(.*?)\}", FEATURES)[1]))
-        self.assertGreater(len(used), 15)
+            set(re.findall(r"\['[a-z]+','([a-z]+)','[A-Z]", BOTH)) | set(re.findall(r"(?<!\.)add\([\w.']+,'(\w+)'", BOTH)) | set(re.findall(r"\w+:'(\w+)'", re.search(r"const KIND=\{(.*?)\}", FEATURES)[1]))
+        self.assertGreater(len(used), 30)
         self.assertEqual(used - drawn, set())
 
     def test_every_id_exists(self):

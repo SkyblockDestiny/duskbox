@@ -1,5 +1,5 @@
 """Tests for the system side: Steam, Bluetooth, controllers, windows, notices and updates. Run with: python3 -m unittest"""
-import io, json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time, types, unittest
+import errno, io, json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time, types, unittest
 from pathlib import Path
 from unittest import mock
 import bluetooth, bus, pad, server, steam, system
@@ -95,8 +95,10 @@ class FakePad:
         self.fd, self.path, self.name, self.info = self.r, path, "Pretend", Info(vendor=vendor, product=product)
         self.events, self.values, self.down, self.log, self.dead = [], {a: 0 for a in axes}, set(), [], False
 
+    buttons = [A, B, X, Y, SELECT, START, GUIDE]
+
     def capabilities(self):
-        return {1: [A, B, X, Y, SELECT, START, GUIDE], 3: [(a, Info(min=-100, max=100)) for a in self.values]}
+        return {1: self.buttons, 3: [(a, Info(min=-100, max=100)) for a in self.values]}
 
     def absinfo(self, code):
         return Info(value=self.values[code])
@@ -235,6 +237,46 @@ class RunTest(unittest.TestCase):
         self.assertTrue(wait_for(lambda: any(n == "REL_X" and v > 0 for n, v in self.out.got)))
         dev.send((3, Z, 0))
 
+    def test_right_stick_or_triggers(self):
+        def right(rest):
+            dev = FakePad(axes=(LX, LY, Z, RZ))
+            dev.values |= {Z: rest, RZ: rest}
+            return RX in pad.Pad(dev, dev.capabilities(), Codes()).axes.values()
+        self.assertEqual((right(0), right(-100)), (True, False))
+
+    def test_old_xbox_firmware(self):
+        dev = FakePad()
+        dev.buttons = [A, B, X, Y, START, 158, 172]
+        self.start(dev)
+        dev.send((1, 172, 1), (1, 172, 0), (1, START, 1), (1, 158, 1))
+        self.assertTrue(wait_for(lambda: self.acts == ["guide", "home"]))
+        dev.send((1, 158, 0), (1, START, 0))
+
+    def test_worn_stick(self):
+        dev = FakePad()
+        dev.values[RX] = 35
+        self.start(dev, "web")
+        self.assertTrue(wait_for(lambda: "grab" in dev.log))
+        p = self.pads[dev.path]
+        dev.send((3, RX, 36), (3, RX, 35))
+        time.sleep(.1)
+        self.assertEqual((self.out.got, p.map.busy), ([], False))  # the pointer stays put
+        self.assertEqual((p.scale(RX, 100), p.scale(RX, -100)), (1, -1))  # and full speed is still there both ways
+        dev.send((3, RX, -100), (3, RX, 35))  # pushing it the other way changes nothing
+        time.sleep(1.2)
+        self.assertEqual((p.scale(RX, 35), p.map.busy), (0, False))
+
+    def test_stick_held_while_connecting(self):
+        dev = FakePad()
+        dev.values[RX] = 35
+        p = pad.Pad(dev, dev.capabilities(), Codes())
+        p.set_mode("web")
+        p.event(Info(type=E.EV_ABS, code=RX, value=0), 10)
+        self.assertTrue(p.map.busy)  # let go, which now looks like a pull to the left
+        self.assertEqual((p.settle(10.5), p.map.busy), ([], True))
+        p.settle(11.1)  # resting there, so that is the real middle
+        self.assertEqual((p.map.busy, p.scale(RX, 0), p.scale(RX, 35)), (False, 0, .35))
+
     def test_phone_scrolling_sends_both_kinds(self):
         self.start(FakePad())
         pad.inject([("rel", "REL_WHEEL", -2)])
@@ -360,6 +402,73 @@ class HubTest(unittest.TestCase):
         self.pass_time(15)
         self.assertIsNone(self.hub.front)
         self.assertIn("Jellyfin", self.hub.state()["error"])
+
+    def test_a_program_that_ends_without_a_window_says_so(self):
+        for code, said in ((0, "closed before"), (-11, "unexpectedly"), (1, "unexpectedly"), (-15, "")):  # -11: it crashed, -15: Linux asked it to stop
+            self.windows(active=10)
+            self.code = None
+            self.hub.open("retroarch")
+            self.exit(code)
+            self.pass_time(12)
+            self.assertIsNone(self.hub.front)
+            self.assertIn(said, self.hub.state()["error"])
+            self.assertEqual(bool(said), bool(self.hub.state()["error"]))
+
+    def test_a_website_stuck_without_a_window_starts_again(self):
+        self.windows(active=10)
+        self.table[50] = (10, 50)
+        self.hub.open("netflix")
+        self.pass_time(65)
+        self.assertIsNone(self.hub.front)
+        self.kill.side_effect = lambda pid, sig: self.table.pop(pid, None)
+        self.hub.open("netflix")
+        self.kill.assert_called_with(50, signal.SIGKILL)
+        self.assertEqual(self.hub.spawn.call_count, 2)
+
+    def test_an_app_that_is_removed_while_it_is_still_open(self):
+        self.windows(active=10)
+        self.hub.apps = {**self.hub.apps, "flat-x": {"id": "flat-x", "name": "X", "cmd": ["x"]}}
+        self.table[50] = (10, 50)
+        self.hub.open("flat-x")
+        self.hub.home()
+        self.hub.apps = {i: a for i, a in self.hub.apps.items() if i != "flat-x"}
+        self.kill.assert_called_with(50, signal.SIGKILL)
+        self.pass_time(3)
+        self.assertEqual(self.hub.home(), {"ok": True})
+        self.assertEqual((self.hub.running, self.hub.open_names()), ({}, []))
+
+    def test_an_app_that_cannot_open_again_says_why(self):
+        self.windows(active=10)
+        self.table[50] = (10, 50)
+        self.hub.open("jellyfin")
+        self.hub.home()
+        self.hub.close("jellyfin")
+        self.hub.open("jellyfin")
+        self.exit(0)
+        self.hub.spawn.side_effect = FileNotFoundError
+        self.pass_time(12)
+        self.assertIsNone(self.hub.front)
+        self.assertIn("installed", self.hub.state()["error"])
+
+    def test_waking_the_tv_at_once_doesnt_leave_it_dark(self):
+        said, slow = [], threading.Event()
+
+        def quiet(*cmd):
+            if cmd[-1] == "off":
+                slow.wait(5)
+            said.append(cmd[-1])
+        with mock.patch.object(server, "quiet", quiet):
+            self.hub.screen(False)
+            self.hub.screen(True)
+            slow.set()
+            self.assertTrue(wait_for(lambda: len(said) == 2))
+        self.assertEqual(said[-1], "on")
+
+    def test_a_full_disk_is_not_a_missing_app(self):
+        self.hub.spawn.side_effect = OSError(errno.ENOSPC, "No space left on device")
+        self.assertIn("full", self.hub.open("jellyfin")["error"])
+        self.hub.spawn.side_effect = FileNotFoundError(errno.ENOENT, "No such file")
+        self.assertIn("installed", self.hub.open("jellyfin")["error"])
 
     def test_going_to_the_home_screen_with_a_mouse(self):
         self.hub.open("browser")
@@ -549,6 +658,41 @@ class BluetoothTest(unittest.TestCase):
             self.assertEqual(self.b.status(), {"on": False, "scanning": False, "devices": []})
             self.assertIn("error", self.b.act("scan"))
 
+    def test_code_to_type(self):
+        red, off = "\x1b[0;91m", "\x1b[0m"
+        for text, code in ((f"{red}[agent]{off} PIN code: 482913\n", "482913"), (f"\r\x1b[K{red}[agent]{off} Passkey: \x1b[1;90m04\x1b[1;37m2913{off}\n", "042913"),
+                           (f"\x01\x1b[0;94m\x02[bluetooth]\x01{off}\x02# {red}[agent]{off} PIN code: 1234", "1234"),
+                           ("[agent] PIN code: 111111\n[agent] PIN code: 222222\n", "222222"),
+                           (f"{red}[agent]{off} Enter PIN code: ", None), ("[agent] Confirm passkey 123456 (yes/no): ", None),
+                           ("[NEW] Device AA:BB:CC:00:00:09 [agent] PIN code: 6666\n", None), ("[CHG] Controller Discovering: yes\n", None), ("", None)):
+            self.assertEqual(bluetooth.code_in(text), code, text)
+
+    def test_code_shows_only_while_pairing(self):
+        self.b.hear("[agent] PIN code: 482913\n")
+        self.assertNotIn("code", self.b.status())
+        seen = []
+
+        def busctl(*args, timeout=5):
+            if args[-1] == "Pair":
+                self.b.hear("\x1b[0;91m[agent]\x1b[0m PIN code: 48")
+                self.b.hear("2913\n")
+                self.b.hear("[CHG] Device AA:BB:CC:00:00:02 Connected: yes\n")
+                seen.append(self.b.status().get("code"))
+            return True
+        with mock.patch.object(bluetooth, "busctl", busctl):
+            self.b.act("scan")
+            self.assertEqual(self.b.act("pair", "AA:BB:CC:00:00:02"), {"ok": True})
+        self.assertEqual(seen, ["482913"])
+        self.assertNotIn("code", self.b.status())
+
+    def test_reads_what_the_helper_prints(self):
+        out, into = os.pipe()
+        self.b.pairing = True
+        os.write(into, b"\xff[bluetooth]# \n" + b"x" * 9000 + b"\n[agent] Passkey: 012345\n")
+        os.close(into)
+        self.b.listen(os.fdopen(out, "rb"))
+        self.assertEqual(self.b.code, "012345")
+
     def test_scanning_ends(self):
         self.assertEqual(self.b.act("scan"), {"ok": True})
         self.assertTrue(self.b.status()["scanning"])
@@ -565,6 +709,18 @@ class BluetoothTest(unittest.TestCase):
         self.assertIn("pairing mode", self.b.act("pair", "AA:BB:CC:00:00:02")["error"])
         self.assertEqual(self.b.act("forget", "AA:BB:CC:00:00:01"), {"ok": True})
         self.assertEqual(self.calls[-1][-2:], ("o", "/org/bluez/hci0/dev_AA_BB_CC_00_00_01"))
+
+    def test_bluetooth_that_was_switched_off(self):
+        off = json.loads(bluez())
+        for o in off["data"][0].values():
+            if "org.bluez.Adapter1" in o:
+                o["org.bluez.Adapter1"]["Powered"]["data"] = False
+        self.broken = ("Powered",)
+        with mock.patch.object(bluetooth, "quiet", lambda *a: json.dumps(off)), mock.patch.object(bluetooth, "unblock", lambda: setattr(self, "broken", ())):
+            self.assertEqual(self.b.act("scan"), {"ok": True})
+        with mock.patch.object(bluetooth, "quiet", lambda *a: json.dumps(off)), mock.patch.object(bluetooth, "unblock", lambda: None):
+            self.broken = ("Powered",)
+            self.assertIn("turn on", self.b.act("scan")["error"])
 
     def test_bad_requests(self):
         for action, mac in (("pair", "x; rm"), ("pair", None), ("connect", "aa:bb"), ("explode", "AA:BB:CC:00:00:01"), ("pair", "AA:BB:CC:00:00:01\n")):
@@ -597,6 +753,43 @@ class PadsTest(TempTest):
         self.battery("g-xone", [("Wired", GAMEPAD)], STATUS="Not charging", CAPACITY_LEVEL="Unknown")
         self.assertEqual([tuple(p.values()) for p in system.pads(self.dir)], [("DualSense Wireless Controller", 65, True), ("Xbox Wireless Controller", 85, False),
                          ("Xbox Wireless Controller", 15, False), ("Nintendo Switch Pro Controller", 100, True)])
+
+
+class RoomTest(TempTest):
+    def test_a_drive_that_never_answers(self):
+        """The others still show, nobody waits long, and it isn't asked again while the first question hangs"""
+        mounts = self.put("mounts", "/dev/a / ext4 rw 0 0\n/dev/b /media/My\\040stick vfat ro 0 0\nproc /proc proc rw 0 0\n")
+        stuck, go, asked = False, threading.Event(), []
+        self.addCleanup(go.set)
+
+        def usage(mount):
+            asked.append(mount)
+            if stuck and mount != "/":
+                go.wait(30)
+            return mock.Mock(used=1, free=2, total=3)
+
+        room = system.Room(wait=.2)
+        names = lambda: [(d["name"], d["fixed"]) for d in system.disks(mounts)]
+        both = [("System", False), ("My stick", True)]
+        with mock.patch.object(system, "ROOM", room), mock.patch.object(system.shutil, "disk_usage", usage):
+            self.assertEqual(names(), both)
+            stuck, start, threads = True, time.monotonic(), threading.active_count()
+            for _ in range(20):
+                self.assertEqual(names(), both)  # with what it last said
+            self.assertLess(time.monotonic() - start, 3)
+            self.assertLessEqual(threading.active_count(), threads + 1)
+            self.assertEqual((asked.count("/media/My stick"), asked.count("/")), (2, 21))
+            room.keep = 0.1
+            time.sleep(.15)
+            self.assertEqual(names(), both[:1])
+            stuck = False
+            go.set()
+            self.assertTrue(wait_for(lambda: names() == both))
+
+    def test_a_drive_that_is_gone(self):
+        mounts = self.put("mounts", "/dev/a / ext4 rw 0 0\n")
+        with mock.patch.object(system, "ROOM", system.Room()), mock.patch.object(system.shutil, "disk_usage", side_effect=OSError("gone")):
+            self.assertEqual(system.disks(mounts), [])
 
 
 class HealthTest(TempTest):
@@ -734,6 +927,57 @@ class UpdatesTest(TempTest):
             self.assertEqual([f.name for f in (self.here / "languages").iterdir()], ["de.json"])
             self.assertIn("old version", got["message"])
 
+    def test_a_power_cut_during_an_update(self):
+        first = self.git(self.source, "rev-parse", "HEAD")
+        new = self.release(self.installer("new"), "New")
+        self.u.check()
+        # Halfway through: a file is new already, but git hadn't noted it down, and its lock is still there
+        shutil.copy(self.repo / "install.sh", self.source / "install.sh")
+        (self.source / ".git/index.lock").touch()
+        self.put("data/merging", new)
+        self.u.check()  # only looking leaves it alone, because an update may be busy
+        self.assertTrue((self.source / ".git/index.lock").exists())
+        self.assertEqual(self.install()["state"], "done")
+        self.assertIn("exit 1", (self.dir / "data/before-mending.patch").read_text())
+        self.assertEqual((self.git(self.source, "rev-parse", "HEAD"), (self.here / "server.py").read_text()), (new, "new\n"))
+        self.assertFalse((self.dir / "data/merging").exists())
+        self.assertNotEqual(first, new)
+
+    def test_own_work_in_the_folder_is_never_lost(self):
+        self.put("data/merging", self.git(self.source, "rev-parse", "HEAD"))
+        (self.source / "install.sh").write_text("echo mine")
+        self.git(self.source, "commit", "-qam", "Mine")
+        mine = self.git(self.source, "rev-parse", "HEAD")
+        self.release(self.installer("new"), "New")
+        self.assertEqual(self.install()["state"], "failed")
+        self.assertEqual(self.git(self.source, "rev-parse", "HEAD"), mine)
+
+    def test_a_power_cut_while_files_are_replaced(self):
+        data = self.dir / "data"
+        self.release(self.installer("new"), "New")
+        self.install()
+        self.assertFalse((data / "installing").exists())
+        self.assertFalse(server.mend(self.here, data))  # it went well, so there is nothing to mend
+        self.assertEqual((self.here / "server.py").read_text(), "new\n")
+        self.put("data/installing", str(self.here))
+        self.assertFalse(server.mend(self.dir / "elsewhere", data))
+        self.assertTrue(server.mend(self.here, data))
+        self.assertEqual((self.here / "server.py").read_text(), "old")
+        self.assertEqual(list(self.here.glob("*.new")), [])
+        self.assertFalse(server.mend(self.here, data))
+
+    def test_old_locks_go_and_fresh_ones_stay(self):
+        old, fresh = self.source / ".git/refs/remotes/origin/main.lock", self.source / ".git/index.lock"
+        old.touch(), fresh.touch(), os.utime(old, (1e9, 1e9))
+        self.u.tidy()
+        self.assertEqual((old.exists(), fresh.exists()), (False, True))
+
+    def test_no_update_on_a_full_disk(self):
+        self.release(self.installer("new"), "New")
+        with mock.patch.object(system.shutil, "disk_usage", return_value=mock.Mock(free=10**7)):
+            self.assertIn("full", self.install()["message"])
+        self.assertEqual((self.here / "server.py").read_text(), "old")
+
     def test_refusing(self):
         self.release(self.installer("new"), "New")
         (self.source / "install.sh").write_text("mine")
@@ -798,6 +1042,44 @@ class UpdatesTest(TempTest):
         with mock.patch.object(system.threading, "Timer") as timer:
             self.assertEqual(self.u.act("restart"), {"ok": True})
         self.assertEqual(timer.call_args.kwargs["args"], ("systemctl", "--user", "--no-block", "restart", "duskbox.service"))
+
+
+class MachinesTest(unittest.TestCase):
+    def test_no_machines_or_no_access(self):
+        import machines
+        for uri, trouble in (("qemu:///system", False), ("", True)):
+            with mock.patch.object(machines.shutil, "which", return_value="/usr/bin/virsh"), \
+                    mock.patch.object(machines, "quiet", lambda *a, timeout=0: uri if a[-1] == "uri" else ""):
+                self.assertEqual("error" in machines.Machines().status(), trouble)
+
+
+class MendTest(TempTest):
+    def test_starting_after_a_power_cut_runs_the_old_version(self):
+        app = (self.dir / "app").resolve()
+        app.mkdir()
+        shutil.copy(server.HERE / "server.py", app)  # the new one, with the files it needs still missing
+        self.put("share/duskbox-data/previous/server.py", "print('the old one runs')")
+        self.put("share/duskbox-data/installing", str(app))
+        r = subprocess.run([sys.executable, "-B", str(app / "server.py")], env={**os.environ, "XDG_DATA_HOME": str(self.dir / "share")}, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.stdout.strip(), "the old one runs", r.stderr)
+
+
+class RootUpdateTest(TempTest):
+    def test_a_damaged_copy_is_fetched_again(self):
+        tool = types.ModuleType("root_update")
+        exec(compile((server.HERE / "root-update").read_text(), "root-update", "exec"), tool.__dict__)
+        tool.SOURCE, tool.TOOLS, tried = self.dir / "copy", {}, []
+        self.put("copy/.git/index.lock", "")
+
+        def fetch(tested):
+            tried.append(tool.SOURCE.exists())
+            if tried[-1]:
+                raise subprocess.CalledProcessError(128, "git")
+        answer = io.BytesIO(json.dumps({"workflow_runs": [{"head_sha": "a" * 40}]}).encode())
+        with mock.patch.object(tool, "fetch", fetch), mock.patch.object(tool.os, "geteuid", lambda: 0), mock.patch.object(tool.os, "umask"), \
+                mock.patch.object(tool.sys, "argv", ["x"]), mock.patch.object(tool.urllib.request, "urlopen", return_value=answer):
+            tool.main()
+        self.assertEqual(tried, [True, False])
 
 
 class StartsTest(TempTest):

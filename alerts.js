@@ -17,7 +17,7 @@ async function phoneAlerts(told='',done=()=>prefs('alerts')){
   const test=async()=>{status.textContent='Sending…';const x=await act('test');
     status.textContent=x.demo?'This is a demo. On the TV PC, this sends a message to your phone.':x.error||'Sent. Nothing on your phone after a minute? Check the name in the app.'};
   const fresh=()=>confirmView('Make a new name?','Phones that use the old name get no more messages, until you add the new one there.','Make a new name',change('new'),()=>again());
-  view('Phone alerts',[box,say(`Anyone who knows this name can read the messages, so keep it to yourself. ${through}${plain}`,'small'),say('Each problem is sent once, and again if it lasts a week or comes back. From 22:00 to 8:00, only drive problems are sent.','small'),status,
+  view('Phone alerts',[box,say(`Anyone who knows this name can read the messages, so keep it to yourself. ${through}${plain}`,'small'),say('Each problem is sent once, and again if it lasts a week. One that comes and goes is sent once a day at most, unless it’s a drive. From 22:00 to 8:00, only drive problems are sent.','small'),status,
     row(button('pill','Send a test',test),button('pill','New name',fresh),server,button('pill','Turn off',async()=>{const x=await act('off');x.error?tellView('Phone alerts',x.error,()=>again()):done()}),button('pill','Done',done))],{up:done});
 }
 function alertServer(r,done){

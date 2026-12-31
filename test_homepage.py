@@ -1,6 +1,6 @@
 """The home page for phones and computers: who gets an answer, what is in it, its limits, and turning it on and off.
 Run with: python3 -m unittest"""
-import json, re, socket, subprocess, tempfile, threading, time, types, unittest
+import html.parser, json, re, socket, subprocess, tempfile, threading, time, types, unittest
 from pathlib import Path
 from unittest import mock
 import extras, homepage, server
@@ -358,6 +358,46 @@ class SettingTest(unittest.TestCase):
         self.assertEqual(x.post("homepage", {"action": "on"})["name"], "http://duskbox.local")
         self.assertEqual(x.post("homepage", {"action": "off"}), {"state": "off"})
         self.assertFalse([c for c in self.ran if c[0] != "qrencode"])
+
+
+class LanguageCase(unittest.TestCase):
+    def test_every_text_is_in_german_and_spanish(self):
+        template = homepage.template()
+        words = json.loads(re.search(r"const words=(\{.*?\n\});", template, re.S)[1])
+        apps = [(key, 1, state) for key in ("jellyfin", *homepage.APPS) for state in ("on", "off", "here")]
+        page = homepage.render(template, {"apps": apps, "files": True, "remote": True}, "192.168.1.20").decode()
+        texts, skip, own = set(), [], []
+
+        class Texts(html.parser.HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                has = dict(attrs)
+                if "data-de" in has or "data-es" in has:
+                    own.append((has.get("data-de"), has.get("data-es")))
+                    skip.append(tag)
+                elif tag in ("script", "style", "code"):
+                    skip.append(tag)
+
+            def handle_endtag(self, tag):
+                if skip and skip[-1] == tag:
+                    skip.pop()
+
+            def handle_data(self, data):
+                if not skip and data.strip():
+                    texts.add(data)
+        reader = Texts()
+        reader.feed(page)
+        reader.close()
+        names = {"family", "Windows", "Mac", "Android", "Linux", "Jellyfin", *(name for name, _ in homepage.APPS.values())}
+        self.assertEqual(texts - names, set(words))
+        self.assertEqual(len(own), 3)
+        for both in [*words.values(), *own]:
+            self.assertTrue(len(both) == 2 and all(both), both)
+
+    def test_script_is_sent_as_it_was_allowed(self):
+        template, script = homepage.template(), r"<script>(.*?)</script>"
+        page = homepage.render(template, homepage.pretend(""), "192.168.1.20").decode()
+        self.assertEqual(re.search(script, page, re.S)[1], re.search(script, template, re.S)[1])
+        self.assertIn('<html lang="en">', page)
 
 
 if __name__ == "__main__":

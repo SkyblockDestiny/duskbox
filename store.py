@@ -1,5 +1,6 @@
 """Installing apps from the TV: desktop apps from Flathub for this user only, and server apps through apps.sh's fixed list."""
-import hashlib, html, json, re, subprocess, threading, time
+import hashlib, html, json, os, re, socket, subprocess, threading, time
+from concurrent.futures import ThreadPoolExecutor
 
 from system import DATA, log
 
@@ -14,6 +15,47 @@ GROUPS = {"popular": "collection/popular", "games": "collection/category/game", 
 # Duskbox sets these up itself, better suited to the TV
 OURS = {"com.valvesoftware.Steam", "org.libretro.RetroArch", "org.jellyfin.JellyfinDesktop", "rocks.shy.VacuumTube", "org.fcast.Receiver", "com.google.Chrome"}
 COLORS = ("#355c9c,#6f9bd8", "#7a3b8f,#b06fc4", "#1f7a63,#52b896", "#a34a2a,#dd8a5c", "#37424f,#66788c", "#8a2f4c,#cc6484")
+# TV and streaming sites from many places. They wait in the library, so that nobody's More apps fills up with another country's channels
+SITES = {"web-" + i: {"id": "web-" + i, "name": n, "sub": s, "url": u} for i, n, s, u in (
+    ("arte", "ARTE", "Films and culture, free. Europe", "https://www.arte.tv/"),
+    ("archive", "Internet Archive", "Old films, free. Anywhere", "https://archive.org/details/movies"),
+    ("nasa", "NASA+", "Launches and space, free. Anywhere", "https://plus.nasa.gov/"),
+    ("ted", "TED", "Short talks, free. Anywhere", "https://www.ted.com/talks"),
+    ("dailymotion", "Dailymotion", "News and music videos, free. Anywhere", "https://www.dailymotion.com/"),
+    ("viki", "Viki", "Shows and films from Asia", "https://www.viki.com/"),
+    ("mubi", "MUBI", "Hand-picked films", "https://mubi.com/"),
+    ("nebula", "Nebula", "Videos by independent makers", "https://nebula.tv/"),
+    ("dazn", "DAZN", "Live sport", "https://www.dazn.com/"),
+    ("kanopy", "Kanopy", "Films with a library card", "https://www.kanopy.com/"),
+    ("deezer", "Deezer", "Music and podcasts", "https://www.deezer.com/"),
+    ("pbs", "PBS", "Public TV. United States", "https://www.pbs.org/"),
+    ("cbcgem", "CBC Gem", "Public TV. Canada", "https://gem.cbc.ca/"),
+    ("iplayer", "BBC iPlayer", "Public TV. United Kingdom", "https://www.bbc.co.uk/iplayer"),
+    ("channel4", "Channel 4", "Free TV. United Kingdom", "https://www.channel4.com/"),
+    ("rte", "RTÉ Player", "Public TV. Ireland", "https://www.rte.ie/player/"),
+    ("ard", "ARD Mediathek", "Public TV. Germany", "https://www.ardmediathek.de/"),
+    ("zdf", "ZDF", "Public TV. Germany", "https://www.zdf.de/"),
+    ("joyn", "Joyn", "Live TV and shows. Germany", "https://www.joyn.de/"),
+    ("orf", "ORF ON", "Public TV. Austria", "https://on.orf.at/"),
+    ("srf", "Play SRF", "Public TV. Switzerland", "https://www.srf.ch/play/tv"),
+    ("rtve", "RTVE Play", "Public TV. Spain", "https://www.rtve.es/play/"),
+    ("atresplayer", "atresplayer", "Antena 3, laSexta and more. Spain", "https://www.atresplayer.com/"),
+    ("francetv", "france.tv", "Public TV. France", "https://www.france.tv/"),
+    ("tf1", "TF1+", "Free TV. France", "https://www.tf1.fr/"),
+    ("raiplay", "RaiPlay", "Public TV. Italy", "https://www.raiplay.it/"),
+    ("npo", "NPO Start", "Public TV. Netherlands", "https://npo.nl/start"),
+    ("vrtmax", "VRT MAX", "Public TV. Belgium", "https://www.vrt.be/vrtmax/"),
+    ("svt", "SVT Play", "Public TV. Sweden", "https://www.svtplay.se/"),
+    ("nrk", "NRK TV", "Public TV. Norway", "https://tv.nrk.no/"),
+    ("dr", "DRTV", "Public TV. Denmark", "https://www.dr.dk/drtv/"),
+    ("yle", "Yle Areena", "Public TV. Finland", "https://areena.yle.fi/"),
+    ("iview", "ABC iview", "Public TV. Australia", "https://iview.abc.net.au/"),
+    ("sbs", "SBS On Demand", "Public TV. Australia", "https://www.sbs.com.au/ondemand/"),
+    ("globoplay", "Globoplay", "Globo shows and live TV. Brazil", "https://globoplay.globo.com/"),
+    ("hotstar", "JioHotstar", "Shows, films and cricket. India", "https://www.hotstar.com/"))}
+# What flatpak and Docker say when something is in the way
+FULL = re.compile(r"no space left|(not enough|insufficient) (free |disk )*space|min-free-space", re.I)
+OFFLINE = re.compile(r"resolve host|name resolution|no such host|network is unreachable|no route to host|(couldn't|could not|failed to) connect|connection (refused|timed out)|timeout was reached|i/o timeout|TLS handshake timeout", re.I)
 
 
 def fetch(*args, **kw):
@@ -21,8 +63,34 @@ def fetch(*args, **kw):
     return extras.fetch(*args, **kw)
 
 
+def running(port):
+    """Docker takes connections for an app that is still starting, so this waits for a real answer"""
+    try:
+        with socket.create_connection(("127.0.0.1", port), 1) as s:
+            s.settimeout(2)
+            s.sendall(b"GET / HTTP/1.0\r\nHost: localhost\r\n\r\n")
+            return s.recv(4) == b"HTTP"
+    except OSError:
+        return False
+
+
+def address():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # picks a route; this sends nothing
+            return s.getsockname()[0]
+    except OSError:
+        return ""
+
+
+def tile_id(app_id):
+    return app_id if app_id in SITES else "flat-" + app_id
+
+
 def tile(app_id, name, sub):
     n = hashlib.sha256(app_id.encode()).digest()[0]
+    if app_id in SITES:
+        return {**SITES[app_id], "more": True, "icon": "", "bg": f"linear-gradient(135deg,{COLORS[n % len(COLORS)]})", "pad": "web"}
     return {"id": "flat-" + app_id, "name": name, "sub": sub, "more": True, "icon": "", "img": f"/api/store-icon/{app_id}", "bg": f"linear-gradient(135deg,{COLORS[n % len(COLORS)]})",
             "cmd": ["flatpak", "run", app_id], "match": re.escape(app_id), "pad": "mouse", "games": True, "fullscreen": True}
 
@@ -31,26 +99,36 @@ class Store:
     def __init__(self, hub, settings):
         self.hub, self.settings, self.lock = hub, settings, threading.Lock()
         self.job = None  # {"id", "name", "action", "state": "working" | "done" | "failed", "message"}
-        self.known, self.kept = {}, {}  # what was listed; answers worth keeping for a while
-        self.shots, self.pictures = {}, {}
+        self.known, self.kept = {i: {**a, "official": True, "icon": ""} for i, a in SITES.items()}, {}  # what was listed; answers worth keeping for a while
+        self.shots, self.pictures, self.said = {}, {}, ""
         for app_id, a in (settings.get("installed") or {}).items():
-            hub.apps["flat-" + app_id] = tile(app_id, a["name"], a["sub"])
+            if app_id in SITES or not app_id.startswith("web-"):  # a site that has left the list has no address any more
+                hub.apps[tile_id(app_id)] = tile(app_id, a["name"], a["sub"])
+
+    def sites(self, text=""):
+        installed, words = self.settings.get("installed") or {}, text.casefold().split()
+        return [{"id": i, "name": a["name"], "sub": a["sub"], "official": True, "pic": False, "installed": i in installed, "tile": i}
+                for i, a in SITES.items() if all(any(x.startswith(w) for x in re.findall(r"[\w+]+", f"{a['name']} {a['sub']}".casefold())) for w in words)]
 
     # ---------- desktop apps ----------
     def look(self, text="", group="popular"):
         """Apps for a search or a category, or the installed ones"""
         installed = self.settings.get("installed") or {}
         if not text and group == "installed":
-            return [{"id": i, "name": a["name"], "sub": a["sub"], "official": True, "pic": not self.hub.demo or bool((self.known.get(i) or {}).get("icon")), "installed": True} for i, a in installed.items()]
+            return [{"id": i, "name": a["name"], "sub": a["sub"], "official": True, "pic": i not in SITES and (not self.hub.demo or bool((self.known.get(i) or {}).get("icon"))), "installed": True, "tile": tile_id(i)}
+                    for i, a in installed.items()]
+        if not text and group == "tv":
+            return self.sites()
+        sites = self.sites(text)[:6] if len(text) > 1 else []
         out = self.search(text) if text else self.group(group)
         if isinstance(out, dict) and self.hub.demo and not text:  # the demo also works without internet
             out = [{"id": i, "name": n, "sub": s, "official": True, "icon": ""} for i, n, s in (("org.videolan.VLC", "VLC", "Plays any video or music file"),
                    ("com.discordapp.Discord", "Discord", "Voice and text chat"), ("org.prismlauncher.PrismLauncher", "Prism Launcher", "Minecraft launcher"))]
         if isinstance(out, dict):
-            return out
+            return sites or out
         for a in out:
             self.known[a["id"]] = a
-        return [{**{k: a[k] for k in ("id", "name", "sub", "official")}, "pic": bool(a["icon"]), "installed": a["id"] in installed} for a in out]
+        return sites + [{**{k: a[k] for k in ("id", "name", "sub", "official")}, "pic": bool(a["icon"]), "installed": a["id"] in installed} for a in out]
 
     @staticmethod
     def clean(h):
@@ -86,6 +164,8 @@ class Store:
 
     def details(self, app_id):
         """A little more about one app that was just listed"""
+        if app_id in SITES:
+            return {"by": "", "text": "", "size": 0, "shot": False}
         if app_id not in self.known and app_id not in (self.settings.get("installed") or {}):
             return {"error": "That app isn't available."}
         out = {"by": "", "text": "", "size": 0, "shot": False}
@@ -136,7 +216,7 @@ class Store:
                     "mealie": "Give it a web address, and it saves the recipe on that page.",
                     "kavita": "Put books in Media > Books and comics in Media > Comics, with a folder for each book or series.",
                     "stirlingpdf": "Uses 1 to 3 GB of memory, so remove it if games need the room."}
-            return [{"id": i, "name": n, "sub": s, "port": p, "installed": i in up, **({"password": "demo1234", "address": "192.168.1.20"} if i == "adguard" else {}),
+            return [{"id": i, "name": n, "sub": s, "port": p, "installed": i in up, **({"address": "192.168.1.20", "running": True} if i in up else {}), **({"password": "demo1234", "address": "192.168.1.20"} if i == "adguard" else {}),
                      **({"user": users[i], "tip": tips.get(i, ""), **({"password": "demo1234"} if i in up else {})} if i in users else {}), **({"local": True} if i == "syncthing" else {})} for i, n, s, p in (
                 ("adguard", "AdGuard Home", "Blocks ads on every device on your Wi-Fi", 3053), ("immich", "Immich", "Backs up the photos on your phones", 2283),
                 ("homeassistant", "Home Assistant", "Controls smart home things", 8123), ("paperless", "Paperless-ngx", "Scans and letters you can search", 8010),
@@ -147,8 +227,13 @@ class Store:
                 ("uptimekuma", "Uptime Kuma", "Tells you when a website is down", 3001))]
         try:
             r = subprocess.run(["sudo", "-n", TOOL, "json"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
-            return json.loads(r.stdout)
-        except (OSError, ValueError, subprocess.TimeoutExpired):
+            apps = json.loads(r.stdout)
+            here, at = [a for a in apps if a["installed"]], address()
+            with ThreadPoolExecutor(8) as pool:
+                for a, up in zip(here, pool.map(running, [a["port"] for a in here])):
+                    a["running"], a["address"] = up, a.get("address") or at
+            return apps
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
             return {"error": "Server apps aren't set up. Run the installer again."}
 
     # ---------- doing it ----------
@@ -178,12 +263,21 @@ class Store:
         return {"ok": True}
 
     def work(self, job, kind, a):
+        self.said = ""
         try:
             if self.hub.demo:
                 time.sleep(2.5)
                 good = True
+            elif job["id"] in SITES:  # only a tile, so there is nothing to download
+                if job["action"] == "remove":
+                    self.hub.close(job["id"])
+                good = True
             elif job["action"] == "update":
                 good = self.run("flatpak", "update", "--user", "--noninteractive")
+                # One by one, because updating them all at once would also start the removed ones again
+                for x in listed if isinstance(listed := self.server_apps(), list) else []:
+                    if x["installed"]:
+                        good = self.run("sudo", "-n", TOOL, "update", x["id"]) and good
             elif kind == "server":
                 good = self.run("sudo", "-n", TOOL, "add" if job["action"] == "install" else "remove", job["id"])
             elif job["action"] == "install":
@@ -191,25 +285,44 @@ class Store:
                     self.run("flatpak", "install", "--user", "--noninteractive", "--or-update", "flathub", job["id"])
             else:
                 self.hub.close("flat-" + job["id"])
-                good = self.run("flatpak", "uninstall", "--user", "--noninteractive", job["id"])
+                good = self.run("flatpak", "uninstall", "--user", "--noninteractive", job["id"]) or \
+                    bool(re.search(r"not installed", self.said))  # someone removed it elsewhere, so only its tile is left
             if good and a:
                 self.remember(job, kind, a)
-            job["message"] = "" if good else "It didn't work. Check the internet connection and the free space, then try again."
+            job["message"] = "" if good else self.why(job["action"])
             job["state"] = "done" if good else "failed"
         except Exception as err:
             log(f"store: {err!r}")
             job["message"], job["state"] = "Something went wrong.", "failed"
 
-    @staticmethod
-    def run(*cmd):
-        try:
-            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=3600)
+    def why(self, action):
+        if action == "remove":
+            return "It couldn't be removed. Restart the PC, then try again."
+        if FULL.search(self.said):
+            return "There isn't enough free space on this PC. Remove something you don't need, then try again."
+        if OFFLINE.search(self.said):
+            return "The download didn't work. Check the internet connection, then try again."
+        return "It didn't work. Check the internet connection and the free space, then try again."
+
+    def run(self, *cmd):
+        try:  # in English, so that why() understands it
+            r = subprocess.run(cmd, env={**os.environ, "LC_ALL": "C.UTF-8"}, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=3600)
         except (OSError, subprocess.TimeoutExpired) as err:
             log(f"store: {err}")
             return False
         if r.returncode:
+            self.said = f"{r.stderr}\n{r.stdout}"[-4000:]
             log(f"store: {' '.join(cmd)}: {(r.stderr or r.stdout).strip()[-800:]}")
         return r.returncode == 0
+
+    def unhide(self, tile):
+        """Someone who adds an app again wants to see it, also if its tile was hidden before. This is for every profile"""
+        with self.settings.lock:
+            top = self.settings.data
+            for own in (top, *((top.get("profiles") or {}).get("own") or {}).values()):
+                layout = own.get("layout") or {}
+                if tile in (layout.get("hidden") or []):
+                    own["layout"] = {**layout, "hidden": [i for i in layout["hidden"] if i != tile]}
 
     def remember(self, job, kind, a):
         add = job["action"] == "install"
@@ -221,17 +334,18 @@ class Store:
         installed = dict(self.settings.get("installed") or {})
         apps = dict(self.hub.apps)  # a new dict, because others may be going through the old one
         if add:
-            icon = None if self.hub.demo else self.picture("icon", job["id"])
+            icon = None if self.hub.demo or job["id"] in SITES else self.picture("icon", job["id"])
             if icon and icon[1] == "image/png":
                 ICONS.mkdir(parents=True, exist_ok=True)
                 (ICONS / f"{job['id']}.png").write_bytes(icon[0])
             installed[job["id"]] = {"name": a["name"], "sub": a["sub"]}
-            apps["flat-" + job["id"]] = tile(job["id"], a["name"], a["sub"])
+            self.unhide(tile_id(job["id"]))  # saved together with the line that sets "installed"
+            apps[tile_id(job["id"])] = tile(job["id"], a["name"], a["sub"])
             if self.hub.demo and not a.get("icon"):
-                apps["flat-" + job["id"]].pop("img")
+                apps[tile_id(job["id"])].pop("img", None)
         else:
             installed.pop(job["id"], None)
-            apps.pop("flat-" + job["id"], None)
+            apps.pop(tile_id(job["id"]), None)
             if not self.hub.demo:
                 (ICONS / f"{job['id']}.png").unlink(missing_ok=True)
         self.settings.set("installed", installed or None)

@@ -18,7 +18,8 @@ class Wrong(Exception):
 class Recover:
     def __init__(self, demo=False, home=None):
         self.demo, self.home, self.lock = demo, home or Path.home(), threading.Lock()
-        self.job = {"state": "idle"}
+        # Only shown when the server restarted while the page was waiting for a file
+        self.job = {"state": "idle", "message": "Duskbox restarted in the meantime. Check whether it is back, and try again if it isn't."}
 
     # ---------- where things are ----------
     def times(self, drive):
@@ -86,10 +87,14 @@ class Recover:
             for e in os.scandir(old):
                 if e.name.startswith(".") or e.is_symlink() or not (e.is_dir() or e.is_file()):
                     continue
-                items.append({"name": e.name, "dir": e.is_dir(), "size": 0 if e.is_dir() else e.stat().st_size, "gone": not os.path.lexists(live / e.name)})
+                try:
+                    size = 0 if e.is_dir() else e.stat().st_size
+                except OSError:  # one damaged file shouldn't hide the others
+                    continue
+                items.append({"name": e.name, "dir": e.is_dir(), "size": size, "gone": not os.path.lexists(live / e.name)})
         except Wrong as err:
             return {"error": str(err)}
-        except (OSError, ValueError):
+        except (OSError, ValueError, OverflowError):
             return {"error": "That folder can't be opened."}
         # What was deleted comes first, because that is what people look for
         items.sort(key=lambda i: (not i["gone"], not i["dir"], i["name"].lower()))
@@ -132,12 +137,15 @@ class Recover:
             above = live.parent
             while not above.exists():
                 above = above.parent
+            if os.statvfs(above).f_flag & os.ST_RDONLY:
+                raise Wrong("Nothing can be saved on this drive right now, only read. Restart the PC and try again. If that doesn't help, the drive may be breaking.")
             room = shutil.disk_usage(above)
             if room.free < size + min(10**9, room.total // 50):  # and a little to spare
                 raise Wrong("There isn't enough free space to put it back.")
             live.parent.mkdir(parents=True, exist_ok=True)
             to = self.free_name(live, at)
-            part = to.with_name(f".{to.name[:200]}.recovering")
+            # Never one that is there, such as half a folder from before a power cut: cp would put the new copy inside it
+            part = next(p for n in range(1, 1000) if not os.path.lexists(p := to.with_name(f".{to.name[:200]}{f'.{n}' if n > 1 else ''}.recovering")))
             # Copies without using extra space where the drive can do that, and keeps dates
             r = subprocess.run(["cp", "-a", "--reflink=auto", "--", str(old), str(part)], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
             if r.returncode:

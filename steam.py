@@ -14,6 +14,7 @@ LAYER = Path("/usr/share/vulkan/implicit_layer.d/MangoHud.x86_64.json")
 COVER = ("library_600x900", "library_capsule", "library_header", "header")  # and for a tall one
 TOKEN = re.compile(r'"((?:[^"\\]|\\.)*+)"|([{}])|//[^\n]*|(")', re.S)
 MOST = 5000  # games
+SHARED = {"228980"}  # files that many games need, which Steam lists like a game
 
 
 def vdf(text):
@@ -124,18 +125,22 @@ class Games:
     def __init__(self, home=None):
         self.home = home or Path.home()
         self.was, self.at, self.art, self.logs = [], None, {}, {}
+        self.missing, self.away = set(), 0  # games on drives that aren't connected
         self.lock = threading.Lock()  # one look at a time
 
     def roots(self):
-        return list(dict.fromkeys(p.resolve() for p in (self.home / r for r in ROOTS) if (p / "steamapps").is_dir()))
+        return list(dict.fromkeys(p.resolve() for p in (self.home / r for r in ROOTS) if os.path.isdir(p / "steamapps")))
 
     def libraries(self, root):
-        found = [root]
+        found = [root]  # os.path.isdir also says no for a drive that is failing or a network folder that is gone, where Path.is_dir can raise an error
         for value in dig(read(root / "steamapps" / "libraryfolders.vdf"), "libraryfolders").values():
             path = value.get("path") if isinstance(value, dict) else value  # plain paths in older versions
             if isinstance(path, str) and path.startswith("/") and "\0" not in path:
-                found.append(Path(path))
-        return dict.fromkeys(p.resolve() for p in found if (p / "steamapps").is_dir())
+                if os.path.isdir(os.path.join(path, "steamapps")):
+                    found.append(Path(path))
+                else:  # its drive isn't connected. Steam notes which games are in there
+                    self.missing.update(i for i in dig(value, "apps") if i not in SHARED)
+        return dict.fromkeys(p.resolve() for p in found if os.path.isdir(p / "steamapps"))
 
     def played(self, root):
         """app id -> when it was last played and for how many minutes in all, by anyone on this PC"""
@@ -169,7 +174,7 @@ class Games:
             return self.was
 
     def look(self):
-        found, art, now = {}, {}, time.time()
+        found, art, now, self.missing = {}, {}, time.time(), set()
         for root in self.roots():
             played, cache, flat = self.played(root), root / "appcache" / "librarycache", {}
             for n in names(cache):
@@ -181,14 +186,14 @@ class Games:
                     i, name, folder = (str(app.get(k) or "") for k in ("appid", "name", "installdir"))
                     # Flag 4 is "fully installed"; Proton and the runtimes carry a tool manifest
                     if not re.fullmatch(r"[0-9]{1,10}", i) or not tidy(name) or not number(app.get("stateflags")) & 4 or TOOLS.match(name) \
-                            or (library / "steamapps/common" / folder / "toolmanifest.vdf").exists():
+                            or os.path.exists(library / "steamapps/common" / folder / "toolmanifest.vdf"):
                         continue
                     last, minutes = played.get(i, (0, 0))
                     at = min(max(number(app.get("lastplayed")), last), int(now))
                     if i not in found or at > found[i]["at"]:
                         art[i] = cache, self.pictures(cache, i, flat)
                         found[i] = {"id": i, "title": tidy(name), "at": at, "minutes": minutes, "size": number(app.get("sizeondisk")), "image": any(n in art[i][1] for n in ART), "cover": any(n in art[i][1] for n in COVER)}
-        self.art = art
+        self.art, self.away = art, len(self.missing - set(found))
         return sorted(found.values(), key=lambda g: (-g["at"], g["title"].lower()))
 
     def list(self):

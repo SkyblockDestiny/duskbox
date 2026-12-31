@@ -16,8 +16,9 @@ async function storageNow(title,up){
   if(s.error)return void tellView(title,s.error,up);
   return s;
 }
+const almostFull=d=>d.open&&d.size>=32e9&&(d.free<.1*d.size||d.free<20e9); // the same limits as the warning on the home screen
 const driveState=(d,s)=>s.copy?.state=='working'&&s.copy.name==d.name?`Copying, ${Math.round(s.copy.percent)}%`:!d.open?(d.mirror?'A drive is missing':'Not connected'):d.missing?'A drive is missing':
-  d.errors||d.failing?'Reporting errors':`${room(d.free)} free${d.mirror?' · Mirrored':''}`;
+  d.errors||d.failing?'Reporting errors':d.readonly?'Can only be read':almostFull(d)?`Almost full, ${room(d.free)} free`:`${room(d.free)} free${d.mirror?' · Mirrored':''}`;
 
 async function storage(up,at){
   const s=await storageNow(STORAGE,up);if(!s)return;
@@ -26,6 +27,8 @@ async function storage(up,at){
     storageDo('Turn on file sharing',{action:'share',password},'Turning it on. This can take a few minutes, and you can leave this page.','It’s on. On other devices, sign in as “family” with the password you just chose.',up,here('share'))));
   for(const d of s.mine)add('d-'+d.name,'drive',d.name,driveState(d,s),()=>drivePage(d.name,here('d-'+d.name)));
   add('new','drive','Add a drive',s.found.length?`${s.found.length} found`:'',()=>addDrive(here('new')));
+  add('backup','update','Backups',backupState(s.backup),()=>backups(here('backup')));
+  add('recover','files','Get a file back','Deleted or changed files',()=>recover(here('recover')));
   if(s.on)add('people','people','People',s.people.length?`family and ${s.people.length} more`:'family',()=>logins(here('people')));
   view(STORAGE,[list,row(button('pill','Done',up))],{up,first:[...list.children].find(b=>b.dataset.id==at)});
 }
@@ -35,7 +38,7 @@ async function storageDo(title,body,doing,good,done,again=done){
   const ok=still(),r=await api('storage',body);if(!ok())return;
   if(r.error)return tellView(title,r.error,again);
   const text=say(doing),timer=setInterval(async()=>{const j=await api('storage-status');if(!text.isConnected||j.error||j.state=='working')return;clearInterval(timer);
-    j.state=='failed'?tellView(title,j.message,again):typeof good=='string'?tellView(title,good,done):good()},1000);
+    j.state=='failed'?tellView(title,j.message,again):j.state!='done'?tellView(title,'Duskbox restarted in the meantime, so it’s not clear whether this worked. Look at the list before you try again.',done):typeof good=='string'?tellView(title,good,done):good()},1000);
   view(title,[text,el('div','wait','<i></i>'),row(button('pill','Back',done))],{up:done,onclose:()=>clearInterval(timer)});
 }
 // A page to type one thing on. fit: turns what was typed into what gets used, or nothing if it isn't right yet
@@ -57,16 +60,22 @@ async function drivePage(name,up){
   const text=busy?'Everything is being copied to its new drive.':broken?`One of its two drives is missing or broken. Your files are still on the other one${d.open?'':', but can’t be opened until you replace it'}. Put a new, empty drive in the PC, then replace the broken one here.`:
     !d.open?'It isn’t connected, or can’t be opened. Check its cable and power, then restart the PC.':
     d.errors||d.failing?'It’s reporting errors, so it may break soon. Copy anything important to another drive.':
+    d.readonly?'Its files open, but nothing new can be saved on it. Copy anything important to another drive, then restart the PC. If it stays like this, the drive may be breaking.':
     d.mirror?'Everything is on both of its drives, so your files survive if one breaks.':'It’s one drive. If it breaks, its files are gone, unless you have a backup.';
-  view(name,[say(text),...(d.open?[say(`${room(d.free)} free of ${room(d.size)}`,'small')]:[]),...(d.models.length?[say(`Connected: ${d.models.join(' and ')}`,'small')]:[]),
+  view(name,[say(text),...(d.open?[usedBar(d),say(`${room(d.free)} free of ${room(d.size)}`,'small')]:[]),
+    ...(almostFull(d)?[say('It’s almost full. Delete or move what you don’t need.'+(d.fs=='btrfs'?' The room comes back slowly, because its snapshots keep deleted files for up to two months.':''),'small')]:[]),...(d.models.length?[say(`Connected: ${d.models.join(' and ')}`,'small')]:[]),
     row(...(busy?[button('pill','See how far it is',()=>copying(name,again))]:s.unfinished==name?[button('pill','Continue copying',()=>storageDo(name,{action:'continue'},'Continuing…',()=>copying(name,again),again))]:
       broken?[button('pill','Replace the broken drive',()=>newMirrorDrive(name,again))]:[]),button('pill','Back',up))],{up});
+}
+function usedBar(d){
+  const n=d.size?Math.round(100-d.free/d.size*100):0,bar=el('div','stat',`<span>Used</span><i style="--v:${n}%"></i><em>${n}%</em>`);
+  bar.setAttribute('role','meter');bar.setAttribute('aria-label','Used');bar.setAttribute('aria-valuenow',n);bar.style.cssText='width:48rem;max-width:100%;font-size:1.6rem;margin-top:2rem';return bar;
 }
 async function newMirrorDrive(name,up){
   const title=`New drive for ${name}`,s=await storageNow(title,up);if(!s)return;
   const free=s.found.filter(d=>d.use=='empty'),again=()=>newMirrorDrive(name,up);
   if(!free.length)return tellView(title,'No empty drive found. Put one in the PC that is completely empty, and at least as big as the old one.',up);
-  pickDrive(title,'Choose the new one. It has to be at least as big as the old one.',free,up,d=>confirmView(`Use it for ${name}?`,`${driveFull(d)} becomes part of ${name}. It is prepared first, and that can’t be undone.`,'Replace',
+  pickDrive(title,'Choose the new one. It has to be at least as big as the old one.',free,up,d=>confirmView(`Use it for ${name}?`,`${driveFull(d)} becomes part of ${name}. Duskbox found nothing on it. It is prepared first, and that can’t be undone.`,'Replace',
     ()=>storageDo(title,{action:'replace',name,drive:d.id},'Getting ready…',()=>copying(name,up),up),again));
 }
 function copying(name,up){
@@ -102,8 +111,28 @@ function mirrorOf(empty,up,done){
     pickDrive('Make a mirror',`With ${driveFull(a)}. Choose the second one. If they differ in size, the smaller one counts.`,empty.filter(d=>d.id!=a.id),again,b=>prepareDrives([a,b],again,done)));
 }
 const prepareDrives=(drives,up,done)=>chooseName(drives[1]?'Name the mirror':'Name this drive',up,name=>confirmView(`Prepare ${drives[1]?'two drives':'this drive'} as ${name}?`,
-  `${drives.map(driveFull).join(' and ')} will be prepared for Duskbox${drives[1]?', as one mirror':''}. This can’t be undone. Check that ${drives[1]?'these are the drives':'this is the drive'} you mean.`,'Prepare',
+  `${drives.map(driveFull).join(' and ')} will be prepared for Duskbox${drives[1]?', as one mirror':''}. Duskbox found nothing on ${drives[1]?'them':'it'}. This can’t be undone. Check that ${drives[1]?'these are the drives':'this is the drive'} you mean.`,'Prepare',
   ()=>storageDo(name,drives[1]?{action:'mirror',name,drive:drives[0].id,second:drives[1].id}:{action:'prepare',name,drive:drives[0].id},'Preparing. This can take a minute.',`Done. It’s in Drives, as ${name}.`,done,up),up));
+
+// ---------- backups ----------
+const backupLate=b=>Date.now()/1e3-Math.max(b.last,b.since)>3*86400;
+const backupState=b=>!b?'Off':b.running?'Running now':b.damaged||!b.ok||backupLate(b)?'Needs a look':b.last?`Last one ${ago(b.last)}`:'None finished yet';
+async function backups(up){
+  const s=await storageNow('Backups',up);if(!s)return;
+  const b=s.backup,late=b&&backupLate(b),small=t=>say(t,'small');
+  if(!b)return view('Backups',[say('They’re off. A backup keeps an encrypted copy of your files on another drive or computer, new every night, so a broken drive doesn’t cost you your photos.'),
+    small('To turn them on, open a terminal on this PC and run: bash ~/duskbox/backup.sh setup'),row(button('pill','Back',up))],{up});
+  view('Backups',[
+    ...(b.running?[say('A backup is being made right now. The first one can take hours. You can use the PC meanwhile, but keep it on.')]:
+      b.damaged?[say('The monthly check found a problem, so this backup may be damaged. Keep your files where they are, and don’t rely on it.'),small('To see what is wrong, open a terminal on this PC and run: bash ~/duskbox/backup.sh status')]:
+      !b.ok?[say('The last backup didn’t work. This is why:'),say(b.message)]:
+      late?[say('There was no new backup for more than 3 days. Check that the place they go to is connected and turned on.')]:
+      [say(b.last?'All good. What you chose during setup is copied every night.':'They’re on, but the first one isn’t finished yet.')]),
+    small(`They go to: ${b.to}`),small(b.last?`Last one that worked: ${when(b.last)}`:'None has worked yet.'),
+    ...(!b.running&&(late||!b.ok)?[small('It tries again tonight, or right away with “Back up now”.')]:[]),
+    ...(b.last&&!b.running?[small('To get files back from a backup, open a terminal on this PC and run: bash ~/duskbox/backup.sh restore')]:[]),
+    row(...(b.running||b.damaged?[]:[button('pill','Back up now',()=>storageDo('Backups',{action:'backup'},'Starting the backup…',()=>backups(up),()=>backups(up)))]),button('pill','Back',up),button('pill','Look again',()=>backups(up)))],{up});
+}
 
 // ---------- people ----------
 async function logins(up,at){

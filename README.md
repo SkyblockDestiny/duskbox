@@ -29,11 +29,11 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 | On the TV | |
 |---|---|
 | **Streaming** | Jellyfin, YouTube, Netflix, Disney+, Prime Video, Spotify and more, with TV-style controller navigation and an on-screen keyboard |
-| **Games** | Every installed game from Steam, Epic Games and RetroArch on one page. Your recent Steam games on the home screen, and a Rocket League tile |
-| **App library** | Thousands of apps from Flathub, with icons, categories and search |
+| **Games** | Every installed game from Steam, Epic Games and RetroArch on one page, with favourites and a surprise pick. Your recent Steam games on the home screen, and a Rocket League tile |
+| **App library** | Thousands of apps from Flathub, with icons, categories and search. TV and streaming sites from many countries, such as ARTE, BBC iPlayer, ZDF and PBS |
 | **Continue watching and search** | Pick up any Jellyfin film or episode, and search apps and your library at once |
 | **Profiles** | Everyone gets their own home screen, wallpaper, weather, Jellyfin account and streaming site sign-ins |
-| **Kids mode** | Only the apps you choose, a daily time limit, and a PIN for everything else |
+| **Kids mode** | Only the apps you choose, a daily time limit, a bedtime, and a PIN for everything else |
 | **Casting** | AirPlay from Apple devices, the cast button in the YouTube, Spotify and Jellyfin apps, and FCast on Android |
 | **Phone remote** | D-pad, touchpad, live typing and volume, with no app to install |
 | **Work mode** | A full Linux desktop, one tile away |
@@ -43,7 +43,7 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 |---|---|
 | **File sharing** | Shared and private folders for Windows, Mac, iPhone and Android, and Time Machine for Macs |
 | **Safe storage** | Mirrored drives, repair when one breaks, and hourly snapshots. Get deleted files back from the TV, with the controller |
-| **Backups** | An encrypted copy every night on another drive or computer, and a warning on the TV if one fails. Game saves are in it too, never whole games |
+| **Backups** | An encrypted copy every night on another drive or computer, a page on the TV that says how the last one went, and a warning if one fails. Game saves are in it too, never whole games |
 | **Home page** | One page for every phone and computer at home, with Jellyfin, your server apps and how to open the shared folders |
 | **Server apps** | Immich for phone photos, Home Assistant, AdGuard Home, Paperless-ngx, Kavita, Mealie and more, installed from the TV |
 | **Phone alerts** | A failing drive, a backup that stopped or overheating reaches your phone through the free ntfy app. Off until you turn it on, and messages never contain names, files or addresses |
@@ -146,9 +146,9 @@ Until it has run on more PCs, use one with nothing to lose, and [report what you
 | **Home, from any app** | Hold B (not in games), hold View + Menu, or Guide | Windows key + H |
 | Close the app you're in | Keep holding View + Menu | |
 
-**In streaming apps:** A plays and pauses, left and right skip, up and down show the player's buttons, **Y opens the on-screen keyboard** in a text field and elsewhere shows buttons that normally need a mouse, and LB / RB page up and down. If a site has something the D-pad can't reach, the right stick moves a pointer and pressing it clicks.
+**In streaming apps:** A plays and pauses, left and right skip, up and down show the player's buttons, **Y opens the on-screen keyboard** in a text field and elsewhere shows buttons that normally need a mouse, and LB / RB page up and down. "Skip intro" is highlighted by itself, so A presses it. On the on-screen keyboard, LB / RB move the cursor, Show reveals a password, and Next goes to the next field. If a site has something the D-pad can't reach, the right stick moves a pointer and pressing it clicks.
 
-Games get the controller untouched. In the browser and on the desktop, the left stick is the mouse, A clicks, X right-clicks, B goes back and the right stick scrolls. When typing on the home screen, X deletes and Y adds a space.
+Games get the controller untouched. In the browser and on the desktop, the left stick is the mouse, A clicks, X right-clicks, B goes back and the right stick scrolls. When typing on the home screen, X deletes and Y adds a space. The same list is on the TV, under Settings > What the buttons do.
 
 ## Settings
 
@@ -160,7 +160,8 @@ Open the control panel, then **Settings**:
 - **Home page:** turn it on under Settings > Home page, then open `http://<pc name>.local` on any device at home. Everyone on your home network can see it without a password, but it only shows what there is and how to open it.
 - **Comfort:** larger text, high contrast, less motion, and a softer, warmer picture in the evening. Everyone's profile keeps its own. It also helps screen readers: see the [guide](docs/INSTALL.md#comfort-and-screen-readers).
 - **Languages:** English, German and Spanish, and each profile can have its own. The last two were translated by a computer and need a native speaker's eye. Adding a language takes one text file and no code: see [Translate Duskbox](CONTRIBUTING.md#translate-duskbox).
-- **Weather:** pick your town. Only its coordinates are sent, to [Open-Meteo](https://open-meteo.com).
+- **Weather:** pick your town to see the temperature beside the clock, and a five-day forecast here, in Celsius or Fahrenheit. Only the town's coordinates are sent, to [Open-Meteo](https://open-meteo.com).
+- **Clock:** 12 or 24 hours.
 - **Controllers and headphones:** pair and connect Bluetooth devices.
 - **File sharing:** shows how to open the shared folders from your other devices. **Drives and people** adds drives and mirrors, replaces a broken drive, turns sharing on and gives people their own login. `bash nas.sh` does the same in a terminal, and Time Machine: see the [guide](docs/INSTALL.md#5-share-files-at-home).
 - **Cast to this TV:** how to send things here from each kind of phone.
@@ -220,7 +221,7 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `ambient.js` | The screensaver |
 | `store.py`, `apps.sh` | Installing apps from the TV, and server apps |
 | `adblock.sh` | The browser's ad blocker, uBlock Origin Lite |
-| `duskbox` | The terminal command: `duskbox doctor` checks your setup and explains what to fix |
+| `duskbox` | The terminal command: `duskbox doctor` checks your setup and explains what to fix, and `duskbox report` makes a file to ask for help with, without your name and addresses |
 | `recover.py` | Getting deleted files back from the TV |
 | `nas.sh`, `nas-care` | File sharing, drives, mirrors and people in a terminal; hourly snapshots and drive checks |
 | `storage.js`, `storage.py`, `nas-tool` | The same from the TV. `nas-tool` is the part that runs as root, for both |

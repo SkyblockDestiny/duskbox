@@ -4,7 +4,22 @@ Duskbox is young and has no numbered versions yet. The newest version is always 
 
 ## December 2026
 
-The first public version.
+### Newest
+
+- **Settings** in groups, a five-day forecast, a 12 or 24-hour clock, and a page that explains the buttons
+- **Search** forgives typos and finds settings too
+- **Games:** favourites, most played, a surprise pick, and help when there are no games yet
+- **App library:** 36 TV and streaming sites from many countries, and clear messages when something doesn't install
+- **Streaming sites:** Skip intro and "Still watching?" with one press, a better on-screen keyboard for signing in, and no more skipped rows
+- **Kids mode:** a bedtime, another limit for weekends, 15, 30 or 60 more minutes with the PIN, the time used today, and a button to lock the TV
+- **Look:** three more wallpapers, and a choice of when the screensaver starts
+- **Backups:** a page on the TV that says how the last one went, with a button to back up now. Drives show how full they are
+- **Phone remote:** AirPlay's code, smooth scrolling, and an app list that follows the TV
+- **Sturdier:** recovers from power cuts during setup, updates and saving settings, and says clearly when an app doesn't open or the drive is full
+- **Help:** `duskbox doctor` checks more, `duskbox report` makes a file to ask for help with, and the install guide covers black screens, sound and forgotten passwords
+- **Languages:** German and Spanish, also on the phone remote, the home page and streaming sites. **Comfort:** larger text, high contrast, less motion and evening dimming
+
+### The first public version
 
 - **Home screen:** streaming, games, search, Continue watching, a control panel, wallpapers and a screensaver, all from a controller
 - **USB installer:** Debian and Duskbox together, with a few plain questions

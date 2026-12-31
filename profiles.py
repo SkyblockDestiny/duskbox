@@ -5,7 +5,7 @@ settings.json and its browser folders stay in "web", so an older version still f
 
 Kids mode is a list of what is allowed, and everything else is refused, also things that are added to Duskbox later.
 It keeps children to the chosen apps with a controller or a phone. It can't stop someone who has a keyboard and knows computers."""
-import contextlib, datetime, hashlib, hmac, re, secrets, shutil, threading, time
+import contextlib, datetime, hashlib, hmac, math, re, secrets, shutil, threading, time
 
 from system import DATA, log, quiet
 
@@ -17,7 +17,7 @@ NEVER, NEVER_DO = {"browser", "files", "settings"}, {"desktop", "store"}
 MAY_GET = re.compile(r"(state|apps|glance|shelf|games|all-games|game-room|search|options|hidden|photos|profiles)|(photo|image|game-image|store-icon)/.*")
 MAY_POST = {"open", "close", "home", "power", "sleep", "media", "volume", "output", "game", "play", "profiles"}
 FREE_TRIES, LONGEST = 3, 1800
-WARN, MORE = 300, 1800  # seconds before the end, and what the PIN adds
+WARN, SOON, MORE = 300, 3600, (15, 30, 60)  # seconds: when the message comes, and from when on bedtime is shown. Minutes the PIN can add
 
 
 def scrypt(pin, salt):
@@ -32,6 +32,20 @@ def wait_after(wrong):
 def words(seconds):
     n = max(1, round(seconds / 60))
     return f"{round(seconds)} seconds" if seconds < 60 else "a minute" if n == 1 else f"{n} minutes"
+
+
+# The message before time is up. KDE shows it, not the page, so languages/*.json can't reach it
+MESSAGE = {
+    "": ("Almost time to stop", "Bedtime is in {}.", "Time left for today: {}.", "Finish what you're watching, or save your game.", ("1 second", "{} seconds"), ("a minute", "{} minutes")),
+    "de": ("Gleich ist Schluss", "Schlafenszeit ist in {}.", "Zeit übrig für heute: {}.", "Schau zu Ende oder speichere dein Spiel.", ("1 Sekunde", "{} Sekunden"), ("1 Minute", "{} Minuten")),
+    "es": ("Ya casi es hora de parar", "Hora de dormir en {}.", "Tiempo que te queda hoy: {}.", "Termina lo que estás viendo o guarda tu partida.", ("1 segundo", "{} segundos"), ("1 minuto", "{} minutos"))}
+
+
+def message(language, bed, seconds):
+    """The title and text of that message in this language, or in English if it isn't one of these"""
+    title, bedtime, today, finish, secs, mins = MESSAGE.get(str(language or "").split("-")[0], MESSAGE[""])
+    n, (one, more) = (max(1, round(seconds)), secs) if round(seconds) < 60 else (round(seconds / 60), mins)
+    return title, f"{(bedtime if bed else today).format(one if n == 1 else more.format(n))} {finish}"
 
 
 class Own:
@@ -105,7 +119,10 @@ class Profiles:
             if not self.data.get("list"):
                 self.settings.data["profiles"] = {"list": self.all(), "now": FIRST}
             yield self.settings.data["profiles"]
-            self.settings.save()
+            try:
+                self.settings.save()
+            except OSError as err:  # a full drive must not keep apps open at bedtime, or a grown-up out. It counts until the next restart
+                log(f"profiles not saved: {err}")
 
     def web(self):
         """Where the web apps of this profile keep their sign-ins"""
@@ -129,7 +146,7 @@ class Profiles:
                 return "Choose who's watching on the TV first."
             if not self.may(app_id):
                 return "That isn't part of this profile."
-            return "Time is up for today." if self.left() == 0 else ""
+            return "" if self.left() != 0 else "It's bedtime." if self.bed_first() else "Time is up for today."
 
     def allows(self, path, post=False):
         return not self.limited or (path in MAY_POST if post else bool(MAY_GET.fullmatch(path)))
@@ -139,15 +156,60 @@ class Profiles:
     def today():
         return datetime.date.today().isoformat()
 
-    def left(self, p=None):
-        """Seconds left today, or None without a limit"""
+    def limit(self, p):
+        """Minutes for today, 0 without a limit. Saturday and Sunday can have their own"""
+        weekend = datetime.date.fromisoformat(self.today()).weekday() >= 5
+        return p["weekend"] if weekend and p.get("weekend") is not None else p.get("minutes", 0)
+
+    def to_bed(self, p=None):
+        """Seconds until bedtime, 0 during it, or None without one"""
         p = p or self.now
-        if not (p.get("kid") and p.get("minutes")):
+        if not (p.get("kid") and p.get("bed")):
             return None
-        return max(0, p["minutes"] * 60 - self.used(p["id"]))
+        now, (start, end) = time.time(), (m * 60 for m in p["bed"])
+        later = (self.data.get("late") or {}).get(p["id"], 0) - now  # the PIN moved it. Never by more than it can add, in case the clock was set back
+        if 0 < later <= SOON + MORE[-1] * 60:
+            return later
+        t = time.localtime(now)
+        t = t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec
+        return 0 if (start <= t < end if start < end else t >= start or t < end) else (start - t) % 86400
+
+    def of_limit(self, p):
+        """Seconds left of today's limit, or None without one"""
+        limit = p.get("kid") and self.limit(p)
+        return max(0, limit * 60 + self.extra(p["id"]) - self.used(p["id"])) if limit else None
+
+    def left(self, p=None):
+        """Seconds until the apps close, or None if that isn't today or bedtime is still far off"""
+        p = p or self.now
+        bed = self.to_bed(p)
+        return min((s for s in (self.of_limit(p), bed if bed is not None and bed <= SOON else None) if s is not None), default=None)
+
+    def bed_first(self):
+        """Whether it is bedtime that ends it, and not the limit"""
+        bed, limit = self.to_bed(), self.of_limit(self.now)
+        return bed is not None and bed <= SOON and (limit is None or bed <= limit)
 
     def used(self, who):
         return (self.data.get("time") or {}).get(who, {}).get(self.today(), 0) + (self.unsaved if who == self.who else 0)
+
+    def extra(self, who):
+        """Seconds that the PIN added today"""
+        return (self.data.get("extra") or {}).get(who, {}).get(self.today(), 0)
+
+    def add_time(self, minutes):
+        """More time from now on, also when the limit was made shorter than what is used up. If bedtime is near, it moves too"""
+        with self.change() as d:
+            p, bed = self.now, self.to_bed()
+            if self.limit(p):
+                days = d.setdefault("extra", {}).setdefault(p["id"], {})
+                over = max(0, self.used(p["id"]) - self.limit(p) * 60 - self.extra(p["id"]))
+                days[self.today()] = round(days.pop(self.today(), 0) + minutes * 60 + over, 1)
+                for old in list(days)[:-3]:
+                    del days[old]
+            if bed is not None and bed <= SOON:
+                d.setdefault("late", {})[p["id"]] = time.time() + min(bed, SOON) + minutes * 60
+            self.warned = False
 
     def spend(self, seconds, day=None):
         """Each day has its own count, so a clock that is wrong for a while after a power cut doesn't mix them up"""
@@ -162,7 +224,7 @@ class Profiles:
         """Called about every second while something is open. Time counts while an app is in front and the screen is on"""
         with self.settings.lock:
             now, before = time.monotonic(), self.since
-            counts = self.left() is not None and bool(self.hub.front) and not self.hub.screen_off
+            counts = bool(self.now.get("kid") and self.hub.front) and not self.hub.screen_off  # without a limit too, so a grown-up can see it
             self.since = now if counts else None
             if before is not None:
                 self.unsaved += now - before
@@ -170,12 +232,13 @@ class Profiles:
             if self.unsaved and day != self.day:  # midnight: what was left over belongs to yesterday
                 self.spend(self.unsaved, day)
             left = self.left()
-            if self.unsaved and (self.unsaved >= 30 or not counts or not left):  # not every second, for the sake of the drive
+            if self.unsaved and (self.unsaved >= 30 or not counts or left == 0):  # not every second, for the sake of the drive
                 self.spend(self.unsaved)
-            warn = counts and 0 < left <= WARN and not self.warned
+            warn = counts and left is not None and 0 < left <= WARN and not self.warned
+            bed = self.bed_first()
             self.warned = left is not None and left <= WARN and (self.warned or warn)
         if warn:
-            threading.Thread(target=self.tell, args=("Almost time to stop", f"Time left for today: {words(left)}. Finish what you're watching, or save your game."), daemon=True).start()
+            threading.Thread(target=self.tell, args=message(Own(self.settings, self.who).get("language", ""), bed, left), daemon=True).start()
         if left == 0:
             self.hub.close_all()
 
@@ -232,7 +295,7 @@ class Profiles:
     def state(self):
         with self.settings.lock:
             p, left = self.now, self.left()
-            return {"who": p["id"], "name": p["name"], "many": len(self.all()) > 1, "kid": bool(p.get("kid")), "locked": self.locked, "left": None if left is None else round(left),
+            return {"who": p["id"], "name": p["name"], "many": len(self.all()) > 1, "kid": bool(p.get("kid")), "locked": self.locked, "left": None if left is None else math.ceil(left), "bed": self.bed_first(),
                     "language": Own(self.settings, p["id"]).get("language", "")}
 
     def look(self):
@@ -242,7 +305,7 @@ class Profiles:
                 q = {k: p.get(k) for k in ("id", "name", "color", "face", "kid")}
                 if not self.limited:
                     login = Own(self.settings, p["id"]).get("jellyfin")
-                    q |= {"language": Own(self.settings, p["id"]).get("language", ""), "apps": p.get("apps", []), "minutes": p.get("minutes", 0), "jellyfin": login and login["name"]}
+                    q |= {"language": Own(self.settings, p["id"]).get("language", ""), "apps": p.get("apps", []), "minutes": p.get("minutes", 0), "weekend": p.get("weekend"), "bed": p.get("bed"), "used": max(0, int(self.used(p["id"]) // 60)), "jellyfin": login and login["name"]}
                 out.append(q)
             return {"now": self.who, "locked": self.locked, "pin": bool(self.data.get("pin")), "list": out}
 
@@ -263,8 +326,7 @@ class Profiles:
                 return {"error": "This profile has no time limit."}
             wrong = self.check(body.get("pin"))
             if not wrong:
-                with self.settings.lock:  # counted from now, also when the limit was made shorter than what is used up
-                    self.spend(self.unsaved - MORE - max(0, self.used(self.who) - self.now["minutes"] * 60))
+                self.add_time(body["minutes"] if body.get("minutes") in MORE else 30)
             return wrong or {"ok": True}
         if self.limited:
             return {"error": "That isn't part of this profile."}
@@ -349,6 +411,14 @@ class Profiles:
                 p["face"] = body["face"]
             if "minutes" in body:
                 p["minutes"] = max(0, min(int(body["minutes"]), 1440))
+            if "weekend" in body:  # None: the same as on other days
+                p["weekend"] = None if body["weekend"] is None else max(0, min(int(body["weekend"]), 1440))
+            if "bed" in body:  # from and until, in minutes after midnight. None: no bedtime
+                bed = body["bed"] and [int(m) % 1440 for m in body["bed"]]
+                if bed and (len(bed) != 2 or bed[0] == bed[1]):
+                    return {"error": "Bedtime has to end at another time than it starts."}
+                p["bed"] = bed or None
+                (d.get("late") or {}).pop(who, None)
             if "app" in body:  # one at a time
                 app = self.hub.apps.get(str(body["app"]))
                 if not app or not self.suits_kids(app):
@@ -363,7 +433,7 @@ class Profiles:
             return {"error": "Some apps are still closing. Try again in a moment."}
         with self.change() as d:
             d["list"] = [p for p in d["list"] if p["id"] != who]
-            for part in ("own", "time"):
+            for part in ("own", "time", "extra", "late"):
                 (d.get(part) or {}).pop(who, None)
         if not self.hub.demo and re.fullmatch(r"[0-9a-f]{8}", who):
             threading.Thread(target=shutil.rmtree, args=(DATA / f"web-{who}",), kwargs={"ignore_errors": True}, daemon=True).start()

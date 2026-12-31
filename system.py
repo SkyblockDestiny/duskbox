@@ -1,5 +1,5 @@
 """The state of this PC: temperatures, disks, controller batteries, things worth telling the owner, and updating Duskbox itself."""
-import ctypes, json, os, re, shutil, socket, subprocess, sys, threading, time, urllib.error, urllib.request
+import ctypes, errno, json, os, re, shutil, socket, subprocess, sys, threading, time, urllib.error, urllib.request
 from pathlib import Path
 
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "duskbox-data"
@@ -19,6 +19,13 @@ def quiet(*cmd, timeout=5):
         return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return ""
+
+
+FULL = "The system drive is full. Delete something you don't need, then try again."
+
+
+def full(err):
+    return isinstance(err, OSError) and err.errno in (errno.ENOSPC, errno.EDQUOT)
 
 
 def text(path):
@@ -65,22 +72,56 @@ def temps(root=Path("/sys/class/hwmon")):
     return t if gpu is None else {**t, "GPU": gpu}
 
 
+class Room:
+    """How full each drive is. A dying drive can leave that question hanging for good, so each one is asked in its own thread,
+    never twice at once, and nobody waits longer than a second: until it answers, what it last said will do for ten minutes."""
+
+    def __init__(self, wait=1, keep=600):
+        self.wait, self.keep, self.lock, self.asked, self.said = wait, keep, threading.Lock(), {}, {}
+
+    def of(self, drives):
+        """The room on each (device, folder). One that is gone or stays silent is left out"""
+        with self.lock:
+            for d in drives:
+                if d not in self.asked:
+                    t = threading.Thread(target=self.ask, args=(d,), daemon=True)
+                    t.start()
+                    self.asked[d] = t, time.monotonic()
+            asked = [self.asked[d] for d in drives]
+        for t, since in asked:
+            t.join(max(0, since + self.wait - time.monotonic()))
+        with self.lock:
+            now = time.monotonic()
+            return {d: self.said[d][0] for d in drives if d in self.said and now - self.said[d][1] < self.keep}
+
+    def ask(self, drive):
+        try:
+            got = shutil.disk_usage(drive[1])
+        except OSError:
+            got = None
+        with self.lock:
+            self.said.pop(drive, None)
+            if got:
+                self.said[drive] = got, time.monotonic()
+            del self.asked[drive]
+
+
+ROOM = Room()
+
+
 def disks(mounts="/proc/mounts"):
     """name, device, bytes free, bytes in total, whether it is read-only"""
-    out, seen = [], set()
+    found, seen = [], set()
     for line in text(mounts).splitlines():
         dev, mount, _, options = line.split()[:4]
         mount = mount.replace("\\040", " ")
         if not dev.startswith("/dev/") or dev.startswith("/dev/loop") or dev in seen or mount.startswith("/boot"):
             continue
         seen.add(dev)
-        try:
-            u = shutil.disk_usage(mount)
-        except OSError:
-            continue
-        out.append({"name": "System" if mount == "/" else Path(mount).name, "dev": dev, "used": u.used, "free": u.free, "total": u.total,
-                    "fixed": "ro" in options.split(",")})
-    return out
+        found.append((dev, mount, "ro" in options.split(",")))
+    room = ROOM.of([f[:2] for f in found])
+    return [{"name": "System" if mount == "/" else Path(mount).name, "dev": dev, "used": u.used, "free": u.free, "total": u.total, "fixed": fixed}
+            for dev, mount, fixed in found if (u := room.get((dev, mount)))]
 
 
 # ---------- controllers ----------
@@ -342,9 +383,28 @@ class Updates:
             return "The files in the Duskbox folder were changed by hand, so it wasn't updated."
         return ""
 
+    def tidy(self, all=False):
+        """A power cut can stop git halfway. The locks it leaves would block every later update, and its half-changed files would look like changes by hand"""
+        source, marker = text(self.here / "source"), self.data / "merging"
+        if not source:
+            return
+        folder, half = Path(source) / ".git", all and text(marker)
+        for lock in (*folder.glob("*.lock"), *folder.glob("refs/**/*.lock")):
+            try:
+                if half or time.time() - lock.stat().st_mtime > 600:  # longer than git ever gets, so nobody is using it
+                    lock.unlink()
+            except OSError:
+                pass
+        if half:
+            if re.fullmatch(r"[0-9a-f]{40}", half) and self.git("merge-base", "--is-ancestor", "HEAD", half) is not None:
+                (self.data / "before-mending.patch").write_text(self.git("diff", "HEAD") or "")  # in case someone did change something since
+                self.git("reset", "--hard", "--quiet", half, timeout=180)
+            marker.unlink(missing_ok=True)
+
     def check(self):
         """Look for a newer version. Only the public address of the project is contacted."""
         self.checked = time.monotonic()
+        self.tidy()
         problem = self.trouble(changes=False)
         if not problem:
             new = tested()
@@ -394,7 +454,7 @@ class Updates:
             return {"title": "A Duskbox update is ready", "text": "You can install it from Settings."}
         try:
             last = json.loads((self.data / "updated.json").read_text())
-            if self.state != "done" and time.time() - last["at"] < 86400:
+            if self.state != "done" and abs(time.time() - last["at"]) < 86400:
                 return {"title": "Duskbox was updated", "text": ". ".join(last["notes"][:3]) + "."}
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -425,10 +485,11 @@ class Updates:
     def install(self):
         notes = self.info["notes"]
         try:
+            self.tidy(all=True)
             problem = self.trouble() or self.replace()
         except Exception as err:
             log(f"update failed: {err!r}")
-            problem = "The update didn't work, so the old version is still in use."
+            problem = FULL if full(err) else "The update didn't work, so the old version is still in use."
         try:
             self.compare()
         except Exception as err:
@@ -447,12 +508,22 @@ class Updates:
 
     def replace(self):
         self.check()  # there may be a newer one by now
-        if not self.target or self.git("merge", "--ff-only", "--quiet", self.target, timeout=180) is None:
-            return "Couldn't download the update. Check the internet connection and try again."
         source, saved = Path(text(self.here / "source")), self.data / "previous"
-        shutil.rmtree(saved, ignore_errors=True)
+        merging, installing = self.data / "merging", self.data / "installing"  # still there after a power cut: see tidy() here and mend() in server.py
         self.data.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(self.data).free < 200 * 10**6:  # enough to put the old version back too
+            return FULL
+        if self.target and self.git("merge-base", "--is-ancestor", "HEAD", self.target) is not None:
+            merging.write_text(self.target)
+        merged = self.target and self.git("merge", "--ff-only", "--quiet", self.target, timeout=180) is not None
+        if merged or not (source / ".git/index.lock").exists():  # otherwise git was stopped halfway
+            merging.unlink(missing_ok=True)
+        if not merged:
+            return "Couldn't download the update. Check the internet connection and try again."
+        shutil.rmtree(saved, ignore_errors=True)
         shutil.copytree(self.here, saved, ignore=shutil.ignore_patterns("__pycache__"))
+        os.sync()
+        installing.write_text(str(self.here))
         good = False
         try:
             with open(self.data / "update.log", "w") as out:
@@ -465,6 +536,8 @@ class Updates:
             if not good:
                 log(f"update failed, putting the old version back; see {self.data / 'update.log'}")
                 self.restore(saved)
+            os.sync()
+            installing.unlink(missing_ok=True)
         return "" if good else "The update didn't work, so the old version is still in use."
 
     def restore(self, saved):

@@ -74,6 +74,27 @@ class RecoverTest(unittest.TestCase):
         self.assertIn("space", self.r.status()["message"])
         self.assertFalse((self.live / "Trips").exists())
 
+    def test_a_drive_that_can_only_be_read(self):
+        real = os.statvfs(self.home)
+        with mock.patch.object(recover.os, "statvfs", lambda d: mock.Mock(wraps=real, f_flag=os.ST_RDONLY)):
+            self.put("drive:Films", self.at, "Trips")
+        self.assertEqual(self.r.status()["state"], "failed")
+        self.assertIn("only read", self.r.status()["message"])
+        self.assertFalse((self.live / "Trips").exists())
+
+    def test_half_a_copy_from_before_a_power_cut(self):
+        half = self.live / ".Trips.recovering"
+        (half / "2026").mkdir(parents=True)
+        (half / "2026/beach.jpg").write_text("be")
+        self.put("drive:Films", self.at, "Trips")
+        self.assertEqual(self.r.status()["state"], "done")
+        self.assertEqual([str(f.relative_to(self.live / "Trips")) for f in sorted((self.live / "Trips").rglob("*"))], ["2026", "2026/beach.jpg"])
+        self.assertEqual((self.live / "Trips/2026/beach.jpg").read_text(), "beach")
+        self.assertEqual((half / "2026/beach.jpg").read_text(), "be")
+
+    def test_after_a_restart_it_says_so(self):
+        self.assertIn("restarted", self.r.status()["message"])
+
 
 if __name__ == "__main__":
     unittest.main()
