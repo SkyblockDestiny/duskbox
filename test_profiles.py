@@ -80,7 +80,7 @@ class OnePersonTest(Case):
         o = self.x.get("options", {})
         self.assertEqual((o["weather"], o["jellyfin"], o["hidden"]), ("Denver", "sam", 1))
         self.assertEqual(self.x.jellyfin.login["token"], "t1")
-        self.assertEqual(self.p.state(), {"who": "first", "name": "Me", "many": False, "kid": False, "locked": False, "left": None})
+        self.assertEqual(self.p.state(), {"who": "first", "name": "Me", "many": False, "kid": False, "locked": False, "left": None, "language": ""})
         self.x.get("profiles", {})
         self.act("leave")
         self.assertEqual(self.file.read_bytes(), before)
@@ -102,6 +102,23 @@ class OnePersonTest(Case):
 
 
 class ApartTest(Case):
+    def test_language(self):
+        """Each profile has its own, a new one starts with the language of whoever made it, and kids can't change it"""
+        said = lambda: self.p.state()["language"]
+        self.assertEqual(said(), "")
+        self.assertEqual(self.x.post("language", {"language": "de"}), {"ok": True})
+        self.assertIn("error", self.x.post("language", {"language": "../de"}))
+        self.assertIn("error", self.x.post("language", {"language": "es", "who": "nobody"}))
+        kid = self.kid("netflix", go=False)
+        self.x.post("language", {"language": "es", "who": kid})
+        self.assertEqual([p["language"] for p in self.p.look()["list"]], ["de", "es"])
+        self.act("switch", id=kid)
+        self.assertEqual(said(), "es")
+        self.assertIn("error", self.x.post("language", {"language": "en"}))
+        self.act("switch", id="first", pin=PIN)
+        self.boot()
+        self.assertEqual(said(), "de")
+
     def test_layout_weather_and_jellyfin(self):
         kim = self.act("add", name="  Kim   Lee ", color=2, face="cat")["id"]
         self.assertEqual(self.p.find(kim)["name"], "Kim Lee")

@@ -97,7 +97,12 @@ def walk(nodes):
 
 
 def tree():
-    return json.loads(run("lsblk", "--json", "--bytes", "--paths", "-o", "PATH,TYPE,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINTS,PTTYPE,RO,MODEL,SERIAL,TRAN").stdout)["blockdevices"]
+    found = json.loads(run("lsblk", "--json", "--bytes", "--paths", "-o", "PATH,TYPE,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINTS,PTTYPE,RO,MODEL,SERIAL,TRAN").stdout)["blockdevices"]
+    for n in walk(found):  # lsblk repeats what udev wrote down earlier, and sometimes that got lost. Then the drive itself still knows
+        if n["type"] in ("disk", "loop", "part") and int(n["size"] or 0) and not (n["fstype"] or n["pttype"] or n.get("children")):
+            seen = dict(line.partition("=")[::2] for line in run("blkid", "-p", "-o", "export", n["path"], ok=None).stdout.splitlines())
+            n.update({k: seen.get(key) or n[k] for k, key in (("fstype", "TYPE"), ("label", "LABEL"), ("uuid", "UUID"), ("pttype", "PTTYPE"))})
+    return found
 
 
 def spots(node):

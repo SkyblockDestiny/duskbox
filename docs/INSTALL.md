@@ -213,6 +213,27 @@ For a child, open their profile and turn on **Kids profile**. Choose a PIN, the 
 - **Forgot the PIN?** Run `duskbox forget-pin` on the PC or over SSH. Open apps close, and you can choose a new one.
 
 
+### Language
+
+Duskbox asks for your language at the first start. To change it, open the control panel, then **Settings > Language**. Each profile has its own. The phone remote, phone alerts and the installer are only in English.
+
+### Comfort and screen readers
+
+**Settings > Comfort** has larger text, high contrast, less motion and evening dimming. In a kids profile it is in the control panel. Everyone's profile keeps its own choices. Dimming only changes Duskbox's own pages, not videos, games or other apps.
+
+**Screen reader (not tested yet on a real PC):** Duskbox's pages are prepared for Orca, the screen reader for Linux.
+
+1. With a keyboard, open the **Desktop** tile and a terminal, and run:
+   ```bash
+   sudo apt install orca
+   mkdir -p ~/.config/environment.d && echo ACCESSIBILITY_ENABLED=1 > ~/.config/environment.d/accessibility.conf
+   ```
+   The second line tells Chrome, which shows the home screen, to work with a screen reader.
+2. Open System Settings > Accessibility > Screen Reader and turn it on. **Windows key + Alt + S** also turns it on and off.
+3. Restart the PC, because Chrome only checks this when it starts.
+
+Orca should then read what you select, with the controller too. Its own key commands probably don't work yet: KDE added the support they need in Plasma 6.4, and Debian 13 has 6.3. Please tell us how it goes.
+
 ### Alerts on your phone
 
 Install the free ntfy app, then on the TV open **Settings > Phone alerts > Turn on**. Scan the code (Android) or type the name shown (iPhone), and choose **Send a test**. Keep the name to yourself: anyone who knows it can read the messages. They pass through the public server ntfy.sh, unless you enter your own. With your own server and an iPhone, set `upstream-base-url` in ntfy's settings, or messages can take hours.

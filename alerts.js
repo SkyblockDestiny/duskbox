@@ -12,7 +12,7 @@ async function phoneAlerts(told='',done=()=>prefs('alerts')){
   if(!r.on)return view('Phone alerts',[say('Get a message on your phone when a drive fails, a backup stops, storage is almost full, the PC gets too hot, Jellyfin stops or an update fails. It uses the free ntfy app, for Android and iPhone.'),
     say(through+plain,'small'),row(button('pill','Turn on',change('on')),server,button('pill','Not now',done))],{up:done});
   const box=el('div','pair'),status=say(told||(r.problem?`The last message is still waiting. ${r.problem}`:r.waiting?'A message is waiting to be sent. At night, only drive problems are.':''),'small');status.setAttribute('role','status');
-  box.innerHTML=`${r.qr?`<img alt="" src="data:image/svg+xml,${encodeURIComponent(r.qr)}">`:''}<div><p class="say">Install the <b>ntfy</b> app on your phone. ${r.qr?'On Android, scan this with the camera. On iPhone, or if that doesn’t work,':'Then'} tap + in the app${r.own?`, choose another server, <b>${esc(r.host)}</b>,`:''} and type this name:</p><p class="url">${esc(r.topic)}</p></div>`;
+  box.innerHTML=`${r.qr?`<img alt="QR code" src="data:image/svg+xml,${encodeURIComponent(r.qr)}">`:''}<div><p class="say">Install the <b>ntfy</b> app on your phone. ${r.qr?'On Android, scan this with the camera. On iPhone, or if that doesn’t work,':'Then'} tap + in the app${r.own?`, choose another server, <b>${esc(r.host)}</b>,`:''} and type this name:</p><p class="url">${esc(r.topic)}</p></div>`;
   box.style.marginBottom='1.8rem';
   const test=async()=>{status.textContent='Sending…';const x=await act('test');
     status.textContent=x.demo?'This is a demo. On the TV PC, this sends a message to your phone.':x.error||'Sent. Nothing on your phone after a minute? Check the name in the app.'};

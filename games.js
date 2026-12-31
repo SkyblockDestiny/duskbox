@@ -77,7 +77,7 @@ async function allGames(at={}){
     else if(wanted&&covers.get(wanted)?.isConnected&&menu.contains(sel)){pick(covers.get(wanted));wanted='';fresh=false}
     else if(fresh&&shown.length&&menu.contains(sel)){pick(out.firstChild);fresh=false}
   };
-  const order=setting('update','Sort',{played:'Last played',name:'Name'}[sort],()=>{sort=sort=='name'?'played':'name';store('games',sort);order.value_({played:'Last played',name:'Name'}[sort]);out.scrollTop=0;fill()});
+  const order=setting('update','Sort',{played:'Recent',name:'Name'}[sort],()=>{sort=sort=='name'?'played':'name';store('games',sort);order.value_({played:'Recent',name:'Name'}[sort]);out.scrollTop=0;fill()});
   const jump=setting('book','Letters','',()=>{if(shown.length)letters([...shown],here(),g=>{store('games','name');allGames({from,game:gameKey(g)})})});
   const sources=()=>{
     for(const b of [...menu.children].slice(2))b.remove();
@@ -110,8 +110,8 @@ function letters(list,up,go){
 }
 function gameView(g,up){
   const pic=coverOf(g),box=el('div','game'),text=el('div'),facts=el('dl');showPic(pic,g);
-  const fact=(k,v)=>{if(v)facts.append(el('dt','',k),el('dd','',esc(v)))},again=()=>gameView(g,up);
-  fact('From',gameFrom(g)+(g.system?` · ${g.system}`:''));fact('Last played',g.at?g.sub.replace(/^Played (in )?(.)/,(_,a,c)=>c.toUpperCase()):'');fact('Time played',g.minutes?played(g.minutes):'');fact('Size',g.size?size(g.size):'');
+  const fact=(k,v,name)=>{if(!v)return;const d=el('dd','',esc(v));d.translate=!name;facts.append(el('dt','',k),d)},again=()=>gameView(g,up);
+  fact('From',gameFrom(g)+(g.system?` · ${g.system}`:''),true);fact('Last played',g.at?new Date(g.at*1000).toLocaleDateString([],{day:'numeric',month:'long',year:'numeric'}):'',true);fact('Time played',g.minutes?played(g.minutes):'');fact('Size',g.size?size(g.size):'');
   const start=button('pill','Play',()=>startGame(g,again));
   text.append(facts,...(g.ready===false?[say('RetroArch doesn’t know yet what to play this with. Start it once in RetroArch and choose a core there.','small')]:[]),
     row(start,...(g.from=='steam'?[button('pill','Open in Steam',()=>play('steam',g,null,'Opening in Steam…','game',{id:g.id,from:'steam',action:'manage'},'This is a demo. On the TV PC, Steam shows this game here.'))]:[]),button('pill','Back',up)));

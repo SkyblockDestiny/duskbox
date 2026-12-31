@@ -9,7 +9,7 @@
   const listed=id=>{const{icon,shot,more,...a}=L.apps[id];return{...a,installed:have.has(id)}};
   // Profiles and kids mode, as profiles.py does it, without the waiting after a wrong PIN
   const P=R.profiles,limited=()=>P.locked||cur().kid,cur=()=>P.list.find(p=>p.id==P.now),fit=a=>!/^(browser|files|settings|desktop|store)$/.test(a.id);let pin='';
-  const refused={error:'That isn\'t part of this profile.'},whoNow=()=>{const p=cur();return{who:p.id,name:p.name,many:P.list.length>1,kid:p.kid,locked:P.locked,left:p.kid&&p.minutes?p.minutes*60:null}};
+  const refused={error:'That isn\'t part of this profile.'},whoNow=()=>{const p=cur();return{who:p.id,name:p.name,many:P.list.length>1,kid:p.kid,locked:P.locked,left:p.kid&&p.minutes?p.minutes*60:null,language:p.language||''}};
   function people(b){
     const p=P.list.find(p=>p.id==b.id),none={error:'That profile isn\'t there any more.'};
     if(b.action=='switch'){if(!p)return none;if((cur().kid&&p.id!=P.now||P.locked&&!p.kid)&&b.pin!=pin)return{needs:'pin',wait:0,...(b.pin&&{error:'That PIN isn\'t right.'})};P.now=p.id;P.locked=false;return ok}
@@ -18,7 +18,7 @@
     if(limited())return refused;
     if(b.action=='apps')return R.apps.filter(fit).map(({id,name})=>({id,name}));
     if(b.action=='pin'){pin=b.pin;P.pin=true;return ok}
-    if(b.action=='add'){const id='p'+Date.now();P.list.push({id,name:b.name,color:b.color||0,face:b.face||'smile',kid:false,apps:[],minutes:0,jellyfin:null});return{ok:true,id}}
+    if(b.action=='add'){const id='p'+Date.now();P.list.push({id,name:b.name,color:b.color||0,face:b.face||'smile',kid:false,apps:[],minutes:0,jellyfin:null,language:cur().language});return{ok:true,id}}
     if(!p)return none;
     if(b.action=='remove'){P.list=P.list.filter(x=>x!=p);return ok}
     if(b.kid&&!pin)return{needs:'new-pin'};if('kid'in b&&p.id==P.now)return{error:'Switch to another profile first.'};
@@ -90,6 +90,7 @@
           else if(act=='install'&&L.apps[b.id])have.add(b.id);else if(act=='remove')have.delete(b.id);
           job={...job,state:'done'};
         },2200);return ok;
+      case'language':(P.list.find(p=>p.id==b.who)||cur()).language=b.language;return ok;
       case'jellyfin':case'remote':return act=='close'||act=='off'?ok:real;
     }
     return ok;

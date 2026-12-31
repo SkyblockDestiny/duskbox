@@ -3,7 +3,9 @@ import re, shutil, subprocess, tempfile, unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PAGE, FEATURES = (HERE / "index.html").read_text(), "".join((HERE / f).read_text() for f in ("features.js", "alerts.js", "storage.js", "homepage.js", "games.js"))
+PAGE = (HERE / "index.html").read_text()
+SCRIPTS = re.findall(r'<script src="/([\w-]+\.js)">', PAGE)
+FEATURES = "".join((HERE / f).read_text() for f in SCRIPTS if f != "profiles.js")
 PROFILES = (HERE / "profiles.js").read_text()
 BOTH = PAGE + FEATURES + PROFILES
 
@@ -37,9 +39,11 @@ class HomeTest(unittest.TestCase):
 class NamesTest(unittest.TestCase):
     def test_no_page_replaces_a_function_of_another(self):
         """All these files share one space, so the same name twice quietly breaks the first one"""
-        seen = {}
-        for f in ("features.js", "alerts.js", "profiles.js", "storage.js", "homepage.js", "ambient.js", "games.js"):
-            for name in re.findall(r"^(?:async )?function\*? (\w+)", (HERE / f).read_text(), re.M):
+        seen, inline = {}, "\n".join(re.findall(r"<script>\n(.*?)</script>", PAGE, re.S))
+        self.assertEqual({f.name for f in HERE.glob("*.js")}, set(SCRIPTS))
+        for f, code in [("index.html", inline), *((f, (HERE / f).read_text()) for f in SCRIPTS)]:
+            # What starts at the edge of a line, also after something short there: function a(){}, const b=, let c;function d(){}
+            for name in re.findall(r"^(?:[^\s/`}][^`{}\n]*;)?(?:(?:async )?function\*?|const|let|var) (\w+)", code, re.M):
                 self.assertNotIn(name, seen, f"{f} and {seen.get(name)} both have {name}()")
                 seen[name] = f
 

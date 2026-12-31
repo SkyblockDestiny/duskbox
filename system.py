@@ -469,6 +469,6 @@ class Updates:
 
     def restore(self, saved):
         for f in self.here.iterdir():
-            if not (saved / f.name).exists():
+            if not (saved / f.name).exists() or f.is_dir() and not f.is_symlink():  # folders come back whole, without what the new version added
                 shutil.rmtree(f, ignore_errors=True) if f.is_dir() and not f.is_symlink() else f.unlink(missing_ok=True)
         shutil.copytree(saved, self.here, dirs_exist_ok=True)

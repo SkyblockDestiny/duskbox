@@ -30,7 +30,7 @@ Object.assign(ICONS,{
 });
 const el=(tag,cls,html)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e};
 // A second press is ignored while the first is still working
-const button=(cls,html,f)=>{const b=el('button',cls,html);let busy;b.onclick=async()=>{if(busy)return;busy=true;try{await f()}finally{busy=false}};return b};
+const button=(cls,html,f)=>{const b=el('button',cls,html);let busy;b.querySelector('.pic')?.setAttribute('aria-hidden',true);b.onclick=async()=>{if(busy)return;busy=true;try{await f()}finally{busy=false}};return b};
 const row=(...b)=>{const r=el('div','acts');r.append(...b);return r};
 const say=(text,cls='')=>el('p','say '+cls,esc(text));
 
@@ -55,20 +55,21 @@ function view(title,body,{onclose,first,up}={}){
   const was=viewClose;viewClose=null;was?.();
   turn++;viewClose=onclose||null;viewUp=up||closeView;typing=null;
   B.classList.remove('panel');B.classList.add('view');
-  const v=$('#view');v.setAttribute('aria-label',title);v.replaceChildren(el('h2','',esc(title)),...body);v.scrollTop=0;
+  // A new dialog each time, because a screen reader only reads out a page it hasn't met before
+  const v=$('#view'),d=el('div');d.setAttribute('role','dialog');d.setAttribute('aria-modal',true);d.setAttribute('aria-label',title);d.append(el('h2','',esc(title)),...body);v.replaceChildren(d);v.scrollTop=0;describe(d);
   pick(first||v.querySelector('button'));loud();
 }
 function closeView(){
   const was=viewClose;viewClose=null;was?.();turn++;typing=null;B.classList.remove('view');
   pick(scope().includes(viewFrom)?viewFrom:rest());
 }
-const setting=(icon,name,value,f)=>{const b=button('item',`${ICONS[icon]||''}<span>${esc(name)}</span><em>${esc(value)}</em>`,f);b.value_=t=>put(b.lastChild,esc(t));return b};
+const setting=(icon,name,value,f)=>{const b=button('item',`${ICONS[icon]||''}<span>${esc(name)}</span><em>${esc(value)}</em>`,f);b.value_=t=>{const e=b.lastChild;if(e.textContent!=t&&document.activeElement==b)announce(t);put(e,esc(t))};return b};
 
 // ---------- typing with a controller, a keyboard or the phone ----------
 // enter: what a real keyboard's Enter key does after typing
 // more: characters that get a key on the screen, in place of Space and Clear
 function typer(placeholder,onchange,enter,more=''){
-  const box=el('div','typed'),keys=el('div','keys');let text='',timer,byKeys=false;
+  const box=el('div','typed'),keys=el('div','keys');box.setAttribute('role','status');let text='',timer,byKeys=false;
   const draw=()=>{box.innerHTML=`<span>${esc(text||placeholder)}</span>`;box.classList.toggle('empty',!text)};
   const send=()=>{clearTimeout(timer);timer=null;onchange(text.trim())};
   const add=t=>{text=t.slice(0,60);draw();clearTimeout(timer);timer=setTimeout(send,260)};
@@ -115,7 +116,7 @@ const appHit=(a,up)=>{const b=button('hit',`${a.port?`<span class="pic app">${IC
 function library(group='popular',at){
   const menu=el('div','list'),out=el('div','results'),split=el('div','split lib');let asked=0,timer;
   const fill=async g=>{
-    clearTimeout(timer);const mine=++asked;for(const b of menu.children)b.classList.toggle('on',b.dataset.id==g);
+    clearTimeout(timer);const mine=++asked;for(const b of menu.children){b.classList.toggle('on',b.dataset.id==g);b.setAttribute('aria-current',b.dataset.id==g)}
     out.scrollTop=0;out.replaceChildren(el('p','none','Loading…'));
     const found=await api(g=='server'?'store-server':'store?group='+g);if(mine!=asked||!out.isConnected)return;
     if(!Array.isArray(found)||!found.length)return out.replaceChildren(el('p','none',esc(found.error||(g=='installed'?'Nothing yet. Apps you add show up here.':'Nothing found'))));
@@ -225,17 +226,18 @@ function blurred(src,c,light){
   const W=c.width=320,H=c.height=180,w=src.naturalWidth||src.width,h=src.naturalHeight||src.height,k=Math.max(W/w,H/h)*1.08,g=c.getContext('2d',{alpha:false});
   g.imageSmoothingQuality='medium';g.filter=`blur(5px) brightness(${light})`;g.drawImage(src,(W-w*k)/2,(H-h*k)/2,w*k,h*k);return c;
 }
-const soften=()=>{const c=$('#soft');blurred($('#pics .on')||$('#wall'),c,.55);if(!calm&&(on('view')||on('deep')))c.animate([{opacity:.4},{opacity:1}],400)};
+const soften=()=>{const c=$('#soft');blurred($('#pics .on')||$('#wall'),c,.42);if(!calm&&(on('view')||on('deep')))c.animate([{opacity:.4},{opacity:1}],400)};
 const washed={};const wash=url=>washed[url]??=new Promise(ok=>{const i=new Image();i.onload=()=>ok(blurred(i,el('canvas'),.75).toDataURL('image/jpeg',.85));i.onerror=()=>ok('');i.src=url});
 async function photoMode(){photos=wall=='Photos'?+await api('photos')||0:0;if(!sel?.classList.contains('card'))backdrop(null)}
 setInterval(()=>{if(photos>1&&awake()&&grid()&&!on('deep')&&!sel?.classList.contains('card')){photo=(photo+1)%photos;backdrop(null)}},45000);
 
 // ---------- around the edges: weather, now playing, notices, volume, sleep timer ----------
-let seen={};
+let seen={},toldOf=0;
+const SKY={sun:'Sunny',moon:'Clear',cloud:'Cloudy',fog:'Fog',rain:'Rain',snow:'Snow',storm:'Thunderstorm'};
 async function glance(more=on('panel')){
   const g=await api('glance'+(more?'?full=1':''));if(g.error)return;seen={...seen,...g};
-  const w=g.weather,p=g.playing;put($('#weather'),w?`${ICONS[w.sky]||''}${esc(w.temp)}°`:'');
-  put($('#nowPill'),p?.on?`${ICONS.note}<span>${esc(p.title)}</span>`:'');$('#nowPill').hidden=!p?.on;
+  const w=g.weather,p=g.playing;$('#weather').hidden=!w;$('#weather').setAttribute('aria-label',w?`${SKY[w.sky]||'Weather'}, ${w.temp}°`:'');put($('#weather'),w?`${ICONS[w.sky]||''}${esc(w.temp)}°`:'');
+  put($('#nowPill'),p?.on?`${ICONS.note}<span aria-label="Playing: ${esc(p.title)}" role="img">${esc(p.title)}</span>`:'');$('#nowPill').hidden=!p?.on;
   $('#nowBox').hidden=!p;
   if(p){put($('#nowTitle'),esc(p.title));put($('#nowArtist'),esc(p.artist));put($('[data-media="play-pause"]'),p.on?ICONS.pause:ICONS.play)}
   drawVolume();put($('#sleepBtn'),`Sleep timer<em>${g.sleep?g.sleep+' min':'Off'}</em>`);
@@ -247,6 +249,7 @@ function notices(){
   for(const p of seen.pads||[])if(p.battery!=null&&p.battery<15&&!p.charging&&!told.includes(p.name))list.unshift({title:'Controller battery is low',text:`${p.name} has ${p.battery}% left.`});
   if(misses>2)list.unshift({title:'Duskbox isn’t responding',text:'It keeps trying by itself. If this stays, restart the PC.'});
   put($('#notices'),list.map(n=>`<p><b>${esc(n.title)}</b>${esc(n.text)}</p>`).join(''));
+  if(list.length>toldOf)announce(list[0].title+'. '+list[0].text);toldOf=list.length;
   const b=$('#menuBtn');b.classList.toggle('dot',list.length>0);b.setAttribute('aria-label',list.length?`Control panel, ${list.length} notice${list.length>1?'s':''}`:'Control panel');
 }
 function drawVolume(){const v=seen.volume;$('#volBox').hidden=!v;if(v){$('#volBar').style.setProperty('--v',(v.muted?0:v.level)+'%');put($('[data-vol="mute"]'),v.muted?'Unmute':'Mute')}}
@@ -254,6 +257,7 @@ let hudAt,turning=false,queued='';
 async function volume(a){
   if(turning){queued=a;return}turning=true;const v=await api('volume',{action:a});turning=false;
   if(!v.error){seen.volume=v;drawVolume()}
+  announce(v.error||(v.muted?'Muted':`Volume ${v.level}%`));
   if(!on('panel')){
     put($('#hud'),v.error?esc(v.error):`${ICONS[v.muted?'mute':'bell']}<i style="--v:${v.muted?0:v.level}%"></i>`);
     $('#hud').classList.add('on');clearTimeout(hudAt);hudAt=setTimeout(()=>$('#hud').classList.remove('on'),1500);
@@ -262,8 +266,8 @@ async function volume(a){
 }
 all('[data-vol]').forEach(b=>b.onclick=()=>volume(b.dataset.vol));
 all('[data-media]').forEach(b=>b.onclick=()=>api('media',{action:b.dataset.media}).then(()=>setTimeout(glance,250)));
-$('#outBtn').onclick=()=>api('output',{action:'next'}).then(()=>glance());
-$('#sleepBtn').onclick=()=>{const steps=[0,15,30,60,90,120],now=seen.sleep||0,next=steps.find(s=>s>now)??0;api('sleep',{minutes:next}).then(()=>glance())};
+$('#outBtn').onclick=()=>api('output',{action:'next'}).then(()=>glance()).then(()=>announce(seen.output));
+$('#sleepBtn').onclick=()=>{const steps=[0,15,30,60,90,120],now=seen.sleep||0,next=steps.find(s=>s>now)??0;api('sleep',{minutes:next}).then(()=>glance()).then(()=>announce(next?next+' minutes':'Off'))};
 $('#searchBtn').onclick=openSearch;
 
 // ---------- Duskbox settings ----------
@@ -272,6 +276,7 @@ async function prefs(at){
   const ok=still(),o=await api('options');if(!ok())return;
   if(o.error)return view('Duskbox settings',[say(o.error),row(button('pill','OK',closeView))]);
   const list=el('div','list'),sounds=store('sounds')!='off',add=(id,...a)=>{const b=setting(...a);b.dataset.id=id;list.append(b);return b};
+  add('language','language','Language',LANGUAGE.name,()=>chooseLanguage());
   add('jellyfin','jellyfin','Jellyfin account',o.jellyfin||'Not connected',()=>o.jellyfin?confirmView('Disconnect Jellyfin?','Continue watching and library search will stop until you connect again.','Disconnect',()=>api('jellyfin',{action:'disconnect'}).then(loadShelves).then(()=>prefs('jellyfin')),()=>prefs('jellyfin')):connectJellyfin());
   const devices=add('devices','bluetooth','Controllers and headphones','',()=>bluetooth());
   add('people','people','Profiles',me.many?me.name:'',()=>profiles());
@@ -281,12 +286,13 @@ async function prefs(at){
   const page=add('homepage','browser','Home page','',()=>homePage());api('homepage').then(r=>page.value_(homePageState(r)));
   add('cast','cast','Cast to this TV','',()=>casting());
   const boxes=add('machines','server','Virtual machines','',()=>machines());
-  const ads=add('ads','shield','Ad blocker','',async()=>{const r=await api('adblock',{action:ads.lastChild.textContent=='On'?'off':'on'});
+  const ads=add('ads','shield','Ad blocker','',async()=>{const r=await api('adblock',{action:ads.lastChild.was=='On'?'off':'on'});
     if(r.error)return tellView('Ad blocker',r.error,()=>prefs('ads'));ads.value_(r.state=='on'?'On':'Off')});
   api('adblock').then(r=>ads.value_(r.state=='on'?'On':r.state=='off'?'Off':'Not set up'));
   add('overlay','pad','Performance overlay',OVERLAY[o.overlay]||'Off',()=>overlay());
   add('weather','sun','Weather',o.weather||'Off',()=>o.weather?confirmView('Weather',`Showing the weather for ${o.weather}.`,'Turn off',()=>api('weather',{town:null}).then(()=>{glance();prefs('weather')}),()=>prefs('weather'),['Change town',()=>pickTown()]):pickTown());
   add('wall','picture','Wallpaper',wall,()=>wallpapers());
+  add('comfort','sofa','Comfort',comfortNow(),()=>comfort());
   const mute=add('sounds','bell','Menu sounds',sounds?'On':'Off',()=>{const now=store('sounds')=='off';store('sounds',now?'on':'off');mute.value_(now?'On':'Off');snd('open')});
   add('layout','eye','Home screen layout',o.hidden?`${o.hidden} hidden`:o.layout?'Changed':'Standard',()=>o.layout?confirmView('Reset the home screen?','Every app goes back to its usual place, and hidden apps return.','Reset',()=>api('layout',{layout:null}).then(rebuild).then(()=>prefs('layout')),()=>prefs('layout')):tellView('Home screen layout',`Select any tile and press ${last=='pad'?'Y':'E'} to move or hide it.`,()=>prefs('layout')));
   const update=add('update','update','Updates','',()=>updates());
@@ -408,7 +414,7 @@ async function phoneRemote(done=()=>prefs('phone')){
   const draw=async()=>{const r=await api('remote',{action:'pair'});if(gone)return;
     if(r.error)return put(box,`<p class="say">${esc(r.error)}</p>`);
     const joined=phones!=null&&r.phones>phones;phones=r.phones;
-    put(box,`${r.qr?`<img alt="" src="data:image/svg+xml,${encodeURIComponent(r.qr)}">`:''}<div><p class="say">${joined?'<b>Phone connected.</b> Add another:':r.qr?'Scan with your phone’s camera, or open:':'On your phone, open:'}</p><p class="url">${esc(r.url)}</p><div class="code">${esc(r.code)}</div><p class="say small">Your phone must be on the same network. ${phones} paired.</p></div>`)};
+    put(box,`${r.qr?`<img alt="QR code" src="data:image/svg+xml,${encodeURIComponent(r.qr)}">`:''}<div><p class="say">${joined?'<b>Phone connected.</b> Add another:':r.qr?'Scan with your phone’s camera, or open:':'On your phone, open:'}</p><p class="url">${esc(r.url)}</p><div class="code">${esc(r.code)}</div><p class="say small">Your phone must be on the same network. ${phones} paired.</p></div>`)};
   await draw();if(!ok())return void api('remote',{action:'close'});
   timer=setInterval(draw,3000);
   view('Phone remote',[box,row(button('pill','Done',done),button('pill','Forget phones',()=>api('remote',{action:'forget'}).then(draw)),button('pill','Turn off',()=>api('remote',{action:'off'}).then(done)))],
@@ -416,7 +422,7 @@ async function phoneRemote(done=()=>prefs('phone')){
 }
 async function wallpapers(done=()=>prefs('wall')){
   const ok=still(),n=+await api('photos')||0;if(!ok())return;
-  const box=el('div','walls'),tip=say('','small');
+  const box=el('div','walls'),tip=say('','small');tip.setAttribute('role','status');
   for(const name of CHOICES){
     const b=button('thumb','<div class="art" style="--bg:#0b0d12"></div>',()=>{
       if(name=='Photos'&&!n)return tip.textContent='Put pictures in the Pictures/Duskbox folder first.';
@@ -487,20 +493,20 @@ function deviceView(d,done){
 }
 // ---------- updates ----------
 async function updates(done=()=>prefs('update')){
-  const body=el('div'),acts=row();let gone=false,timer,was;
+  const body=el('div'),acts=row();let gone=false,timer,was;body.setAttribute('role','status');
   view('Updates',[body,acts],{up:done,onclose:()=>{gone=true;clearTimeout(timer)}});
   const show=(state,html,...b)=>{put(body,html);if(state==was)return;was=state;acts.replaceChildren(...b);pick(acts.firstChild)};
   const p=(t,c='')=>`<p class="say ${c}">${esc(t)}</p>`,ok=t=>button('pill',t,done),post=action=>api('update',{action},60);
   const install=async()=>{show('sent',p('Starting…'),ok('Close'));const r=await post('install');if(!gone)r.error?failed(r.error):look()};
   const failed=t=>show('failed',p('The update didn’t finish.')+p(t||'Nothing was changed.','small'),button('pill','Try again',install),ok('Not now'));
   const restart=async()=>{
-    show('restart',p('Restarting Duskbox…')+'<div class="wait"><i></i></div>');const r=await post('restart');if(r.error&&!r.down)return failed(r.error);
+    show('restart',p('Restarting Duskbox…')+'<div class="wait" role="progressbar" aria-label="Working"><i></i></div>');const r=await post('restart');if(r.error&&!r.down)return failed(r.error);
     await new Promise(r=>setTimeout(r,4000));while(!(await api('state',0,5)).running)await new Promise(r=>setTimeout(r,1500));location.reload();
   };
   const byItself=u=>button('pill',u.auto?'Turn off automatic updates':'Turn on automatic updates',async()=>{await post(u.auto?'auto-off':'auto-on');was='';look()});
   const look=async()=>{
     const u=await api('update',0,45);if(gone||was=='restart')return;
-    if(u.state=='working'){show('working',p('Installing…')+p(u.message||'You can keep using Duskbox while this runs.','small')+'<div class="wait"><i></i></div>',ok('Close'));timer=setTimeout(look,2000)}
+    if(u.state=='working'){show('working',p('Installing…')+p(u.message||'You can keep using Duskbox while this runs.','small')+'<div class="wait" role="progressbar" aria-label="Working"><i></i></div>',ok('Close'));timer=setTimeout(look,2000)}
     else if(u.state=='done')show('done',p('The new version is ready.')+p(u.message||'Restart Duskbox to start using it. Open apps will close.','small'),button('pill','Restart now',restart),ok('Later'));
     else if(u.state=='failed')failed(u.message);
     else if(u.error)show('error',p(u.error),button('pill','Try again',()=>{was='';return look()}),ok('OK'));
@@ -522,7 +528,7 @@ async function welcome(step=0){
     ['Phone remote',[say('Use your phone to type, move the pointer and change the volume. There is no app to install.')],['Set it up',()=>phoneRemote(go(4))],['Not now',go(4)]],
     ['All set',[say('You can change any of this later in the control panel, under Settings.')],['Go to the home screen',finish]]
   ],[title,body,...acts]=pages[step];
-  view(title,[...body,row(...acts.map(a=>button('pill',...a))),el('div','steps',pages.map((_,n)=>`<i class="${n==step?'on':''}"></i>`).join(''))],{up:step?go(step-1):finish});
+  view(title,[...body,row(...acts.map(a=>button('pill',...a))),el('div','steps',pages.map((_,n)=>`<i class="${n==step?'on':''}"></i>`).join(''))],{up:step?go(step-1):firstLanguage});
 }
 
 // ---------- moving and hiding tiles ----------
@@ -554,7 +560,7 @@ function moveTile(dx,dy){
   if(dy>0&&j>last&&Math.floor(last/5)>Math.floor(i/5))j=last; // into a shorter last row
   if(j<0||j>last)return;
   const at=t=>[t.offsetLeft+(t.offsetParent?.offsetLeft||0),t.offsetTop+(t.offsetParent?.offsetTop||0)],was={};all('.tile').forEach(t=>was[t.dataset.id]=at(t));
-  page.splice(i,1);page.splice(j,0,a);appList=[...page,...appList.filter(x=>!!x.more!=!!a.more)];build(appList);pick(tileOf(moving));snd('move');
+  page.splice(i,1);page.splice(j,0,a);appList=[...page,...appList.filter(x=>!!x.more!=!!a.more)];build(appList);pick(tileOf(moving));snd('move');const spot=j+1;announce(`${a.name}, place ${spot} of ${page.length}`);
   if(!calm)all('.tile').forEach(t=>{const o=was[t.dataset.id],n=at(t);if(o&&(o[0]!=n[0]||o[1]!=n[1]))t.animate([{transform:`translate(${o[0]-n[0]}px,${o[1]-n[1]}px)`},{transform:'none'}],{duration:280,easing:'cubic-bezier(.2,.8,.2,1)'})});
 }
 function moveDone(){const id=moving;moving=null;B.classList.remove('moving');hints();saveLayout().then(()=>rebuildAt(id))}

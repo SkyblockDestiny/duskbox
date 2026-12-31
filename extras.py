@@ -648,6 +648,14 @@ class Extras:
             if act == "disconnect":
                 own.set("jellyfin", None)
                 return {"ok": True}
+        if path == "language":
+            who, language = body.get("who") or self.profiles.who, str(body.get("language") or "")
+            if not self.profiles.find(who):
+                return {"error": "That profile isn't there any more."}
+            if not re.fullmatch(r"([a-z]{2,3}(-[A-Za-z]{2,4}){0,2})?", language):
+                return {"error": "There is no such language."}
+            self.of(who)[0].set("language", language or None)
+            return {"ok": True}
         if path == "welcome":
             self.settings.set("welcomed", True)
             return {"ok": True}

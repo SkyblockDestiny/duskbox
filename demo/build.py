@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-import store
+import server, store
 
 PORT = "8497"
 PAGE = "https://skyblockdestiny.github.io/duskbox/"
@@ -62,7 +62,7 @@ def main(out):
 <meta property="og:url" content="{PAGE}"><meta property="og:image" content="{PAGE}social-preview.png"><meta name="twitter:card" content="summary_large_image">
 <script src="recorded.js"></script><script src="site.js"></script>
 </head>"""
-    for old, new in (("</head>", head), ('"/features.js"', '"features.js"'), ('"/alerts.js"', '"alerts.js"'), ('"/profiles.js"', '"profiles.js"'), ('"/storage.js"', '"storage.js"'), ('"/homepage.js"', '"homepage.js"'), ('"/ambient.js"', '"ambient.js"'), ('"/games.js"', '"games.js"'), ('"/logo.svg"', '"logo.svg"')):
+    for old, new in (("</head>", head), ('"/features.js"', '"features.js"'), ('"/alerts.js"', '"alerts.js"'), ('"/profiles.js"', '"profiles.js"'), ('"/storage.js"', '"storage.js"'), ('"/homepage.js"', '"homepage.js"'), ('"/ambient.js"', '"ambient.js"'), ('"/games.js"', '"games.js"'), ('"/languages.js"', '"languages.js"'), ('"/comfort.js"', '"comfort.js"'), ('"/logo.svg"', '"logo.svg"')):
         assert page.count(old) == 1, old
         page = page.replace(old, new)
     (out / "index.html").write_text(page)
@@ -72,8 +72,10 @@ def main(out):
         features = features.replace(old, new)
     (out / "features.js").write_text(features)
     (out / "recorded.js").write_text(f"const RECORDED={recorded};\n")
-    for f in ("storage.js", "homepage.js", "games.js", "ambient.js", "alerts.js", "profiles.js", "logo.svg", "demo/site.js", "docs/social-preview.png"):
+    for f in ("storage.js", "homepage.js", "games.js", "ambient.js", "alerts.js", "profiles.js", "languages.js", "comfort.js", "logo.svg", "demo/site.js", "docs/social-preview.png"):
         shutil.copy(ROOT / f, out)
+    shutil.copytree(ROOT / "languages", out / "languages", dirs_exist_ok=True)
+    (out / "languages/index.json").write_text(json.dumps(server.languages()))
 
 
 if __name__ == "__main__":

@@ -70,12 +70,12 @@ async function newMirrorDrive(name,up){
     ()=>storageDo(title,{action:'replace',name,drive:d.id},'Getting ready…',()=>copying(name,up),up),again));
 }
 function copying(name,up){
-  const text=say('Copying everything to the new drive.'),bar=el('div','stat');bar.style.cssText='width:48rem;font-size:1.6rem;margin-top:2rem';
+  const text=say('Copying everything to the new drive.'),bar=el('div','stat');bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Copied');bar.style.cssText='width:48rem;font-size:1.6rem;margin-top:2rem';
   const look=async()=>{
     const {copy:c}=await api('storage-status');if(!text.isConnected||!c)return;
     if(c.state=='done')return tellView(name,'Done. Everything is on two drives again.',up);
     if(c.state=='failed')return tellView(name,c.message,up);
-    const n=Math.round(c.percent);put(bar,`<span>${n<100?'Copied':'Checking'}</span><i style="--v:${n}%"></i><em>${n}%</em>`);
+    const n=Math.round(c.percent);bar.setAttribute('aria-valuenow',n);put(bar,`<span>${n<100?'Copied':'Checking'}</span><i style="--v:${n}%"></i><em>${n}%</em>`);
   },timer=setInterval(look,2000);
   view(name,[text,bar,say('This can take hours. You can leave this page and keep using your files, but keep the PC on.','small'),row(button('pill','Back',up))],{up,onclose:()=>clearInterval(timer)});look();
 }
