@@ -606,7 +606,7 @@ tv_restore() {   # id, part. Runs by itself, so every answer goes through progre
   if ! flock -n 9; then progress failed "A backup is running. Try again when it's done."; return 1; fi
   rm -f "$why"
   in_private tv-restore "$1" "$2" || rc=$?
-  if [ "$rc" -eq 0 ]; then progress done "$(cat "$why")"; else progress failed "$(said)"; fi
+  if [ "$rc" -eq 0 ]; then progress "done" "$(cat "$why")"; else progress failed "$(said)"; fi
   rm -f "$why"
   return "$rc"
 }
