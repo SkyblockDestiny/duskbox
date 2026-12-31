@@ -110,7 +110,7 @@ function matching(list,typed,...names){
 }
 const tileOf=id=>id?document.querySelector(`.tile[data-id="${CSS.escape(id)}"]`):null;
 function openSearch(){
-  if(me.locked)return void picker(); // first someone has to say who is watching
+  if(me.locked)return void(inView()||picker()); // first someone has to say who is watching. Drawing that page again would lose a choice just made on it
   const out=el('div','results'),split=el('div','split');let asked=0;
   const hit=(pic,title,sub,f)=>button('hit',`${pic}<span><b>${esc(title)}</b><small>${esc(sub)}</small></span>`,f);
   const t=typer('Search apps, movies, shows and settings',async q=>{
