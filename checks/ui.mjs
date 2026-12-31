@@ -247,9 +247,10 @@ async function contrast(what) {
 const measured = (name, f) => async () => {measuring = name;try {await f()} finally {measuring = ''}};
 // Walks to a button with the arrow keys: a number, or some of its text
 async function go(to, exact = false) {
-  const n = typeof to == 'number' ? to : await ask((t, x) => T.find(t, x), to, exact), {title} = await now();
+  // Found and remembered in one step, because the page may gain buttons in between
+  const [n, name] = await ask((t, x) => {const n = typeof t == 'number' ? t : T.find(t, x);return [n, n < 0 ? '' : T.aim(n)]}, to, exact), {title} = await now();
   if (n < 0) throw Error(`there is no "${to}" on "${title}"`);
-  const name = await ask(n => T.aim(n), n);let was, stuck = false;
+  let was, stuck = false;
   for (let i = 0; i < 60; i++) {
     const at = JSON.stringify(await ask(() => {const s = T.now();return [s.sel, s.id, s.at]}));
     if (at == was) {if (stuck) break;stuck = true} else stuck = false;
@@ -698,6 +699,7 @@ async function manyGames() {
   await ask(() => {T.rename = ['"games": [', '"games": [' + Array.from({length: 500}, (_, n) => JSON.stringify({from: 'steam', id: String(1000 + n), title: 'Pretend game ' + (n + 1), at: 2e9 - n, sub: 'Played today', minutes: 90, size: 5e9, image: true})).join(', ') + ', ']});
   await open('More apps');await open('All games');await inGrid();await look('500 games');
   const count = () => ask(() => [document.querySelectorAll('.covers .cover').length, document.querySelectorAll('.covers img').length, document.querySelectorAll('.covers .done').length]);
+  await wait(async () => (await count())[2] > 11, 'x').catch(() => {}); // the pictures only start loading once the page has been drawn
   let [games, pics, done] = await count();check(games == 530, `${games} games instead of 530`);check(done > 11 && pics < 90 && covers < 90, `${pics} pictures are loaded at once, and ${covers} were asked for`);
   const slow = await ask(async () => { // the time that one press takes, with everything it draws
     const took = [];for (let i = 0; i < 40; i++) {const t = performance.now();move(0, 1);document.body.offsetHeight;took.push(performance.now() - t);await new Promise(r => setTimeout(r, 30))}
