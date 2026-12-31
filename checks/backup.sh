@@ -226,7 +226,7 @@ no "25 letters" "short key" backup-setup Films no yes -
 no "doesn't fit" "$new" backup-setup Backup no yes -
 no "isn't connected" "$new" backup-setup Nothere no yes -
 no "1 to 16" "$new" backup-setup ../etc no yes -
-sudo grep -q "^to=localhost" /etc/duskbox-backup/config || fail "a refused setup changed the one from before"
+sudo grep -q '^to="localhost"' /etc/duskbox-backup/config || fail "a refused setup changed the one from before"
 echo "$new" | sudo "$tool" backup-setup Films no yes -
 idle; report "ok and last >= since and to == 'Films'"
 no "already on" "$new" backup-setup Backup no yes -
