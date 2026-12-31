@@ -326,7 +326,7 @@ tv_tools() {
   sudo install -m755 "$here/apps.sh" /usr/local/sbin/duskbox-apps
   sudo install -m755 "$here/adblock.sh" /usr/local/sbin/duskbox-adblock
   if [ -n "$first" ] || [ "$(/usr/local/sbin/duskbox-adblock status)" = on ]; then sudo /usr/local/sbin/duskbox-adblock on; fi   # stays off if you turned it off
-  if [ -f /usr/local/sbin/duskbox-backup ]; then sudo install -m755 "$here/backup.sh" /usr/local/sbin/duskbox-backup; fi   # only where backups are in use
+  sudo install -m755 "$here/backup.sh" /usr/local/sbin/duskbox-backup   # does nothing until backups are set up
   sudo install -m755 "$here/nas-tool" /usr/local/sbin/duskbox-storage   # drives, people and file sharing
   sudo install -m755 "$here/nas-care" /usr/local/sbin/duskbox-care
   sudo install -Dm644 "$here/homepage.html" /usr/local/lib/duskbox/homepage.html
@@ -572,8 +572,8 @@ S
   else echo "  3. To share folders later, type: bash $folder/nas.sh setup"; fi
   cat <<S
   4. Only if you want to reach this PC when you're away: sudo tailscale up
-  5. To back up your files every night, to a second drive or another computer:
-     bash $folder/backup.sh setup
+  5. To back up your files every night to a second drive, on the TV:
+     Settings > File sharing > Drives and people > Backups
 
   If anything seems off, type: duskbox doctor
 S

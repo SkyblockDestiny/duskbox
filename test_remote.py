@@ -329,7 +329,8 @@ class StrangerTest(RemoteCase):
                      "/remote.html", "/apps.json", "/%2e%2e/remote.py"):
             self.assertEqual((p.raw("GET", path)[0], p.raw("POST", path, "{}")[0], p.ask(path)[0]), (404, 404, 404), path)
         seen = str([p.raw("GET", path) for path in ("/", "/manifest.webmanifest")]) + str(p.headers.items())
-        for name in filter(None, (socket.gethostname().split(".")[0] if len(socket.gethostname()) > 6 else "", "Python", "BaseHTTP", str(server.HERE))):
+        host = socket.gethostname().split(".")[0]  # a short one, such as Mac, can be an ordinary word of the page
+        for name in filter(None, (host if len(host) > 6 else "", "Python", "BaseHTTP", str(server.HERE))):
             self.assertNotIn(name, seen)
         self.assertEqual(self.pressed, [])
 
@@ -713,6 +714,13 @@ class Words(unittest.TestCase):
         self.assertGreater(len(sent), 5)
         self.assertEqual([s for s in sent if s not in self.TABLE and not re.fullmatch("line|pair|off|busy|too big", s)], [])  # the rest are codes, which the page never shows
         self.assertEqual(re.findall(r'"error": f"([^"]+)"', code), ["The remote couldn't start: {err.strerror}"])  # only the TV's own settings show this one
+
+    def test_what_the_tv_says_about_apps(self):
+        code = (server.HERE / "server.py").read_text()
+        about = code[code.index("    def open(self"):code.index("    def home(self")] + "".join(re.findall(r".*self\.error = .*", code))
+        said = [re.sub(r"\{.*?\}", "{}", t) for t in re.findall(r'(?:"error": |self\.error = |else )f?"([^"]{9,})"', about)] + re.findall(r'return "([A-Z][^"]+)"', (server.HERE / "profiles.py").read_text().split("def refuse")[1].split("def allows")[0])
+        self.assertGreater(len(said), 8)
+        self.assertEqual([t for t in said if t not in self.TABLE], [])
 
     def test_the_page_is_translated(self):
         body = re.sub(r"<(style|script)>.*?</\1>", "", PAGE, flags=re.S)

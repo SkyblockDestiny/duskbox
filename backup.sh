@@ -18,7 +18,7 @@ paused=/run/duskbox-backup.paused why=/run/duskbox-backup.why lock=/run/duskbox-
 apps=/srv/duskbox
 junk=(Temp CrashDumps D3DSCache NVIDIA)   # what Windows programs keep in AppData/Local that nobody needs back
 names=(--host duskbox --tag duskbox)   # the same after a reinstall or a new PC name
-die() { echo "$*" >&2; [ -z "${inside:-}" ] || echo "$*" > "$why"; exit 1; }
+die() { echo "$*" >&2; [ -z "${inside:-}" ] || echo "$*" > "$why"; exit "${refuse:-1}"; }
 r() { restic --retry-lock 5m "${options[@]}" "$@"; }
 in_private() { unshare --mount --propagation private -- bash "$self" inside "$@"; }
 
@@ -402,11 +402,29 @@ undo() {   # a setup that didn't finish leaves the one from before in place
   mv "$etc.before" "$etc"
 }
 
-setup() {
-  owner=${SUDO_USER:-}
+whose() {   # sets owner, home
+  owner=$1
   [ -n "$owner" ] && [ "$(id -u "$owner")" -ge 1000 ] || die "Run this as your normal user."
   home=$(realpath "$(getent passwd "$owner" | cut -d: -f6)")
   [[ "$home" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Your home folder has special characters in its name, which this can't handle."
+}
+begin() {   # until finish, whatever stops this puts the setup from before back
+  exec 9>"$lock"; flock -n 9 || die "A backup is running. Try again when it's done."
+  install -d -m700 "$etc"; rm -rf "${etc:?}.before"; cp -a "$etc" "$etc.before"
+  trap undo EXIT
+}
+write_config() { (umask 077; declare -p owner home to uuid folder media games drives | sed -E 's/^declare -[-a-zA-Z]+ //' > "$etc/config"; touch "$etc/key"); }
+finish() {
+  [ "$self" -ef "$tool" ] || install -m755 "$self" "$tool"
+  install -d -m700 "$state"
+  rm -f "${state:?}/last" "${state:?}/message" "${state:?}/damaged"; date +%s > "$state/since"
+  units; report
+  trap - EXIT; rm -rf "${etc:?}.before"
+  systemctl start --no-block duskbox-backup.service
+}
+
+setup() {
+  whose "${SUDO_USER:-}"
   local d n most yes spots=() others=() found=()
   to="" uuid="" folder="" media=no games=yes drives=()
   if ! command -v restic >/dev/null || ! command -v ssh-copy-id >/dev/null; then
@@ -435,9 +453,7 @@ S
   [ "$most" -gt 1 ] || echo "To use a drive instead, plug one in, run: bash nas.sh add-drive, and then start this again."
   pick "Which one?" "$most"
 
-  exec 9>"$lock"; flock -n 9 || die "A backup is running. Try again when it's done."
-  install -d -m700 "$etc"; rm -rf "${etc:?}.before"; cp -a "$etc" "$etc.before"
-  trap undo EXIT
+  begin
   if [ "$n" -eq "$most" ]; then other_computer
   else to=${spots[$((n - 1))]}; uuid=$(uuid_of "$home/Drives/$to"); [ -n "$uuid" ] || die "This drive has no id, so it can't be used safely."; fi
 
@@ -457,15 +473,9 @@ S
   if large "$n"; then echo "NOTE: they take more than 5 GB, so the first backup needs more time and room. Some games keep more than saves in there."; fi
   read -rp "Include game saves from Steam, Epic Games and RetroArch? They take $(numfmt --to=si "$n") now. The games themselves are never included. [Y/n] " yes
   if [[ "$yes" =~ ^[Nn] ]]; then games=no; fi
-  (umask 077; declare -p owner home to uuid folder media games drives | sed -E 's/^declare -[-a-zA-Z]+ //' > "$etc/config"; touch "$etc/key")
+  write_config
   choose_key
-
-  [ "$self" -ef "$tool" ] || install -m755 "$self" "$tool"
-  install -d -m700 "$state"
-  rm -f "${state:?}/last" "${state:?}/message" "${state:?}/damaged"; date +%s > "$state/since"
-  units; report
-  trap - EXIT; rm -rf "${etc:?}.before"
-  systemctl start --no-block duskbox-backup.service
+  finish
   cat <<S
 
 Done. The first backup has started, and can take hours. After that it runs every night at 2:30, or when the PC is next on.
@@ -504,6 +514,162 @@ units() {
   systemctl enable --now duskbox-backup.timer duskbox-backup-check.timer
 }
 
+# ---------- the same from the TV ----------
+# nas-tool starts these for the TV, so any program of the owner can too, without a password. That is why they can do less: only to a drive in
+# this PC, never over the network, never while backups are already on, and what comes back only ever goes into a new folder.
+# They stop with 3 when they refuse, and then the last line says why
+
+has() { extra_drives | grep -xF -- "$1" >/dev/null; }
+
+tv_choices() {   # owner. The drives there are, and what each could be for
+  local d kind
+  whose "$1"
+  while read -r d; do
+    [ -n "$d" ] || continue
+    if ! unixy "$home/Drives/$d"; then kind=format
+    elif same_disk "$home/Drives/$d" "$home"; then kind=same
+    elif [ -e "$home/Drives/$d/duskbox-backup/config" ]; then kind=old
+    else kind=new; fi
+    echo "$d $kind $(df --output=avail,used -B1 "$home/Drives/$d" | tail -n1)"
+  done < <(extra_drives) | python3 -I -c '
+import json, sys
+print(json.dumps([{"name": n, "kind": k, "free": int(f), "used": int(u)} for n, k, f, u in map(str.split, sys.stdin)]))'
+}
+
+tv_setup() {   # owner, drive, all of Media, game saves, the other drives. The key comes on stdin
+  local typed="" d
+  whose "$1"
+  to=$2 media=$3 games=$4 uuid="" folder="" drives=()
+  shift 4
+  IFS= read -r typed || true
+  typed=$(printf '%s' "$typed" | tidy_key)
+  [[ "$typed" =~ ^([a-z0-9]{5}-){4}[a-z0-9]{5}$ ]] || die "A key has 25 letters and numbers. Look at your note again."
+  if systemctl is-enabled -q duskbox-backup.timer 2>/dev/null; then die "Backups are already on. In a terminal, bash ~/duskbox/backup.sh setup can change them."; fi
+  for d in "$to" "$@"; do has "$d" || die "The drive $d isn't connected any more. Nothing was changed."; done
+  unixy "$home/Drives/$to" || die "$to can't be used, because of how it is formatted."
+  if same_disk "$home/Drives/$to" "$home"; then die "$to can't be used, because it's on the same disk as your files."; fi
+  if ! command -v restic >/dev/null; then
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends restic </dev/null >&2 ||
+      die "Something it needs couldn't be downloaded. Check the internet connection and try again."
+  fi
+  begin
+  uuid=$(uuid_of "$home/Drives/$to"); [ -n "$uuid" ] || die "This drive has no id, so it can't be used safely."
+  for d in "$@"; do
+    if [ "$d" != "$to" ] && ! same_disk "$home/Drives/$d" "$home/Drives/$to"; then drives+=("$d:$(uuid_of "$home/Drives/$d")"); fi
+  done
+  write_config
+  (umask 077; echo "$typed" > "$etc/key")
+  if in_private exists; then in_private probe >/dev/null 2>&1 || die "That key doesn't fit the backup on $to."
+  else in_private new || die "The backup couldn't be started on $to. Nothing was changed."; fi
+  finish
+}
+
+free_now() { exec 9>"$lock"; flock -n 9 || die "A backup is running. Try again when it's done."; rm -f "$why"; }
+said() {   # why something inside failed
+  if [ -s "$why" ]; then sed 's/ Nothing was backed up\.//' "$why"; else echo "The backup on $to couldn't be opened."; fi
+}
+
+days() {   # what "snapshots" says about each backup that has the owner's files, newest first
+  r snapshots --json "${names[@]}" "$@" | python3 -I -c '
+import json, sys
+from datetime import datetime
+out = []
+for s in json.load(sys.stdin) or []:
+    # The home folder it came from, which can have another name on a new PC
+    old = next((p[:-len(e)] for e in ("/.config/duskbox", "/Shared", "/server") for p in s["paths"] if p.endswith(e) and "/Drives/" not in p), "")
+    parts = [p[len(old) + 1:] for p in s["paths"] if old and p.startswith(old + "/")]
+    parts = [p for p in parts if p in ("Shared", "People", "Media", "Media/Phone photos") or p.startswith("Drives/") and p.count("/") == 1]
+    if parts:
+        # Python before 3.11 only knows 6 digits after the second, and restic writes 9
+        when = s["time"].replace("Z", "+00:00")
+        zone = when[19:].lstrip(".0123456789")
+        out.append({"id": s["id"], "time": int(datetime.fromisoformat(when[:19] + zone).timestamp()), "old": old, "parts": parts})
+print(json.dumps(sorted(out, key=lambda d: -d["time"])))'
+}
+
+progress() {   # state, message, percent. For the TV
+  install -d -m755 /run/duskbox
+  python3 -I - "$1" "$2" "${3:-0}" <<'P'
+import json, os, sys
+f = "/run/duskbox/restore.json"
+with open(f + ".new", "w") as new:
+    json.dump({"state": sys.argv[1], "message": sys.argv[2], "percent": float(sys.argv[3])}, new)
+os.chmod(f + ".new", 0o644)
+os.replace(f + ".new", f)
+P
+}
+
+tv_restore() {   # id, part. Runs by itself, so every answer goes through progress
+  local rc=0
+  progress working ""
+  exec 9>"$lock"
+  if ! flock -n 9; then progress failed "A backup is running. Try again when it's done."; return 1; fi
+  rm -f "$why"
+  in_private tv-restore "$1" "$2" || rc=$?
+  if [ "$rc" -eq 0 ]; then progress "done" "$(cat "$why")"; else progress failed "$(said)"; fi
+  rm -f "$why"
+  return "$rc"
+}
+tv_restore_inside() {
+  local id=$1 part=$2 day old p dir parts=() args=() need free size left rc=0
+  open_to; unlock
+  day=$(days "$id")
+  old=$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])[0]["old"])' "$day") || die "That backup isn't there any more. Look at the list again."
+  mapfile -t parts < <(python3 -I -c '
+import json, sys
+have, want = json.loads(sys.argv[1])[0]["parts"], {"Photos": "Media/Phone photos"}.get(sys.argv[2], sys.argv[2])
+for p in have:
+    if want in ("all", p) or p == "Media" and want == "Media/Phone photos":
+        print(want if want != "all" else p)' "$day" "$part")
+  [ "${#parts[@]}" -gt 0 ] || die "That isn't in this backup."
+  need=$(r ls --json --recursive "$id" "${parts[@]/#/$old/}" | python3 -I -c '
+import json, sys
+print(sum(n.get("size", 0) for n in map(json.loads, sys.stdin) if n.get("type") == "file"))')
+  free=$(df --output=avail -B1 "$home" | tail -n1)
+  # 10 GB stay free, because a full system drive stops the whole PC
+  size=$((need / 1000000000 + 1)) left=$((free / 1000000000))
+  [ "$((need + 10000000000))" -lt "$free" ] || die "It needs $size GB, and this PC has $left GB free. Make room or choose less. In a terminal, bash ~/duskbox/backup.sh restore can put it on another drive."
+  dir="$home/Restored $(date '+%Y-%m-%d %H%M%S')"
+  mkdir -m700 -- "$dir"
+  hold "$dir" "$work/back" && [ "$(stat -c '%u %a' "$work/back")" = "0 700" ] && [ -z "$(ls -A "$work/back")" ] || die "The new folder couldn't be made."
+  for p in "${parts[@]}"; do args+=(--include "/$(printf '%s' "$p" | plain)"); done
+  # Only root can enter it until everything is there and checked
+  r restore "$id:$old" --json --target "$work/back" "${args[@]}" | python3 -I -c '
+import json, os, sys, time
+last, f = 0, "/run/duskbox/restore.json"
+for line in sys.stdin:
+    try:
+        n = json.loads(line)
+        share = 100 * float(n["percent_done"]) if n.get("message_type") == "status" else None
+    except (ValueError, KeyError, TypeError, AttributeError):
+        continue
+    if share is not None and time.time() - last > 2:
+        last = time.time()
+        with open(f + ".new", "w") as new:
+            json.dump({"state": "working", "message": "", "percent": round(share, 1)}, new)
+        os.chmod(f + ".new", 0o644)
+        os.replace(f + ".new", f)' || rc=$?
+  harmless "$work/back"
+  for p in "" Media Drives; do if [ -d "$work/back/$p" ] && [ ! -L "$work/back/$p" ]; then chown "$owner:" "$work/back/$p"; fi; done
+  [ "$rc" -eq 0 ] || die "It stopped before it was finished. What came back is in your home folder, in a folder that starts with Restored."
+  echo "${dir##*/}" > "$why"
+}
+harmless() {   # a backup on a drive from elsewhere may hold anything, so nothing in it may give rights on this PC
+  python3 -I - "$1" <<'P'
+import os, stat, sys
+for top, dirs, files in os.walk(sys.argv[1]):
+    for f in (os.path.join(top, n) for n in dirs + files):
+        s = os.lstat(f)
+        if stat.S_ISBLK(s.st_mode) or stat.S_ISCHR(s.st_mode):
+            os.unlink(f)
+        elif not stat.S_ISLNK(s.st_mode):
+            if s.st_mode & 0o6000:
+                os.chmod(f, stat.S_IMODE(s.st_mode) & ~0o6000)
+            if "security.capability" in os.listxattr(f):
+                os.removexattr(f, "security.capability")
+P
+}
+
 # ---------- everyday use ----------
 
 status() {
@@ -526,6 +692,8 @@ main() {
   cd /
   local rc=0
   if [ "${1:-status}" = setup ]; then setup; return; fi
+  case "${1:-}" in tv-*) refuse=3 ;; esac
+  case "${1:-}" in tv-choices) tv_choices "$2"; return ;; tv-setup) tv_setup "${@:2}"; return ;; esac
   if [ "${1:-}" = inside ]; then inside=1; fi
   settings
   case "${1:-status}" in
@@ -546,11 +714,15 @@ main() {
     run) run ;;
     check) check ;;
     resume) resume; report ;;
+    tv-days) free_now; in_private tv-days || die "$(said)" ;;
+    tv-restore) tv_restore "$2" "$3" ;;
     inside)
       case "${2:-}" in
         backup) backup ;;
         check) check_inside ;;
         restore) restore ;;
+        tv-days) open_to; unlock >&2; days ;;
+        tv-restore) tv_restore_inside "$3" "$4" ;;
         exists) if [ -n "$uuid" ]; then open_to new; [ -e "$work/to/config" ]; else there <<<"ls $folder/config"; fi ;;
         probe) open_to; r cat config ;;
         new) open_to new; r init ;;

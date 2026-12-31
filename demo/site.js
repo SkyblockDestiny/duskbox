@@ -45,7 +45,8 @@
         {const n=Math.floor(Date.now()/1e3);return[{id:'drive:Films',name:'Films',times:[1,2,3,26,50,170].map(h=>n-h*3600)},{id:'bin:Shared',name:'Shared',times:[]}]}
       case'recover-status':return back;
       case'storage':R.storage.backup.last=backedUp||Date.now()/1e3-18e3;return R.storage;
-      case'storage-status':return{...change,copy:R.storage.copy};
+      case'storage-status':return{...change,copy:R.storage.copy,restore:bringing};
+      case'backup-days':{const was=R[path].days[0].time,now=Math.floor(Date.now()/1e3)-18e3;return{days:R[path].days.map(d=>({...d,time:d.time-was+now}))}}
       case'adblock':return{state:ads};
       case'alerts':return alerts;
       case'overlay':return{now:show,late:[]};
@@ -99,7 +100,7 @@
     return ok;
   }
   // The same steps as in storage.py, with its pretend drives
-  let backedUp=0;
+  let backedUp=0,bringing=null;
   function storage(act,b){
     const s=R.storage,used=s.found.filter(d=>d.id==b.drive||d.id==b.second),no=message=>({state:'failed',message});
     if(['add','prepare','mirror'].includes(act)){
@@ -112,7 +113,9 @@
       if(s.people.includes(b.name))return no(`There already is a ${b.name} on this PC.`);
       s.people.push(b.name);
     }else if(act=='remove-person')s.people=s.people.filter(p=>p!=b.name);
-    else if(act=='backup'){s.backup.running=true;setTimeout(()=>{s.backup.running=false;backedUp=Date.now()/1e3},5e3)}
+    else if(act=='backup-restore'){
+      let n=0;const folder=['Restored',new Date().toLocaleDateString('sv')].join(' ');bringing={state:'working',message:'',percent:0};const t=setInterval(()=>{n+=9;if(n<100)return bringing={...bringing,percent:n};clearInterval(t);bringing={state:'done',message:folder,percent:100}},500);
+    }else if(act=='backup'){s.backup.running=true;setTimeout(()=>{s.backup.running=false;backedUp=Date.now()/1e3},5e3)}
     s.found=s.found.filter(d=>!used.includes(d));return{state:'done',message:''};
   }
   const outside=window.fetch.bind(window);

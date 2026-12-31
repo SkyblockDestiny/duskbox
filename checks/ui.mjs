@@ -594,17 +594,33 @@ async function people(first) {
   await mine();await open('Robin');await open('Remove', 'Remove Robin?', true);await look('removing a profile');await open('Remove', 'Profiles', true);await goHome();
   await press('m');await must('Control panel');await still();check(await ask(() => T.find('Profile')) < 0, 'Profiles stay in the control panel after the last one was removed');await goHome();
 }
+// Setting up backups with a controller, up to a key that has to be typed over, and then a drive that has backups already
+async function settingUp(again, top) {
+  const type = async word => {for (const k of word) {await go(k, true);await press('Enter')}}, page = async () => (await now()).text, first = async () => {await go('Backup');await press('Enter')};
+  await again({drive: {}, backup: null});await open('Backups');await open('Set up backups', 'Where should the copies go?', true);await wait(async () => /Has backups already/.test(await page()), 'The drives for backups never show');await look('choosing a drive for backups');
+  await first();await must('What goes in?');await look('what goes in a backup');check(/movies\s*No/.test(await page()) && /Game saves\s*Yes/.test(await page()), 'What goes in does not start with the usual choices');
+  await go('Game saves');await press('Enter');check(/Game saves\s*No/.test(await page()), 'Game saves can\'t be left out');await press('Enter');
+  await open('Next', 'Write this key down', true);await look('the key of a backup');const key = await ask(() => document.querySelector('[data-key]').textContent);check(/^([a-z2-9]{5}-){4}[a-z2-9]{5}$/.test(key), `This is a strange key: ${key}`);
+  await open('I have it', 'Check your note', true);await look('typing the end of the key');await type(key[28] == 'a' ? 'b' : 'a');await go('Turn on backups');await press('Enter');check(/isn’t the same/.test(await page()), 'A wrong key is accepted');
+  await press('Escape');await must('Write this key down');check(await ask(() => document.querySelector('[data-key]').textContent) == key, 'Going back changes the key');
+  await open('I have it', 'Check your note', true);await type(key.slice(-5));await go('Turn on backups');await press('Enter');await wait(async () => /Backups are on/.test(await page()), 'Backups can\'t be turned on from the TV');await look('backups that were just turned on');
+  await press('Enter');await wait(async () => /They’re off/.test(await page()), 'The backups page does not come back');await open('Set up backups', 'Where should the copies go?', true);await wait(async () => /Has backups already/.test(await page()), 'The drives for backups never show again');
+  await open('Photos', 'What goes in?');await open('Next', 'Type your key', true);await look('typing an old key');await type('abc');await go('Turn on backups');await press('Enter');check(/25 letters/.test(await page()), 'Half a key is accepted');
+  await press('Escape');await must('What goes in?');await press('Escape');await must('Where should the copies go?');await press('Escape');await must('Backups');await press('Escape');await must(top);
+  await wait(() => ask(async () => !(await (await untouched('/api/storage')).json()).backup.running), 'The pretend backup never ends');
+}
 // What the drives page and the backups page say when something is wrong. Changes the server's answers on their way to the page
 async function troubles() {
   const top = 'Drives and people', day = 86400, ago = d => Math.round(Date.now() / 1e3 - d * day), fine = {to: 'Backup', ok: true, message: '', last: ago(.2), since: ago(90), damaged: false, running: false};
   await ask(() => {window.untouched = window.fetch;window.fetch = async (u, o) => {const r = await untouched(u, o);if (u != '/api/storage' || o?.body) return r;const s = await r.json();Object.assign(s.mine[0], window.wrong.drive);s.backup = window.wrong.backup;return new Response(JSON.stringify(s))}});
   const again = async wrong => {await ask(w => {window.wrong = w}, wrong);await press('Escape');await must('File sharing');await open(top)};
-  for (const [name, value, words, backup] of [['off', 'Off', /They’re off.*backup\.sh setup/s, null], ['running', 'Running now', /right now.*keep it on/s, {...fine, running: true, ok: false, message: 'x'}],
+  for (const [name, value, words, backup] of [['off', 'Off', /They’re off.*drive of its own.*Set up backups/s, null], ['running', 'Running now', /right now.*keep it on/s, {...fine, running: true, ok: false, message: 'x'}],
     ['failed', 'Needs a look', /didn’t work.*isn't connected.*tries again tonight.*Back up now/s, {...fine, ok: false, message: "The backup drive Backup isn't connected. Nothing was backed up."}], ['damaged', 'Needs a look', /may be damaged.*backup\.sh status/s, {...fine, damaged: true}],
     ['too old', 'Needs a look', /more than 3 days.*connected and turned on/s, {...fine, last: ago(5)}], ['new', 'None finished yet', /first one isn’t finished.*None has worked yet/s, {...fine, last: 0, since: ago(.1)}]]) {
     await again({drive: {}, backup});check((await now()).text.includes(value), `With backups ${name}, the list does not say "${value}"`);
     await open('Backups');await look(`backups: ${name}`);check(words.test((await now()).text), `With backups ${name}, the page does not say what to do`);await press('Escape');await must(top);
   }
+  await settingUp(again, top);
   for (const [value, words, drive] of [['Almost full, 100 GB free', /almost full.*snapshots/s, {free: 1e11}], ['Can only be read', /nothing new can be saved.*restart the PC/s, {readonly: true}], ['Reporting errors', /may break soon/, {errors: 3, readonly: true}], ['Not connected', /cable and power/, {open: false, mirror: false}]]) {
     await again({drive, backup: fine});check((await now()).text.includes(value), `The list does not say "${value}"`);
     await open('Films');await look(`a drive: ${value}`);check(words.test((await now()).text), `"${value}" does not say what to do`);await press('Escape');await must(top);
@@ -620,7 +636,9 @@ async function drives(all) {
   await reach();
   await open('Films');await look('a mirror');await press('Escape');await must(top);check((await now()).id == 'd-Films', 'Back from a drive lands somewhere else');
   await open('Backups');await look('backups');check(/All good/.test((await now()).text) && /They go to: Backup/.test((await now()).text), 'The backups page does not say how it went and where they go');
-  if (all) {await go('Back up now', true);await press('Enter');await says('being made right now');await look('a backup that just started');await new Promise(r => setTimeout(r, 5500));await go('Look again', true);await press('Enter');await says('All good')}
+  if (all) {await go('Back up now', true);await press('Enter');await says('being made right now');await look('a backup that just started');await new Promise(r => setTimeout(r, 5500));await go('Look again', true);await press('Enter');await says('All good');
+    await open('Get files back', 'From which day?', true);await look('the days of a backup');await press('Enter');await must('What do you want back?');await look('what a backup has');await open('The Shared folder', 'Get this back?');await cancel('Get this back?', 'What do you want back?');
+    await open('The Shared folder', 'Get this back?');await open('Get it back', 'Get files back', true);await says('being copied');await look('files that are coming back');await says('in “Restored', 15000);await press('Enter');await must('Backups')}
   await press('Escape');await must(top);check((await now()).id == 'backup', 'Back from Backups lands somewhere else');
   if (all) await troubles();
   await open('Get a file back');await press('Escape');await must(top);check((await now()).id == 'recover', 'Back from getting a file back lands somewhere else');
@@ -823,7 +841,7 @@ const began = Date.now(), run = async (name, f) => {
   console.log(`${failed > before ? '-' : '✓'} ${name}${size && ' ' + size} (${((Date.now() - t) / 1000).toFixed(1)} s)`);
 };
 let code = 1;
-setTimeout(async () => {console.log('\nPROBLEM  It took more than 4 minutes, so something hangs');await stop().catch(() => {});process.exit(1)}, 240000).unref();
+setTimeout(async () => {console.log('\nPROBLEM  It took more than 6 minutes, so something hangs');await stop().catch(() => {});process.exit(1)}, 360000).unref();
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => stop().then(() => process.exit(1)));
 try {
   if (!CHROME) throw Error('Google Chrome not found');

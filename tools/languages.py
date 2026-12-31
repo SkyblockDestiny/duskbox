@@ -330,12 +330,13 @@ def from_server(name):
 
 
 def from_backup():
-    """What backup.sh leaves behind for the TV when the nightly backup fails"""
+    """What backup.sh leaves behind for the TV when the nightly backup fails, and what it answers the TV itself"""
     code = (ROOT / "backup.sh").read_text()
-    nightly = code[:code.index("\nrun() {")] + "".join(re.findall(r'.*> "\$state/message"', code))
-    for t in re.findall(r'(?:die|echo|gone=) ?"((?:[^"\\]|\\.)+)"', nightly):
+    tv = code[code.index("\n# ---------- the same from the TV"):code.index("\n# ---------- everyday use")]
+    nightly = code[:code.index("\nrun() {")] + tv + "".join(re.findall(r'.*> "\$state/message"', code))
+    for t in re.findall(r'(?:die|echo|gone=|progress failed) ?"((?:[^"\\]|\\.)+)"', nightly):
         if "$*" not in t and "bash backup.sh setup" not in t and t.endswith((".", "backup")):
-            yield re.sub(r"\$\{?(\w+)\}?", lambda m: "{" + {"to": "place", "src": "name", "missing": "names"}.get(m[1], m[1]) + "}", t)
+            yield re.sub(r"\$\{?(\w+)\}?", lambda m: "{" + {"to": "place", "src": "name", "d": "name", "missing": "names"}.get(m[1], m[1]) + "}", t)
 
 
 def collect():

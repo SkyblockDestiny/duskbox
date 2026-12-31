@@ -121,7 +121,8 @@ async function backups(up){
   const s=await storageNow('Backups',up);if(!s)return;
   const b=s.backup,late=b&&backupLate(b),small=t=>say(t,'small');
   if(!b)return view('Backups',[say('They’re off. A backup keeps an encrypted copy of your files on another drive or computer, new every night, so a broken drive doesn’t cost you your photos.'),
-    small('To turn them on, open a terminal on this PC and run: bash ~/duskbox/backup.sh setup'),row(button('pill','Back',up))],{up});
+    small('It needs a drive of its own in this PC. To use another computer instead, open a terminal and run: bash ~/duskbox/backup.sh setup'),
+    row(button('pill','Set up backups',()=>backupWhere(()=>backups(up))),button('pill','Back',up))],{up});
   view('Backups',[
     ...(b.running?[say('A backup is being made right now. The first one can take hours. You can use the PC meanwhile, but keep it on.')]:
       b.damaged?[say('The monthly check found a problem, so this backup may be damaged. Keep your files where they are, and don’t rely on it.'),small('To see what is wrong, open a terminal on this PC and run: bash ~/duskbox/backup.sh status')]:
@@ -130,8 +131,77 @@ async function backups(up){
       [say(b.last?'All good. What you chose during setup is copied every night.':'They’re on, but the first one isn’t finished yet.')]),
     small(`They go to: ${b.to}`),small(b.last?`Last one that worked: ${when(b.last)}`:'None has worked yet.'),
     ...(!b.running&&(late||!b.ok)?[small('It tries again tonight, or right away with “Back up now”.')]:[]),
-    ...(b.last&&!b.running?[small('To get files back from a backup, open a terminal on this PC and run: bash ~/duskbox/backup.sh restore')]:[]),
-    row(...(b.running||b.damaged?[]:[button('pill','Back up now',()=>storageDo('Backups',{action:'backup'},'Starting the backup…',()=>backups(up),()=>backups(up)))]),button('pill','Back',up),button('pill','Look again',()=>backups(up)))],{up});
+    row(...(b.running||b.damaged?[]:[button('pill','Back up now',()=>storageDo('Backups',{action:'backup'},'Starting the backup…',()=>backups(up),()=>backups(up)))]),...(b.last&&!b.running?[button('pill','Get files back',()=>backupDays(()=>backups(up)))]:[]),button('pill','Back',up),button('pill','Look again',()=>backups(up)))],{up});
+}
+
+// Setting them up: which drive, what goes in, and the key. The key is made here and leaves this page only once, to the tool that locks the backup with it
+// A page that waits for an answer. Going back counts at once, so that an answer that comes later can't open over the page before
+function waiting(title,text,up){const leave=()=>{turn++;up()};view(title,[say(text),row(button('pill','Back',leave))],{up:leave});return still()}
+async function backupWhere(up){
+  const title='Where should the copies go?';const ok=waiting(title,'Looking at the drives…',up);
+  const r=await api('backup-choices',0,95);if(!ok())return;
+  if(r.error)return tellView(title,r.error,up);
+  const again=()=>backupWhere(up),usable=r.drives.filter(d=>d.kind=='new'||d.kind=='old'),list=el('div','list'),
+    not=r.drives.filter(d=>!usable.includes(d)).map(d=>say(d.kind=='same'?`${d.name} can’t be used, because it’s on the same disk as your files.`:`${d.name} can’t be used, because of how it is formatted. An empty drive that you add with “Add a drive” works.`,'small'));
+  if(!usable.length)return view(title,[say('There is no drive for it yet. Put an empty one in this PC or plug it in, choose “Add a drive” under Drives and people, and come back here.'),...not,row(button('pill','Back',up))],{up});
+  for(const d of usable)list.append(setting('drive',d.name,d.kind=='old'?'Has backups already':`${room(d.free)} free`,()=>backupWhat(d,r.drives.filter(o=>o!=d),again,up)));
+  view(title,[say('Choose a drive that you can do without for other things. It needs more room than your files take now.'),list,...not,row(button('pill','Back',up))],{up});
+}
+function backupWhat(d,others,up,done){
+  const list=el('div','list'),yes={},pickOne=(id,icon,name,on)=>{yes[id]=on;const text=()=>yes[id]?'Yes':'No',b=setting(icon,name,text(),()=>{yes[id]=!yes[id];b.value_(text())});list.append(b)};
+  pickOne(' media','picture','All of the Media folder, with movies',false);pickOne(' games','pad','Game saves',true);
+  for(const o of others)pickOne(o.name,'drive',`The drive ${o.name} (${room(o.used)})`,true);
+  const next=()=>{
+    const again=()=>backupWhat(d,others,up,done),body={action:'backup-setup',drive:d.name,media:yes[' media']?'yes':'no',games:yes[' games']?'yes':'no',others:others.filter(o=>yes[o.name]).map(o=>o.name).join(',')||'-'};
+    d.kind=='old'?backupOldKey(d,body,again,done):backupKey(body,newKey(),again,done);
+  };
+  view('What goes in?',[say('Always in it: the Shared and People folders, photos from your phones, and the settings of Duskbox and your server apps.'),list,row(button('pill','Next',next),button('pill','Back',up))],{up});
+}
+const KEY='abcdefghjkmnpqrstuvwxyz23456789',bare=t=>t.toLowerCase().replace(/[^a-z0-9]/g,'');
+function newKey(){ // the same kind as in backup.sh. Numbers past the last whole round are skipped, so every letter is as likely
+  let out='';while(out.length<25)for(const n of crypto.getRandomValues(new Uint8Array(32)))if(n<248&&out.length<25)out+=KEY[n%31];
+  return out.match(/.{5}/g).join('-');
+}
+const backupStart=(body,key,again,done)=>storageDo('Backups',{...body,password:key},'Setting it up. This can take a few minutes. Stay on this page until it’s done.','Backups are on. The first one has started and can take hours. After that there is a new one every night.',done,again);
+function backupKey(body,key,up,done){
+  const shown=el('p','say',esc(key)),again=()=>backupKey(body,key,up,done);shown.style.cssText='font:600 2.6rem/1.6 ui-monospace,monospace;letter-spacing:.06em;margin:1.6rem 0';shown.dataset.key='';shown.translate=false;
+  view('Write this key down',[say('Your backups are locked with this key. Write it on paper, or take a photo of the screen.'),shown,
+    say('If this PC breaks, it’s the only way to open them. Nobody can look it up for you, and it isn’t shown again.'),
+    row(button('pill','I have it',()=>typePage('Check your note',{text:'Type the last 5 letters and numbers of the key from your note, to be sure it’s right.',placeholder:'Last 5',wrong:'That isn’t the same. Look at your note, or go back to see the key again.',yes:'Turn on backups'},
+      v=>bare(v).slice(-5)==key.slice(-5)&&key,again,key=>backupStart(body,key,again,done))),button('pill','Back',up))],{up});
+}
+const backupOldKey=(d,body,up,done)=>typePage('Type your key',{text:`${d.name} already has Duskbox backups, so it needs the key you wrote down then. You can leave out the dashes.`,placeholder:'25 letters and numbers',wrong:'A key has 25 letters and numbers. Look at your note again.',yes:'Turn on backups'},
+  v=>bare(v).length==25&&bare(v).match(/.{5}/g).join('-'),up,key=>backupStart(body,key,()=>backupOldKey(d,body,up,done),done));
+
+// Getting files back: from which day, and which part of it
+const PARTS={Shared:'The Shared folder',People:'The People folder',Media:'The Media folder',Photos:'Photos from your phones'};
+async function backupDays(up){
+  const title='Get files back',here=still(),s=await api('storage-status');if(!here())return;if(s.restore?.state=='working')return bringing(up);
+  const ok=waiting(title,'Opening your backups. This can take a minute.',up);
+  const r=await api('backup-days',0,305);if(!ok())return;
+  if(r.error||!r.days.length)return tellView(title,r.error||'There are no backups yet.',up);
+  const show=at=>{
+    const list=el('div','list');
+    for(const d of r.days){const b=setting('update',when(d.time),ago(d.time),()=>backupPart(d,()=>show(d.id),up));b.dataset.id=d.id;list.append(b)}
+    view('From which day?',[list,row(button('pill','Back',up))],{up,first:[...list.children].find(b=>b.dataset.id==at)});
+  };show();
+}
+function backupPart(d,up,done){
+  const list=el('div','list'),add=(part,name)=>list.append(setting(part.startsWith('Drives/')?'drive':'files',name,'',()=>confirmView('Get this back?',`${name}, as it was on ${when(d.time)}. It goes into a new folder on this PC, so nothing you have now is changed.`,'Get it back',
+    ()=>storageDo('Get files back',{action:'backup-restore',day:d.id,part},'Getting ready…',()=>bringing(done),done,()=>backupPart(d,up,done)),()=>backupPart(d,up,done))));
+  add('all','All my files');
+  for(const p of d.parts){const part=p=='Media/Phone photos'?'Photos':p,name=p.slice(7);add(part,PARTS[part]||`The drive ${name}`);if(p=='Media')add('Photos',PARTS.Photos)}
+  view('What do you want back?',[list,row(button('pill','Back',up))],{up});
+}
+function bringing(up){
+  const title='Get files back',text=say('Your files are being copied from the backup.'),bar=el('div','stat');bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Copied');bar.style.cssText='width:48rem;max-width:100%;font-size:1.6rem;margin-top:2rem';
+  const look=async()=>{
+    const {restore:r,error}=await api('storage-status');if(!text.isConnected||error)return;
+    if(r?.state=='done')return tellView(title,`Done. Your files are in your home folder, in “${r.message}”. Copy what you need to its old place, then delete that folder.`,up);
+    if(r?.state!='working')return tellView(title,r?.message||'It’s not clear whether this worked. Look in your home folder for a folder that starts with “Restored”.',up);
+    const n=Math.round(r.percent);bar.setAttribute('aria-valuenow',n);put(bar,`<span>Copied</span><i style="--v:${n}%"></i><em>${n}%</em>`);
+  },timer=setInterval(look,2000);
+  view(title,[text,bar,say('This can take hours. You can leave this page, but keep the PC on. Come back here to see how far it is.','small'),row(button('pill','Back',up))],{up,onclose:()=>clearInterval(timer)});look();
 }
 
 // ---------- people ----------

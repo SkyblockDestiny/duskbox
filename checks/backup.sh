@@ -210,3 +210,63 @@ bash backup.sh off
 [ ! -e /run/duskbox/backup.json ]
 if systemctl is-active -q duskbox-backup.timer; then fail "it is still on"; fi
 echo "ok   it can be turned off"
+
+# ---------- the same from the TV: nas-tool asks for it, and nobody types anything ----------
+tool=/usr/local/sbin/duskbox-storage
+sudo install -m755 nas-tool "$tool"; sudo install -m755 backup.sh /usr/local/sbin/duskbox-backup
+no() {   # words of the refusal, key, arguments
+  local want=$1 word=$2 out; shift 2
+  if out=$(sudo "$tool" "$@" <<<"$word" 2>&1 >/dev/null); then fail "the TV may do this: $*"; fi
+  [[ "$(tail -n1 <<<"$out")" == *"$want"* ]] || fail "instead of '$want' it says: $out"
+}
+idle() { while [ "$(systemctl show -P ActiveState duskbox-backup.service)" = activating ]; do sleep 1; done; }
+sudo "$tool" backup-choices | tee /dev/stderr | python3 -c 'import json, sys; d = {c["name"]: c["kind"] for c in json.load(sys.stdin)}; assert d == {"Backup": "old", "Films": "new"}, d'
+new=$(bash -c 'source backup.sh; new_key')
+no "25 letters" "short key" backup-setup Films no yes -
+no "doesn't fit" "$new" backup-setup Backup no yes -
+no "isn't connected" "$new" backup-setup Nothere no yes -
+no "1 to 16" "$new" backup-setup ../etc no yes -
+sudo grep -q '^to="localhost"' /etc/duskbox-backup/config || fail "a refused setup changed the one from before"
+echo "$new" | sudo "$tool" backup-setup Films no yes -
+idle; report "ok and last >= since and to == 'Films'"
+no "already on" "$new" backup-setup Backup no yes -
+echo "ok   the TV can set up backups, but not change them"
+
+latest() { sudo "$tool" backup-days | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["id"])'; }
+restored() { python3 -c 'import json; r = json.load(open("/run/duskbox/restore.json")); print(r["state"] + ":" + r["message"])'; }
+bring() {   # part. Leaves the new folder in $folder
+  local end
+  sudo "$tool" backup-restore "$(latest)" "$1"
+  for _ in $(seq 120); do
+    end=$(restored 2>/dev/null || true)
+    case "$end" in done:*) folder="$HOME/${end#done:}"; [ -d "$folder" ] || fail "no folder $folder"; return 0 ;; failed:*) echo "$end"; return 1 ;; esac
+    sleep 1
+  done
+  sudo journalctl -u duskbox-restore --no-pager -n 40; fail "bringing back $1 never ends"
+}
+sudo "$tool" backup-days
+bring Shared; same /tmp/original/Shared "$folder/Shared"; [ "$(ls -A "$folder")" = Shared ] || fail "more than Shared came back"
+[ "$(stat -c '%U %a' "$folder")" = "$USER 700" ]; rm -r "$folder"   # without root, as someone at the TV would
+bring Photos; [ "$(cat "$folder/Media/Phone photos/library/cat.jpg")" = cat ]; rm -r "$folder"
+bring all; same /tmp/original/People "$folder/People"; [ ! -e "$folder/srv" ] && [ ! -e "$folder/server" ] && [ ! -e "$folder/.config" ] || fail "settings came back too"; rm -r "$folder"
+if bring Drives/Backup; then fail "it brought back a drive that isn't in there"; fi
+[[ "$(restored)" == *"isn't in this backup"* ]] || fail "it says: $(restored)"
+echo "ok   the TV can bring files back"
+
+# A drive from elsewhere can hold a backup that someone made up
+echo owned > "$HOME/Shared/evil"; sudo chown root: "$HOME/Shared/evil"; sudo chmod 6755 "$HOME/Shared/evil"; sudo mknod "$HOME/Shared/disk" b 7 0; sudo chmod 666 "$HOME/Shared/disk"
+cp /bin/true "$HOME/Shared/able"; sudo setcap cap_setuid+ep "$HOME/Shared/able"
+sudo env HOME=/root restic -r "$HOME/Drives/Films/duskbox-backup" --password-file /etc/duskbox-backup/key --no-cache backup -q --host duskbox --tag duskbox "$HOME/Shared"
+sudo rm "$HOME/Shared"/{evil,disk,able}
+bring Shared
+[ -f "$folder/Shared/evil" ] && [ -f "$folder/Shared/able" ] || fail "the files didn't come back"
+[ -z "$(sudo find "$folder" -perm /6000)$(sudo find "$folder" -type b)$(sudo getcap -r "$folder")" ] || fail "a restored file can give root rights"
+sudo rm -r "$folder"
+echo "ok   nothing that comes back gives anyone rights"
+
+bash backup.sh off
+sudo rm -r /etc/duskbox-backup /var/lib/duskbox-backup /var/cache/duskbox-backup
+no "doesn't fit" "$(bash -c 'source backup.sh; new_key')" backup-setup Films no no Backup
+tr -d - <<<"${new^^}" | sudo "$tool" backup-setup Films no no Backup
+idle; report "ok"; bring Shared; rm -r "$folder"
+echo "ok   on a new PC, the TV opens the old backup with the key"

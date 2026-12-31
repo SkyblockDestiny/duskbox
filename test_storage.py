@@ -71,10 +71,13 @@ class ArgumentsTest(Patched):
     def test_only_these_actions(self):
         key = "0123456789abcdef"
         for good in (["drives"], ["add", key, "Films"], ["prepare", "Films", key], ["prepare", "Films", key, key[::-1]], ["replace", "Films", key], ["continue"], ["share"], ["password"],
-                     ["password", "sam"], ["add-person", "sam"], ["remove-person", "sam"], ["settings"], ["backup"]):
+                     ["password", "sam"], ["add-person", "sam"], ["remove-person", "sam"], ["settings"], ["backup"], ["backup-choices"], ["backup-days"], ["backup-setup", "Films", "no", "yes", "-"],
+                     ["backup-setup", "Films", "yes", "no", "Photos,Old_1"], *(["backup-restore", "a" * 64, p] for p in ("all", "Shared", "People", "Media", "Photos", "Drives/Films"))):
             self.assertTrue(callable(tool.understand(good)), good)
         for bad in ([], [""], ["work"], ["format", key], ["drives", "x"], ["add", key], ["add", "Films", key], ["prepare", "Films"], ["prepare", "Films", key, key, key], ["prepare", "Films", "/dev/sda"], ["prepare", "Films", key + "\n"],
-                    ["prepare", "Films", key.upper()], ["prepare", "Films", "--force"], ["prepare", "--force", key], ["share", "secret123"], ["password", "sam", "secret123"], ["continue", key], ["--help"], ["backup", ""], ["backup", "now"], ["backup", key], ["backup", "duskbox-backup.service"], ["backup", "--force"]):
+                    ["prepare", "Films", key.upper()], ["prepare", "Films", "--force"], ["prepare", "--force", key], ["share", "secret123"], ["password", "sam", "secret123"], ["continue", key], ["--help"], ["backup", ""], ["backup", "now"], ["backup", key], ["backup", "duskbox-backup.service"], ["backup", "--force"],
+                    ["backup-setup", "Films", "no", "yes"], ["backup-setup", "../x", "no", "yes", "-"], ["backup-setup", "Films", "maybe", "yes", "-"], ["backup-setup", "Films", "no", "yes", "a,,b"], ["backup-setup", "Films", "no", "yes", "a,../b"],
+                    ["backup-setup", "Films", "no", "yes", "--x"[:1] + "x"], ["backup-days", "x"], ["backup-restore", "latest", "all"], ["backup-restore", "a" * 64, "/etc"], ["backup-restore", "a" * 64, "Drives/../x"], ["backup-restore", "a" * 64, "Shared\n"], ["backup-restore", "a" * 63, "all"]):
             self.no(tool.understand, bad)
 
     def test_back_up_now(self):
@@ -85,6 +88,43 @@ class ArgumentsTest(Patched):
         unit.touch()
         tool.understand(["backup"])()
         self.assertEqual([cmd for cmd, _ in self.ran], [("systemctl", "start", "--no-block", "duskbox-backup.service")])
+
+    def test_backups_from_the_tv(self):
+        self.patch(tool, "BACKUP", self.dir / "duskbox-backup")
+        self.assertIn("installer again", self.no(tool.backup_choices))
+        tool.BACKUP.touch()
+        answers = [said(0, '[{"name": "Films", "kind": "new", "free": 1, "used": 2}]')]
+        self.patch(tool, "run", lambda *cmd, **kw: self.ran.append((cmd, kw)) or answers[0])
+        with mock.patch("sys.stdout", io.StringIO()) as out:
+            tool.backup_choices()
+        self.assertEqual(json.loads(out.getvalue())[0]["name"], "Films")
+        key = "-".join(["abcde"] * 5)
+        with mock.patch("sys.stdin", io.StringIO(key + "\n")):
+            tool.backup_setup("Films", "no", "yes", "Photos,Old")
+        cmd, kw = self.ran[-1]
+        self.assertEqual((cmd[1:], kw["stdin"]), (("tv-setup", "me", "Films", "no", "yes", "Photos", "Old"), key + "\n"))  # the key never shows among the running programs
+        with mock.patch("sys.stdin", io.StringIO(key + "\n")):
+            tool.backup_setup("Films", "no", "yes", "-")
+        self.assertEqual(self.ran[-1][0][-1], "yes")
+        answers[0] = said(3, err="restic says something\nThat key doesn't fit the backup on Films.\n")
+        with mock.patch("sys.stdin", io.StringIO(key + "\n")):
+            self.assertEqual(self.no(tool.backup_setup, "Films", "no", "yes", "-"), "That key doesn't fit the backup on Films.")
+        for f, args in ((tool.backup_days, ()), (tool.backup_restore, ("a" * 64, "all"))):
+            self.assertIn("aren't set up", self.no(f, *args))
+        (self.dir / "etc/duskbox-backup").mkdir()
+        (self.dir / "etc/duskbox-backup/config").touch()
+        answers[0] = said(0, json.dumps([{"id": "a" * 64, "time": 5, "old": "/home/me", "parts": ["Shared"]}]))
+        with mock.patch("sys.stdout", io.StringIO()) as out:
+            tool.backup_days()
+        self.assertEqual(json.loads(out.getvalue()), [{"id": "a" * 64, "time": 5, "parts": ["Shared"]}])
+        answers[0] = said(0, "active\n")
+        self.assertIn("already", self.no(tool.backup_restore, "a" * 64, "all"))
+        self.patch(tool, "REPORT", self.dir / "mirror.json")
+        (self.dir / "restore.json").touch()
+        answers[0] = said(0, "inactive\n")
+        tool.backup_restore("a" * 64, "all")
+        self.assertEqual(self.ran[-1][0][-3:], ("tv-restore", "a" * 64, "all"))
+        self.assertFalse((self.dir / "restore.json").exists())  # what the last one said
 
     def test_odd_names(self):
         key = "0123456789abcdef"
@@ -460,6 +500,50 @@ class TvTest(unittest.TestCase):
                 self.assertEqual(self.s.backup(), {"to": "Backup", "ok": True, "running": running})
         demo = storage.Storage(demo=True).look()["backup"]
         self.assertEqual(set(demo), {"to", "ok", "message", "last", "since", "damaged", "running"})
+
+    def test_backups_from_the_tv(self):
+        key = "-".join(["abcde"] * 5)
+        self.s.act("backup-setup", {"drive": "Films", "media": "no", "games": "yes", "others": "-", "password": key})
+        cmd, kw = self.calls[-1]
+        self.assertEqual((cmd[3:], kw["input"]), (["backup-setup", "Films", "no", "yes", "-"], key + "\n"))
+        self.assertNotIn("abcde", json.dumps(self.s.status()) + "".join(self.logged))
+        self.s.act("backup-restore", {"day": "a" * 64, "part": "Drives/Films"})
+        self.assertEqual(self.calls[-1][0][3:], ["backup-restore", "a" * 64, "Drives/Films"])
+        n = len(self.calls)
+        for bad in ({"drive": "Films", "media": "x", "games": "yes", "others": "-", "password": key}, {"drive": "Films", "media": "no", "games": "yes", "others": "a b", "password": key}, {"drive": "Films", "media": "no", "games": "yes", "others": "-"}):
+            self.assertIn("error", self.s.act("backup-setup", bad))
+        for day, part in (("latest", "all"), ("a" * 64, "../etc"), ("a" * 64, "Drives/../x"), ("a" * 64, None)):
+            self.assertIn("error", self.s.act("backup-restore", {"day": day, "part": part}))
+        self.assertEqual(len(self.calls), n)
+        self.answer = said(0, '[{"id": "x"}]')
+        self.assertEqual((self.s.days(), self.s.choices()), ({"days": [{"id": "x"}]}, {"drives": [{"id": "x"}]}))
+        self.answer = said(2, err="A backup is running. Try again when it's done.")
+        self.assertEqual(self.s.days(), {"error": "A backup is running. Try again when it's done."})
+        self.answer = said(0, "nonsense")
+        self.assertIn("error", self.s.days())
+
+    def test_how_far_a_restore_is(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(storage, "RESTORE", Path(d) / "restore.json"), mock.patch.object(storage.time, "sleep", lambda n: None):
+            for unit, said_, want in (("inactive", None, None), ("active", None, "working"), ("active", "working", "working"), ("inactive", "working", "failed"), ("inactive", "done", "done"), ("active", "done", "done"), ("inactive", "failed", "failed")):
+                storage.RESTORE.unlink(missing_ok=True)
+                if said_:
+                    storage.RESTORE.write_text(json.dumps({"state": said_, "message": "x", "percent": 4}))
+                with mock.patch.object(storage, "quiet", lambda *a: unit):
+                    got = self.s.restoring()
+                self.assertEqual(got and got["state"], want, (unit, said_))
+
+    def test_a_demo_backup_from_the_tv(self):
+        s = storage.Storage(demo=True)
+        self.assertEqual(set(s.look()) & {"choices", "days", "restore"}, set())
+        body = {"drive": "Photos", "media": "no", "games": "yes", "others": "-", "password": "-".join(["abcde"] * 5)}
+        with mock.patch.object(storage.time, "sleep", lambda n: None):
+            s.act("backup-setup", body)
+            self.assertIn("doesn't fit", s.status()["message"])
+            s.act("backup-setup", {**body, "drive": "Backup"})
+            self.assertEqual((s.status()["state"], s.look()["backup"]["to"]), ("done", "Backup"))
+            s.act("backup-restore", {"day": s.days()["days"][0]["id"], "part": "all"})
+            self.assertEqual(s.status()["restore"]["state"], "done")
+        self.assertEqual(self.calls, [])
 
     def test_back_up_now(self):
         self.assertEqual(self.s.act("backup", {"name": "x", "drive": "y"}), {"ok": True})
