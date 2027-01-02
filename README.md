@@ -37,6 +37,7 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 | **Casting** | AirPlay from Apple devices, the cast button in the YouTube, Spotify and Jellyfin apps, and FCast on Android |
 | **Phone remote** | D-pad, touchpad, live typing and volume, with no app to install |
 | **Work mode** | A full Linux desktop, one tile away |
+| **Claude** | The Claude app and Claude Code come installed. Sign in with your own account, or ignore them |
 | **Your style** | Move or hide tiles, wallpapers that follow the day, a living screensaver, or your own photos |
 
 | For the home | |
@@ -196,6 +197,7 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `pad` | `web` for streaming sites, `keys` for arrow-key apps, `mouse`, or `native` for games |
 | `background` | Keep it playing when you go home |
 | `fullscreen` | Make its first window full screen |
+| `needs` | Hide the tile while this program isn't installed |
 | `match` | Part of the window's class name, for programs that hand over to another process |
 
 ## Questions

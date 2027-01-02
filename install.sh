@@ -228,7 +228,7 @@ S
   apt_get update
   apt_install --fix-broken
   apt_get full-upgrade -y
-  apt_install ca-certificates curl git iw udisks2 openssh-server unattended-upgrades pciutils mokutil \
+  apt_install ca-certificates curl git iw udisks2 openssh-server unattended-upgrades gnupg pciutils mokutil \
     linux-headers-amd64 amd64-microcode firmware-amd-graphics firmware-misc-nonfree mesa-va-drivers mesa-vulkan-drivers \
     plasma-desktop plasma-workspace kwin-wayland xwayland sddm sddm-theme-breeze kde-config-sddm systemsettings kscreen \
     libkscreen-bin libkf6config-bin powerdevil plasma-pa plasma-nm bluedevil bluez pipewire-audio wireplumber xdg-desktop-portal-kde \
@@ -291,6 +291,26 @@ install_media() {
     online || return 1
     warn "The app ${app##*.} didn't install. Everything else still works. Run this setup again later to retry."
   done
+}
+
+install_claude() {   # the app and Claude Code, from Anthropic's own Debian packages. Each person signs in with their own account
+  say "Claude, the app and Claude Code"
+  local key=/usr/share/keyrings/anthropic-archive-keyring.asc list=/etc/apt/sources.list.d tmp
+  tmp=$(mktemp)
+  if fetch -o "$tmp" https://downloads.claude.ai/claude-desktop/key.asc &&
+    [ "$(gpg --show-keys --with-colons "$tmp" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')" = 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE ]; then
+    sudo install -m644 "$tmp" "$key"
+    echo "deb [arch=amd64 signed-by=$key] https://downloads.claude.ai/claude-desktop/apt/stable stable main" | sudo tee "$list/claude-desktop.list" >/dev/null
+    echo "deb [arch=amd64 signed-by=$key] https://downloads.claude.ai/claude-code/apt/stable stable main" | sudo tee "$list/claude-code.list" >/dev/null
+    printf 'CLAUDE_DESKTOP_ADD_REPO="false"\n' | sudo tee /etc/default/claude-desktop >/dev/null   # it is there already
+    # They don't update themselves on Linux, so Debian does it together with its security updates
+    printf 'Unattended-Upgrade::Origins-Pattern:: "origin=Anthropic";\n' | sudo tee /etc/apt/apt.conf.d/52duskbox-claude >/dev/null
+    # kwallet6 keeps the sign-in
+    if apt_get update && apt_install claude-desktop claude-code kwallet6; then rm "$tmp"; return; fi
+    sudo rm -f "$list/claude-desktop.list" "$list/claude-code.list"   # a broken source would get in the way of every other update
+  fi
+  rm -f "$tmp"
+  warn "Claude didn't install. Everything else still works. Run this setup again later to retry."
 }
 
 install_server() {
@@ -638,7 +658,7 @@ main() {
   if [ -n "$only" ]; then install_ui; exit; fi
   [ -z "$no_root" ] || die "--no-root only works together with --ui-only."
 
-  local files="" films="" films_state="" steam=yes machines=no apps="" answer="" reply="" asked=0 questions=5 now=0 steps=9 bold="" plain="" run
+  local files="" films="" films_state="" steam=yes machines=no apps="" answer="" reply="" asked=0 questions=5 now=0 steps=10 bold="" plain="" run
   exec 3>&1
   screen=3 level=$BASH_SUBSHELL
   if [ -t 1 ]; then bold=$'\033[1m' plain=$'\033[0m'; fi
@@ -678,6 +698,7 @@ main() {
   step "$run" "$big" install_games
   step "Jellyfin, YouTube, retro games and casting" "$big" install_media
   if [ "$films_state" != none ]; then step "Film server" "$big" films_server; fi
+  step "Claude" "" install_claude
   step "Reaching this PC from elsewhere" "" install_remote
   if [ -n "$files" ]; then step "Shared folders" "" share_files; fi
   if [ "$machines" = yes ]; then step "Virtual machines" "$big" add_machines; fi
