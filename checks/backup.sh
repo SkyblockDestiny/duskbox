@@ -85,6 +85,7 @@ if ls "$HOME/Drives/Backup/duskbox-backup" 2>/dev/null; then fail "others can lo
 echo "ok   set up and backed up"
 
 mkdir /tmp/original; cp -a "$HOME/Shared" "$HOME/People" "$HOME/Media" /tmp/original/
+rm -r "/tmp/original/Shared/Windows games"   # whole games stay out of it
 rm -r "$HOME/Shared" "$HOME/People" "$HOME/Media" "$HOME/Drives/Films/holiday.mp4"
 printf '\n\n\n' | bash backup.sh restore
 back=("$HOME"/Restored*); [ "${#back[@]}" -eq 1 ]
