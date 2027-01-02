@@ -195,7 +195,7 @@ It keeps one backup a day for a week, one a week for five weeks and one a month 
 
 On the TV, open **More apps > Get apps**. Pick a category or search. Apps come from [Flathub](https://flathub.org) and get their own tile under More apps. The ones under **For the server** run in the background for all your devices.
 
-In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add homeassistant` installs one. For most apps Duskbox makes the first account, and the TV shows its name and password. Open Home Assistant, Navidrome, Audiobookshelf and Uptime Kuma soon after adding them, because whoever opens those first chooses the password.
+In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add homeassistant` installs one. For most apps Duskbox makes the first account, and the TV shows its name and password. Open Home Assistant, Audiobookshelf and Uptime Kuma soon after adding them, because whoever opens those first chooses the password.
 
 | Name | What it does |
 |---|---|
@@ -208,7 +208,7 @@ In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add 
 | `stirlingpdf` | Merges, splits, signs and converts PDFs. Uses 1 to 3 GB of memory |
 | `freshrss` | News from the sites you choose |
 | `linkding` | Your bookmarks in one place |
-| `navidrome` | Your own music, streamed to your phone |
+| `navidrome` | Your own music, on the TV and your phone |
 | `audiobookshelf` | Audiobooks and podcasts |
 | `syncthing` | Keeps folders the same on your devices |
 | `uptimekuma` | Tells you when a website or device is down |
@@ -221,6 +221,15 @@ In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add 
 Control panel > Server on the TV shows whether they're running.
 
 Look at your photos in Media > Phone photos, but don't move, rename or delete them there: Immich loses track of them. Delete them in Immich instead. Paperless removes files from its inbox once it has taken them in. Kavita wants a folder for each book or series. Removing an app keeps its data and password.
+
+### Play your own music
+
+1. Install **Navidrome** under **More apps > Get apps > For the server**. The TV then shows its address, name and password.
+2. Put your songs in Media > Music, with a folder for each album. You can do that from any computer, through the shared folders. They show up by themselves.
+3. **On the TV**, open Navidrome under More apps and sign in once. Typing is easiest with the phone remote.
+4. **On your phone**, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it the same address, name and password. With Tailscale it also works away from home.
+
+To give everyone their own playlists, add more people in Navidrome's own settings. It only plays music files you have: songs from Spotify or Apple Music subscriptions can't be copied into it. If you added Navidrome before January 2027, it keeps the account you made.
 
 ### Let others ask for films
 
