@@ -23,6 +23,7 @@ address() { echo 192.168.1.50; }
 python3() { cat > "$DUSKBOX_CHECK/films"; }   # what jellyfin-setup.py would be given
 share_files() { printf '%s\n' "$files" > "$DUSKBOX_CHECK/files"; }
 add_machines() { echo "machines"; }
+add_app() { echo "$1" >> "$DUSKBOX_CHECK/apps"; [ "$1" != adguard ]; }
 pretend() { echo "noise from $1"; echo "more noise from $1" >&2; echo "$1" >> "$DUSKBOX_CHECK/ran"; }
 for name in base nvidia chrome media server remote ui; do eval "install_$name() { pretend $name; }"; done
 configure_system() { pretend configure; }
@@ -35,7 +36,7 @@ fail() { echo "FAIL $*"; echo "----- the screen:"; cat "$work/screen"; echo "---
 ok() { checks=$((checks + 1)); echo "ok   $*"; }
 sees() { grep -qF -- "$1" "$work/screen" || fail "the screen doesn't say: $1"; }
 hidden() { if grep -qF -- "$1" "$work/screen"; then fail "the screen says: $1"; fi; }
-fresh() { rm -rf "$HOME" "$work"/{sys,offline,secure,free,jellyfin,sudo,films,files,ran,broken}; mkdir -p "$HOME"; }
+fresh() { rm -rf "$HOME" "$work"/{sys,offline,secure,free,jellyfin,sudo,films,files,ran,broken,apps}; mkdir -p "$HOME"; }
 card() {   # number, maker, class: a pretend card in this PC
   local at="$work/sys/bus/pci/devices/$1"; mkdir -p "$at"
   echo "0x$1" > "$at/device"; echo "${2:-0x10de}" > "$at/vendor"; echo "${3:-0x030000}" > "$at/class"
@@ -52,8 +53,8 @@ run() {   # expected exit code, options, then one answer per line on stdin
 show=${1:-}
 
 fresh   # only Enter, except for the passwords: folders yes, a separate Jellyfin password, Steam yes, machines no
-printf '%s\n' "" "$first" "$first" "" "$second" "$second" "" "" "" "" | run 0
-for n in 1 2 3 4; do sees "Question $n of 4: "; done
+printf '%s\n' "" "$first" "$first" "" "" "$second" "$second" "" "" "" "" "" | run 0
+for n in 1 2 3 4 5; do sees "Question $n of 5: "; done
 sees "Shared folders:     yes"; sees "name sam, with its own password"; sees "Steam:              yes"; sees "Virtual machines:   no"
 sees "signs in as \"sam\" by itself"
 ok "pressing only Enter gives the suggested choices"
@@ -72,47 +73,52 @@ sees "It worked"; sees "192.168.1.50"; sees "Epic is missing."; grep -q "systemc
 ok "the end says what to do next, and restarts"
 
 fresh   # unclear answers, a short password, two that differ, the same password for both, and the other choices
-printf '%s\n' "what?" " YES " short "$first" "other secret" "$first" "$first" y maybe N y y n | run 0
+printf '%s\n' "what?" " YES " short "$first" "other secret" "$first" "$first" "" y maybe N y "3 99" "13, 1 13" y n | run 0
 [ "$(grep -c "That wasn't clear" "$work/screen")" = 2 ] || fail "unclear answers weren't asked again"
 sees "too short"; sees "weren't the same"; sees "same password as the shared folders"
-sees "Steam:              no"; sees "Virtual machines:   yes"; sees "of 11: Virtual machines"; sees "type: sudo reboot"
+sees "Steam:              no"; sees "Virtual machines:   yes"; sees "of 12: Virtual machines"; sees "no app with the number 99"; sees "More apps:          uptimekuma adguard"; sees "of 12: Your apps"; [ "$(cat "$work/apps")" = $'uptimekuma\nadguard' ] || fail "other apps were added"; sees "The app adguard didn't install"; sees "type: sudo reboot"
 grep -q "steam no" "$work/ran" || fail "Steam would be installed anyway"
 [ "$(cat "$work/films")" = "$first" ] || fail "Jellyfin got another password"
 if grep -q reboot "$work/sudo"; then fail "it restarted anyway"; fi
 ok "unclear answers, short and different passwords are asked again"
 
+fresh   # without Jellyfin
+printf '%s\n' n n "" "" "" "" n | run 0
+sees "no Jellyfin"; hidden "Choose a password"; hidden "Film server"; sees "Step 8 of 8"; sees "Without Jellyfin"; if grep -qx server "$work/ran"; then fail "Jellyfin was installed anyway"; fi
+ok "Jellyfin can be left out"
+
 fresh   # no at the end
-printf '%s\n' n "$first" "$first" "" "" n | run 1
+printf '%s\n' n "" "$first" "$first" "" "" "" n | run 1
 sees "Shared folders:     no"; sees "Nothing was changed"
 [ ! -e "$work/ran" ] && [ ! -e "$work/sudo" ] && [ ! -e "$HOME/duskbox-install.log" ] || fail "something was changed"
 ok "saying no changes nothing"
 
 fresh; touch "$work/secure"   # Secure Boot with an NVIDIA card: just Enter stops, yes goes on
-printf '%s\n' n "$first" "$first" "" "" "" | run 1
+printf '%s\n' n "" "$first" "$first" "" "" "" "" | run 1
 sees "Secure Boot is on"; sees "Nothing was changed"; [ ! -e "$work/ran" ] || fail "it started anyway"
-printf '%s\n' n "$first" "$first" "" "" y n | run 0
+printf '%s\n' n "" "$first" "$first" "" "" "" y n | run 0
 sees "It worked"
 ok "Secure Boot is explained before anything is installed"
 
 for id in 1c03 1b06 13c2 1d01 0fc6; do   # GTX 1060, 1080 Ti, 970, GT 1030, GTX 650: just Enter stops
   fresh; card "$id"
-  printf '%s\n' n "$first" "$first" "" "" "" | run 1
+  printf '%s\n' n "" "$first" "$first" "" "" "" "" | run 1
   sees "your NVIDIA graphics card is too old"; sees "Nothing was changed"; [ ! -e "$work/ran" ] || fail "it started anyway with $id"
 done
-printf '%s\n' n "$first" "$first" "" "" y n | run 0
+printf '%s\n' n "" "$first" "$first" "" "" "" y n | run 0
 sees "It worked"
-touch "$work/secure"; printf '%s\n' n "$first" "$first" "" "" "" | run 1
+touch "$work/secure"; printf '%s\n' n "" "$first" "$first" "" "" "" "" | run 1
 sees "too old"; hidden "Secure Boot is on"
 fresh; card 1c03; run 0 --yes
 hidden "too old"; grep -qx nvidia "$work/ran" || fail "--yes changed"
 ok "a graphics card that is too old is explained before anything is installed"
 for id in 1e04 1e07 1e02 1f08 2184 1f82 2204 2684 2b85; do   # both RTX 2080 Ti, then other cards from the GTX 16 and RTX 20 on
   fresh; card "$id"
-  printf '%s\n' n "$first" "$first" "" "" "" n | run 0
+  printf '%s\n' n "" "$first" "$first" "" "" "" "" n | run 0
   hidden "too old"; sees "It worked"
 done
-fresh; card 1c03; card 1e07; printf '%s\n' n "$first" "$first" "" "" "" n | run 0; hidden "too old"
-fresh; card 164e 0x1002; card 10f1 0x10de 0x040300; printf '%s\n' n "$first" "$first" "" "" "" n | run 0; hidden "too old"
+fresh; card 1c03; card 1e07; printf '%s\n' n "" "$first" "$first" "" "" "" "" n | run 0; hidden "too old"
+fresh; card 164e 0x1002; card 10f1 0x10de 0x040300; printf '%s\n' n "" "$first" "$first" "" "" "" "" n | run 0; hidden "too old"
 ok "an RTX 2080 Ti, other new cards and other makers get no such warning"
 
 fresh   # nobody there to answer
@@ -123,7 +129,7 @@ sees "No password came in"; hidden "Stopped at line"
 ok "without answers it stops instead of hanging"
 
 fresh; touch "$work/broken"   # a step fails, then a second try
-printf '%s\n' n "$first" "$first" "" "" "" | run 1
+printf '%s\n' n "" "$first" "$first" "" "" "" "" | run 1
 sees 'PROBLEM: "Steam and games" didn'"'"'t finish'; sees "duskbox-install.log"; sees "type this and press Enter"; hidden "It worked"; hidden "No such file"
 [ "$(grep -c PROBLEM "$work/screen")" = 1 ] || fail "it says so more than once"
 grep -q "No such file" "$HOME/duskbox-install.log" || fail "the log misses the reason"
@@ -132,8 +138,8 @@ if grep -q configure "$work/ran"; then fail "it went on with the next steps"; fi
 [ -e "$HOME/.config/duskbox-unfinished" ] || fail "it doesn't count as unfinished"
 ok "a failed step is explained once"
 rm "$work/broken"; touch "$work/jellyfin"
-printf '%s\n' n "" "" "" n | run 0
-sees "Question 3 of 3"; sees "already set up"; sees "It worked"; hidden "Choose a password"
+printf '%s\n' n "" "" "" "" n | run 0
+sees "Question 4 of 4"; sees "already set up"; sees "It worked"; hidden "Choose a password"
 ok "a second run continues, and leaves a finished Jellyfin alone"
 
 fresh; echo 3 > "$work/free"

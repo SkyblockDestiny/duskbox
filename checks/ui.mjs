@@ -409,6 +409,8 @@ async function alertsAndOverlay() {
 // The setting on the TV, and then the page itself as phones and computers see it, from its own little server
 async function homePages(site) {
   const says = (re, what) => wait(async () => re.test((await now()).text), 'x', 4000).catch(() => check(false, `The home page setting never says ${re}, ${what}`));
+  await settings();await open('Away from home');await says(/Nothing on your router is opened/, 'before it is on');await look('away from home, off');await go('Turn on', true);await press('Enter');await says(/It’s on/, 'once it is on');await look('away from home, on');
+  await go('Turn off', true);await press('Enter');await must('Duskbox settings');
   await settings();await open('Home page');await says(/Everyone on your home network/, 'before it is on');await look('the home page, off');
   await go('Turn on', true);await press('Enter');await says(/duskbox\.local/, 'when it is on');await says(/Everyone on your home network/, 'when it is on');await look('the home page, on');
   await go('Done', true);await press('Enter');await must('Duskbox settings');check(/^Home page/.test((await now()).sel), 'Done on the home page lands somewhere else');await wait(async () => /^Home page On/.test((await now()).sel), 'x', 3000).catch(() => check(false, 'The settings do not say that the home page is on'));
