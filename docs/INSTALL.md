@@ -254,6 +254,14 @@ To give everyone their own playlists, add more people in Navidrome's own setting
 
 Prowlarr and qBittorrent do the finding and downloading, as [for films](#let-others-ask-for-films). Without them you still see what people want, and can add it to Media > Music yourself.
 
+### Use Claude
+
+The Claude app is under **More apps**, and Claude Code is the command `claude` in a terminal. Both come from Anthropic and are updated with your security updates. Sign in with your own account: chatting works with a free one, and Claude Code needs a paid plan. Nothing is sent to Anthropic until you use them.
+
+Signing in and chatting are easiest with a keyboard, or with the phone remote. The first time, the PC may ask to make a "wallet" that keeps you signed in. Leave its password empty if you don't want to type one after every restart.
+
+If you had Duskbox before January 2027, run `bash ~/duskbox/install.sh` once to get them. To remove them: `sudo apt remove claude-desktop claude-code`.
+
 ### Run your own programs
 
 For a bot, a scanner or anything else that should run day and night. Each gets its own container, so if one crashes or uses too much memory, the others carry on:
