@@ -813,7 +813,8 @@ def main():
     if sys.argv[1:] == ["forget-pin"]:  # "duskbox forget-pin" stops the service first, because it keeps the settings in memory
         return Profiles(Hub({}), Settings(CONFIG.parent / "settings.json")).forget_pin()
     demo = "--demo" in sys.argv
-    hub = Hub(load_apps(), demo)
+    # Some came later than others, and an update doesn't install programs. Their tile waits until the program is there
+    hub = Hub({i: a for i, a in load_apps().items() if demo or shutil.which(a.get("needs", "sh"))}, demo)
     extras = Extras(hub, CONFIG.parent, pause_media)
     remote = Remote(hub, extras, Stats.address)
     extras.address = Stats.address

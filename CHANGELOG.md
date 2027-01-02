@@ -6,6 +6,8 @@ Duskbox is young and has no numbered versions yet. The newest version is always 
 
 ### Newest
 
+- **Playlists that make themselves:** Navidrome makes Daily Mix, On Repeat, Rediscover and more every night, from what you play. Nothing leaves your PC
+- **Claude comes installed:** the app has a tile under More apps, and Claude Code works in the terminal. If you already have Duskbox, run the installer once to get them
 - **Your own music, like a Spotify at home:** Navidrome gets a tile on the TV, and Duskbox makes its account for your phone
 - **Film requests:** family can ask for a film or show on their phone, and you approve it, with Seerr
 - **Music requests:** the same for albums, with Ombi

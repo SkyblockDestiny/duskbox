@@ -55,13 +55,32 @@ extra() {   # APP USER PASSWORD
     navidrome)
       if post 4533/auth/createAdmin '{"username": "someone", "password": "someone1"}' >/dev/null; then fail "a visitor could take over Navidrome"; fi
       mkdir -p "$HOME/Media/Music/Album"
-      python3 -c 'import sys, wave; w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(bytes(160000)); w.close()' "$HOME/Media/Music/Album/Quiet song.wav"
+      python3 - "$HOME/Media/Music/Album" <<'S'
+import struct, sys
+part = lambda name, data: name + struct.pack("<I", len(data)) + data + b"\0" * (len(data) % 2)
+for n in range(12):
+    tags = b"INFO" + part(b"INAM", b"Quiet song %d\0" % n) + part(b"IART", b"Artist %d\0" % n) + part(b"IPRD", b"Album %d\0" % n) + part(b"IGNR", b"Rock\0")
+    data = b"WAVE" + part(b"fmt ", struct.pack("<HHIIHH", 1, 1, 8000, 16000, 2, 16)) + part(b"LIST", tags) + part(b"data", bytes(16000 * (20 + n)))
+    open(f"{sys.argv[1]}/Quiet song {n}.wav", "wb").write(part(b"RIFF", data))
+S
       for _ in $(seq 30); do
         token=$(curl -sf -m 20 "http://127.0.0.1:4533/rest/search3?u=$2&p=$3&v=1.16.1&c=check&f=json&query=Quiet" || true)
         [[ "$token" != *"Quiet song"* ]] || break
         sleep 2
       done
-      [[ "$token" == *"Quiet song"* ]] || fail "Navidrome doesn't find a new song: $token" ;;
+      [[ "$token" == *"Quiet song"* ]] || fail "Navidrome doesn't find a new song: $token"
+      token=$(signin "$@" | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
+      plugin() { curl -sf -m 20 -X "$1" -H 'Content-Type: application/json' -H "X-ND-Authorization: Bearer $token" -d "$2" http://127.0.0.1:4533/api/plugin/navibeat-mixes; }
+      plugin GET '' | python3 -c 'import json, sys; d = json.load(sys.stdin); assert d["enabled"] and not d.get("lastError"), d' || fail "the playlists are off"
+      # They are made at night, or right after it is turned on. The songs came later than that here
+      plugin PUT '{"enabled": false}' >/dev/null; plugin PUT '{"enabled": true}' >/dev/null
+      for _ in $(seq 60); do
+        made=$(curl -sf -m 20 "http://127.0.0.1:4533/rest/getPlaylists?u=$2&p=$3&v=1.16.1&c=check&f=json" | python3 -c 'import json, sys; print(*(p["name"] + ":" + str(p["songCount"]) for p in json.load(sys.stdin)["subsonic-response"]["playlists"].get("playlist", [])), sep=", ")')
+        [[ "$made" != *"New Music:12"* ]] || break
+        sleep 2
+      done
+      echo "     Playlists: $made"
+      [[ "$made" == *"New Music:12"* ]] || { sudo docker logs --tail 40 navidrome-navidrome-1; fail "no playlist was made"; } ;;
     mealie) if signin mealie changeme@example.com MyPassword >/dev/null; then fail "Mealie's public password still works"; fi ;;
     kavita)
       if json_login 5050/api/Account/register username someone someone1 >/dev/null; then fail "a visitor could take over Kavita"; fi

@@ -232,6 +232,8 @@ Look at your photos in Media > Phone photos, but don't move, rename or delete th
 3. **On the TV**, open Navidrome under More apps and sign in once. Typing is easiest with the phone remote.
 4. **On your phone**, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it the same address, name and password. With Tailscale it also works away from home.
 
+**Playlists that make themselves:** every night at 4, Navidrome fills these from what you play, with an add-on called [NaviBeat Mixes](https://github.com/nenadjokic/navibeat-mixes). They show up on the TV and in every phone app, and nothing about you leaves the PC. New Music is there from the start, and the rest fill up as you listen: Daily Mix 1 to 3, On Repeat, Weekly Discovery (songs you have but hardly played), Rediscover, Your Loved Songs and a yearly Wrapped. More kinds can be turned on in Navidrome, under **Settings > Plugins**.
+
 To give everyone their own playlists, add more people in Navidrome's own settings. It only plays music files you have: songs from Spotify or Apple Music subscriptions can't be copied into it. If you added Navidrome before January 2027, it keeps the account you made.
 
 ### Let others ask for films
@@ -253,6 +255,14 @@ To give everyone their own playlists, add more people in Navidrome's own setting
 3. They search for an artist or album and ask for it. You approve or decline under **Requests**. Approved music goes to Media > Music, and Navidrome plays it.
 
 Prowlarr and qBittorrent do the finding and downloading, as [for films](#let-others-ask-for-films). Without them you still see what people want, and can add it to Media > Music yourself.
+
+### Use Claude
+
+The Claude app is under **More apps**, and Claude Code is the command `claude` in a terminal. Both come from Anthropic and are updated with your security updates. Sign in with your own account: chatting works with a free one, and Claude Code needs a paid plan. Nothing is sent to Anthropic until you use them.
+
+Signing in and chatting are easiest with a keyboard, or with the phone remote. The first time, the PC may ask to make a "wallet" that keeps you signed in. Leave its password empty if you don't want to type one after every restart.
+
+If you had Duskbox before January 2027, run `bash ~/duskbox/install.sh` once to get them. To remove them: `sudo apt remove claude-desktop claude-code`.
 
 ### Run your own programs
 

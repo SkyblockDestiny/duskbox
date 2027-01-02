@@ -21,7 +21,7 @@ about() {   # sets title, port and what; for apps that need them, user (Duskbox 
     navidrome) title="Navidrome" port=4533 what="your own music, on the TV and your phone"
       # Those from before Duskbox made the account have one that their owner chose
       if [ ! -d "$root/navidrome/data" ] || [ -f "$root/navidrome/password" ]; then user=duskbox; fi
-      tip="Put your songs in Media > Music, with a folder for each album. It gets a tile under More apps, where you sign in once. On your phone, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it this address, name and password." ;;
+      tip="Put your songs in Media > Music, with a folder for each album. It gets a tile under More apps, where you sign in once, and makes playlists from what you play. On your phone, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it this address, name and password." ;;
     audiobookshelf) title="Audiobookshelf" port=13378 what="audiobooks and podcasts, remembering where you were" ;;
     immich) title="Immich" port=2283 what="backs up the photos on your phones" user=duskbox@home.local
       tip="Get the Immich app on your phone and give it this address. Photos are kept in Media > Phone photos: look, but don’t move or delete them there. Uses about 1 GB of memory. Finding people and things in photos is off, to leave room for games." ;;
@@ -401,6 +401,24 @@ claim_navidrome() {
   send POST 4533/auth/createAdmin "$me" >/dev/null || true
   send POST 4533/auth/login "$me" >/dev/null
 }
+mixes() {   # NaviBeat Mixes makes playlists every night from what each person plays. It runs inside Navidrome and needs nothing from outside
+  local plugins="$root/navidrome/data/plugins" new="$root/navidrome/mixes.ndp" token me
+  [ ! -f "$plugins/navibeat-mixes.ndp" ] || return 0   # whoever turns it off keeps it off
+  me="{\"username\": \"$user\", \"password\": \"$(cat "$root/navidrome/password")\"}"
+  token=$(send POST 4533/auth/login "$me" | grep -oP '"token": ?"\K[^"]+') || return 1
+  curl -fsSL --retry 4 -m 120 -o "$new" https://github.com/nenadjokic/navibeat-mixes/releases/download/v0.9.37/navibeat-mixes.ndp || return 1
+  echo "a28423720a427313c364e97a30a2ce94ef72c9a5f91290512abdd71491d64a0c  $new" | sha256sum -c --quiet || return 1
+  install -d -m700 -o "$owner" -g "$(id -g "$owner")" "$plugins"
+  install -m600 -o "$owner" -g "$(id -g "$owner")" "$new" "$plugins/navibeat-mixes.ndp"
+  rm "$new"
+  # Only a few of the many it can make. It wants to know whose music it may look at before it can be turned on
+  if nd POST plugin/rescan '{}' && nd PUT plugin/navibeat-mixes '{"allUsers": true}' &&
+    nd PUT plugin/navibeat-mixes '{"config": "{\"prefix\": \"\", \"enableMorning\": false, \"enableAfternoon\": false, \"enableEvening\": false, \"enableNight\": false, \"enableEssentials\": false, \"enableGenreRadio\": false, \"enableArtistRadio\": false, \"enableDecade\": false}", "enabled": true}'
+  then return 0; fi
+  rm "$plugins/navibeat-mixes.ndp"
+  return 1
+}
+nd() { curl -sf -m 60 -o /dev/null -X "$1" -H 'Content-Type: application/json' -H @<(printf 'X-ND-Authorization: Bearer %s' "$token") --data-binary @<(printf '%s' "$3") "http://127.0.0.1:4533/api/$2"; }
 mealie_token() { printf 'username=%s&password=%s' "$1" "$2" | curl -sf -m 20 --data-binary @- http://127.0.0.1:9925/api/auth/token | grep -oP '"access_token": ?"\K[^"]+'; }
 claim_mealie() {   # it always starts with this same public password
   local token
@@ -602,7 +620,8 @@ add() {
   done
   case "$1" in adguard) lock_adguard ;; immich|mealie|kavita|radarr|sonarr|ombi|lidarr|prowlarr) claim "$1" ;; navidrome) [ -z "$user" ] || claim "$1" ;; esac
   printf '{"name": "%s", "port": %s}\n' "$title" "$port" > "$dir/duskbox.json"   # lets the TV's Server page show it
-  case "$1" in radarr|sonarr|ombi|lidarr|prowlarr|qbittorrent) connect ;; esac
+  case "$1" in radarr|sonarr|ombi|lidarr|prowlarr|qbittorrent) connect ;;
+    navidrome) [ -z "$user" ] || patiently mixes || echo "The playlists couldn't be set up. Add Navidrome again later to retry." ;; esac
   echo
   echo "$title is starting. Open http://$(hostname -I | cut -d' ' -f1):$port in a minute."
   if [ "$1" = adguard ]; then

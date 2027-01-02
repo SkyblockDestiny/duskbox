@@ -226,7 +226,7 @@ class Store:
                     "mealie": "Give it a web address, and it saves the recipe on that page.",
                     "kavita": "Put books in Media > Books and comics in Media > Comics, with a folder for each book or series.",
                     "stirlingpdf": "Uses 1 to 3 GB of memory, so remove it if games need the room.",
-                    "navidrome": "Put your songs in Media > Music, with a folder for each album. It gets a tile under More apps, where you sign in once. On your phone, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it this address, name and password.",
+                    "navidrome": "Put your songs in Media > Music, with a folder for each album. It gets a tile under More apps, where you sign in once, and makes playlists from what you play. On your phone, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it this address, name and password.",
                     "radarr": "Approved films arrive in Media > Movies. It also needs Prowlarr, which has the sources, and qBittorrent, which downloads.",
                     "sonarr": "Approved shows arrive in Media > Shows. It also needs Prowlarr, which has the sources, and qBittorrent, which downloads.",
                     "ombi": "Anyone at home can ask for an artist or album, and you approve it. In Ombi, make accounts for them or let them sign in with Jellyfin. Duskbox connects it to Lidarr by itself.",

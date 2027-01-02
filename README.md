@@ -37,6 +37,7 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 | **Casting** | AirPlay from Apple devices, the cast button in the YouTube, Spotify and Jellyfin apps, and FCast on Android |
 | **Phone remote** | D-pad, touchpad, live typing and volume, with no app to install |
 | **Work mode** | A full Linux desktop, one tile away |
+| **Claude** | The Claude app and Claude Code come installed. Sign in with your own account, or ignore them |
 | **Your style** | Move or hide tiles, wallpapers that follow the day, a living screensaver, or your own photos |
 
 | For the home | |
@@ -48,7 +49,7 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 | **Home page** | One page for every phone and computer at home, with Jellyfin, your server apps and how to open the shared folders |
 | **Choose your apps** | The setup asks which ones you want: Jellyfin, Steam, Immich, Uptime Kuma and more. Add or remove them on the TV at any time |
 | **Server apps** | Immich for phone photos, Home Assistant, AdGuard Home, Paperless-ngx, Kavita, Mealie, Uptime Kuma, Cockpit and more, installed from the TV. Each in its own container, so one can't break another. Plex too, if you like it better than Jellyfin |
-| **Your own music** | Put your songs in a folder and play them on the TV, on your phone and away from home, with Navidrome. No subscription and no ads |
+| **Your own music** | Put your songs in a folder and play them on the TV, on your phone and away from home, with Navidrome. No subscription and no ads. It makes playlists from what you play, such as Daily Mix, On Repeat and Rediscover |
 | **Film and music requests** | Anyone at home asks for a film, show or album on their phone, and you approve it, with Seerr. Ombi does the same for music. Radarr, Sonarr, Lidarr and Prowlarr can look for it and sort it for Jellyfin and Navidrome. qBittorrent downloads it. One free and legal source is included, the Internet Archive. Any others, and whether you may use them, are up to you |
 | **Your own programs** | Run a bot or a scanner day and night in its own container, with its data in the backup. The TV shows how each is doing and warns you if one keeps crashing |
 | **Phone alerts** | A failing drive, a backup that stopped or overheating reaches your phone through the free ntfy app. Off until you turn it on, and messages never contain names, files or addresses |
@@ -196,6 +197,7 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `pad` | `web` for streaming sites, `keys` for arrow-key apps, `mouse`, or `native` for games |
 | `background` | Keep it playing when you go home |
 | `fullscreen` | Make its first window full screen |
+| `needs` | Hide the tile while this program isn't installed |
 | `match` | Part of the window's class name, for programs that hand over to another process |
 
 ## Questions
