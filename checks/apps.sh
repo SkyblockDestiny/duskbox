@@ -23,6 +23,10 @@ signin() {   # APP USER PASSWORD
       curl -sf -m 20 -c "$jar" -o /dev/null http://127.0.0.1:9091/login/
       code=$(curl -s -m 20 -b "$jar" -o /dev/null -w '%{http_code}' -d "username=$2&password=$3&csrfmiddlewaretoken=$(awk '$6 ~ /csrftoken$/ {print $7}' "$jar")" http://127.0.0.1:9091/login/)
       [ "$code" = 302 ] ;;
+    qbittorrent)
+      local jar; jar=$(mktemp)
+      curl -s -m 20 -c "$jar" -o /dev/null -d "username=$2&password=$3" http://127.0.0.1:8088/api/v2/auth/login
+      curl -sf -m 20 -b "$jar" http://127.0.0.1:8088/api/v2/app/preferences ;;
     ombi) json_login 3579/api/v1/Token username "$2" "$3" ;;
     radarr|sonarr|lidarr|prowlarr)
       local to; to=$(curl -s -m 20 -o /dev/null -w '%{redirect_url}' -d "username=$2&password=$3" "http://127.0.0.1:$(field "$1" port)/login")
@@ -43,6 +47,8 @@ extra() {   # APP USER PASSWORD
       # The accounts must still be there after removing it and adding it again
       bash apps.sh remove immich; bash apps.sh add immich
       signs_in "$@" || fail "Immich forgot its account" ;;
+    qbittorrent)
+      signin "$@" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(d["save_path"], d["upnp"], d["max_ratio"]); assert d["save_path"].rstrip("/") == "/media/Downloads" and not d["upnp"] and d["max_ratio"] == 1' ;;
     ombi)
       post 3579/api/v1/Identity/Wizard '{"username": "someone", "password": "someone1", "usePlexAdminAccount": false}' >/dev/null || true
       if signin ombi someone someone1 >/dev/null; then fail "a visitor could take over Ombi"; fi ;;
@@ -69,7 +75,7 @@ extra() {   # APP USER PASSWORD
 }
 
 all=$(bash apps.sh json | python3 -c 'import json, sys; print(*(a["id"] for a in json.load(sys.stdin)))')
-[ "$(wc -w <<<"$all")" = 21 ] || fail "the list isn't complete: $all"
+[ "$(wc -w <<<"$all")" = 22 ] || fail "the list isn't complete: $all"
 bash apps.sh list
 if bash apps.sh add ../../etc 2>/dev/null; then fail "it took a made-up name"; fi
 [ $# -gt 0 ] || read -ra all_names <<<"$all"
@@ -137,25 +143,37 @@ if has seerr; then
   sudo docker rm -f stand-in >/dev/null
   echo "ok   Seerr reaches Jellyfin"
 fi
+sources() {   # only the one that everyone may use. If its website is down, that isn't a mistake here
+  local got; got=$(ask prowlarr 9696/api/v1/indexer | python3 -c 'import json, sys; print(*(a["definitionName"] for a in json.load(sys.stdin)))')
+  echo "     Prowlarr's sources: ${got:-none}"
+  [ "$got" = internetarchive ] || { [ -z "$got" ] && ! curl -sf -m 20 -o /dev/null 'https://archive.org/advancedsearch.php?q=moon&fl[]=identifier&rows=1&output=json' -g; } || fail "Prowlarr has other sources than expected"
+  sleep 20   # it passes them on by itself
+}
 ask() { curl -sf -m 20 -H "X-Api-Key: $(sudo sed -n 's/^KEY=//p' "/srv/duskbox/$1/.env")" "http://127.0.0.1:$2"; }
 if has radarr && has sonarr && has prowlarr; then
-  for name in prowlarr radarr sonarr; do bash apps.sh add "$name"; done
+  for name in qbittorrent prowlarr radarr sonarr; do bash apps.sh add "$name"; done
   for name in prowlarr radarr sonarr; do signs_in "$name" duskbox "$(field "$name" password)" || fail "$name forgot its account"; done
   ask prowlarr 9696/api/v1/applications | python3 -c 'import json, sys; assert sorted(a["name"] for a in json.load(sys.stdin)) == ["Radarr", "Sonarr"]' || fail "Prowlarr doesn't know Radarr and Sonarr"
   ask radarr 7878/api/v3/rootfolder | grep /media/Movies >/dev/null || fail "Radarr has no folder"
   ask sonarr 8989/api/v3/rootfolder | grep /media/Shows >/dev/null || fail "Sonarr has no folder"
-  [ "$(ask prowlarr 9696/api/v1/indexer)" = "[]" ] || fail "Prowlarr came with download sources"
+  ask radarr 7878/api/v3/downloadclient | grep QBittorrentSettings >/dev/null || fail "Radarr doesn't know qBittorrent"
+  ask sonarr 8989/api/v3/downloadclient | grep QBittorrentSettings >/dev/null || fail "Sonarr doesn't know qBittorrent"
+  sources
+  echo "     Radarr's sources: $(ask radarr 7878/api/v3/indexer | python3 -c 'import json, sys; print([a["name"] for a in json.load(sys.stdin)])')"
   if curl -sf -m 5 -o /dev/null http://127.0.0.1:7878/api/v3/rootfolder; then fail "Radarr answers anyone"; fi
-  echo "ok   Radarr, Sonarr and Prowlarr know each other, and have no download sources"
+  echo "ok   Radarr, Sonarr and Prowlarr and qBittorrent know each other"
 fi
 if has ombi && has lidarr; then
-  for name in ombi lidarr prowlarr; do bash apps.sh add "$name"; done
+  for name in ombi lidarr prowlarr qbittorrent; do bash apps.sh add "$name"; done
   ask prowlarr 9696/api/v1/applications | grep LidarrSettings >/dev/null || fail "Prowlarr doesn't know Lidarr"
   ask lidarr 8686/api/v1/rootfolder | grep /media/Music >/dev/null || fail "Lidarr has no folder"
+  ask lidarr 8686/api/v1/downloadclient | grep QBittorrentSettings >/dev/null || fail "Lidarr doesn't know qBittorrent"
+  sources
+  echo "     Lidarr's sources: $(ask lidarr 8686/api/v1/indexer | python3 -c 'import json, sys; print([a["name"] for a in json.load(sys.stdin)])')"
   token=$(signin ombi duskbox "$(field ombi password)" | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
   curl -sf -m 20 -H "Authorization: Bearer $token" http://127.0.0.1:3579/api/v1/Lidarr/Profiles | grep Lossless >/dev/null || fail "Ombi can't reach Lidarr"
   if curl -sf -m 5 -o /dev/null http://127.0.0.1:3579/api/v1/Settings/lidarr; then fail "Ombi shows its settings to anyone"; fi
-  echo "ok   Ombi, Lidarr and Prowlarr know each other"
+  echo "ok   Ombi, Lidarr, Prowlarr and qBittorrent know each other"
 fi
 if has uptimekuma; then
   bash apps.sh remove uptimekuma
