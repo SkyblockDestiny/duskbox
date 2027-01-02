@@ -25,7 +25,7 @@ share_files() { printf '%s\n' "$files" > "$DUSKBOX_CHECK/files"; }
 add_machines() { echo "machines"; }
 add_app() { echo "$1" >> "$DUSKBOX_CHECK/apps"; [ "$1" != adguard ]; }
 pretend() { echo "noise from $1"; echo "more noise from $1" >&2; echo "$1" >> "$DUSKBOX_CHECK/ran"; }
-for name in base nvidia chrome media server remote ui; do eval "install_$name() { pretend $name; }"; done
+for name in base nvidia chrome media claude server remote ui; do eval "install_$name() { pretend $name; }"; done
 configure_system() { pretend configure; }
 install_games() { pretend "games, steam $steam"; if [ -e "$DUSKBOX_CHECK/broken" ]; then echo "No such file"; false; echo "went on after an error"; fi; warn "Epic is missing."; }
 main "$@"
@@ -60,7 +60,7 @@ sees "signs in as \"sam\" by itself"
 ok "pressing only Enter gives the suggested choices"
 [ "$(cat "$work/files")" = "$first" ] && [ "$(cat "$work/films")" = "$second" ] || fail "a password changed on the way"
 ok "each password arrives where it belongs"
-sees "Step 1 of 10: Desktop"; sees "Step 10 of 10: Starting by itself"; hidden "noise from"
+sees "Step 1 of 11: Desktop"; sees "Step 11 of 11: Starting by itself"; hidden "noise from"
 grep -q "more noise from base" "$HOME/duskbox-install.log" || fail "the log misses output"
 [ -n "$(find "$HOME/duskbox-install.log" -perm 600)" ] || fail "others can read the log"
 ok "the noise goes to a private log"
@@ -76,7 +76,7 @@ fresh   # unclear answers, a short password, two that differ, the same password 
 printf '%s\n' "what?" " YES " short "$first" "other secret" "$first" "$first" "" y maybe N y "3 99" "13, 1 13" y n | run 0
 [ "$(grep -c "That wasn't clear" "$work/screen")" = 2 ] || fail "unclear answers weren't asked again"
 sees "too short"; sees "weren't the same"; sees "same password as the shared folders"
-sees "Steam:              no"; sees "Virtual machines:   yes"; sees "of 12: Virtual machines"; sees "no app with the number 99"; sees "More apps:          uptimekuma adguard"; sees "of 12: Your apps"; [ "$(cat "$work/apps")" = $'uptimekuma\nadguard' ] || fail "other apps were added"; sees "The app adguard didn't install"; sees "type: sudo reboot"
+sees "Steam:              no"; sees "Virtual machines:   yes"; sees "of 13: Virtual machines"; sees "no app with the number 99"; sees "More apps:          uptimekuma adguard"; sees "of 13: Your apps"; [ "$(cat "$work/apps")" = $'uptimekuma\nadguard' ] || fail "other apps were added"; sees "The app adguard didn't install"; sees "type: sudo reboot"
 grep -q "steam no" "$work/ran" || fail "Steam would be installed anyway"
 [ "$(cat "$work/films")" = "$first" ] || fail "Jellyfin got another password"
 if grep -q reboot "$work/sudo"; then fail "it restarted anyway"; fi
@@ -84,7 +84,7 @@ ok "unclear answers, short and different passwords are asked again"
 
 fresh   # without Jellyfin
 printf '%s\n' n n "" "" "" "" n | run 0
-sees "no Jellyfin"; hidden "Choose a password"; hidden "Film server"; sees "Step 8 of 8"; sees "Without Jellyfin"; if grep -qx server "$work/ran"; then fail "Jellyfin was installed anyway"; fi
+sees "no Jellyfin"; hidden "Choose a password"; hidden "Film server"; sees "Step 9 of 9"; sees "Without Jellyfin"; if grep -qx server "$work/ran"; then fail "Jellyfin was installed anyway"; fi
 ok "Jellyfin can be left out"
 
 fresh   # no at the end
