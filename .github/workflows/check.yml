@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: python3 -m unittest -v
       - run: for f in features.js profiles.js alerts.js storage.js homepage.js ambient.js games.js languages.js comfort.js controller/navigate.js controller/background.js; do node --check $f; done
-      - run: shellcheck -S warning -e SC1091 install.sh nas.sh vm.sh vm-backup.sh apps.sh duskbox iso/build.sh checks/nas.sh checks/vm.sh checks/apps.sh checks/drives.sh iso/late.sh adblock.sh checks/jellyfin.sh checks/installer.sh backup.sh checks/backup.sh checks/homepage.sh tools/send-update.sh pool.sh own.sh checks/pool.sh checks/own.sh
+      - run: shellcheck -S warning -e SC1091 install.sh nas.sh vm.sh vm-backup.sh apps.sh duskbox iso/build.sh checks/nas.sh checks/vm.sh checks/apps.sh checks/drives.sh iso/late.sh adblock.sh checks/jellyfin.sh checks/installer.sh backup.sh checks/backup.sh checks/homepage.sh tools/send-update.sh pool.sh own.sh checks/pool.sh checks/own.sh duskbox-windows checks/windows-games.sh
       - run: bash checks/installer.sh
       - run: python3 -m py_compile nas-care nas-tool root-update homepage.py
 
@@ -32,6 +32,21 @@ jobs:
           lspci() { echo "VGA compatible controller: NVIDIA"; }
           install_base; install_nvidia; install_apps; install_server; install_remote; install_claude
           if [ ! -f /etc/apt/sources.list.d/claude-code.list ]; then echo "Claude did not resolve"; exit 1; fi
+
+  windows-games:
+    name: A Windows program with Wine and Proton
+    runs-on: ubuntu-latest
+    container:
+      image: debian:13
+      options: --privileged
+    timeout-minutes: 15
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl sudo gcc-mingw-w64-x86-64 xvfb xauth xdg-utils
+      - uses: actions/checkout@v5
+      - run: |
+          useradd -m -s /bin/bash owner && echo 'owner ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/owner
+          cp -r . /home/owner/duskbox && chown -R owner: /home/owner/duskbox
+          sudo -u owner -H env USER=owner DEBIAN_FRONTEND=noninteractive bash /home/owner/duskbox/checks/windows-games.sh
 
   extension:
     name: Controller extension in Chrome

@@ -30,6 +30,15 @@ jobs:
         with:
           name: screenshots
           path: /mnt/pc/*.png
+      - name: Keep pictures of every app, to look through
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls /mnt/pc/sheet-*.jpg || exit 0
+          mkdir "$RUNNER_TEMP/pictures" && cd "$RUNNER_TEMP/pictures" && cp /mnt/pc/sheet-*.jpg /mnt/pc/results.txt . && git init -q && git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Every app, as the test install of ${GITHUB_SHA::7} showed it"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" HEAD:refs/heads/test-pictures
       - name: Make the image for everyone
         run: bash iso/build.sh /mnt/pc/duskbox.iso
       - uses: actions/upload-artifact@v4
