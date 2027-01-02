@@ -267,6 +267,12 @@ class Store:
     def act(self, action, kind, app_id):
         if action == "update":
             return self.start({"id": "update", "name": "the update", "action": "update"}, "app", None)
+        if action == "show":  # its own page, in the TV's browser
+            listed = self.server_apps()
+            a = next((x for x in listed if x["id"] == app_id and x["installed"]), None) if isinstance(listed, list) else None
+            if not a:
+                return {"error": "That app isn't available."}
+            return self.hub.open("browser", f"{'https' if app_id == 'cockpit' else 'http'}://127.0.0.1:{int(a['port'])}/")
         if action not in ("install", "remove") or kind not in ("app", "server"):
             return {"error": "Unknown action."}
         if kind == "app":

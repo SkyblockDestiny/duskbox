@@ -1,4 +1,4 @@
-"""All installed games on one page: from Steam, Epic's own Linux launcher, and RetroArch's playlists.
+"""All installed games on one page: from Steam, Epic's own Linux launcher, RetroArch's playlists, and the folder for Windows games.
 Only files that are already on this PC are read, nothing is asked from the internet, and nothing is changed.
 The files belong to other programs, so any of them may be missing, broken, huge or strange."""
 import hashlib, json, os, re, stat, threading, time
@@ -8,7 +8,7 @@ from profiles import Own
 from steam import COVER, MOST, names, picture, slurp, tidy, when
 from system import log
 
-APPS = ("steam", "epic", "retroarch")
+APPS = ("steam", "epic", "retroarch", "windows")
 FRESH = 30  # seconds
 # What a pretend TV shows. Made-up names, and a few old enough to belong to everyone
 DEMO = {"steam": (("Lanterns of Marrow Bay", 2, 1290, 14.2), ("Orbit Gardener", 26, 340, 3.1), ("The Clockmaker's Heist", 75, 655, 22.8), ("Tiny Harbor", 200, 2210, 1.4),
@@ -16,7 +16,8 @@ DEMO = {"steam": (("Lanterns of Marrow Bay", 2, 1290, 14.2), ("Orbit Gardener", 
                   ("Fathom Nine", 0, 0, 63.7), ("Rust & Rosemary", 5200, 27, 2.2), ("A Quiet Avalanche", 0, 0, 11.9), ("Beekeeper Zero", 7100, 510, 4.4)),
         "epic": (("Rally of the Dunes", 0, 0, 38.0), ("Copper Sky", 0, 0, 27.3), ("Voltage Alley", 0, 0, 12.5), ("Glasswing", 0, 0, 7.7), ("Umbra Station", 0, 0, 55.1), ("Hopscotch Heroes", 0, 0, 2.9)),
         "retroarch": (("Chess", 48, 320, 0), ("Checkers", 0, 0, 0), ("Snake in the Garden", 130, 75, 0), ("Brick Yard", 1100, 40, 0), ("Star Ferry", 0, 0, 0), ("Pixel Pinball", 310, 150, 0),
-                      ("Zeppelin Run", 0, 0, 0), ("Jackstraws", 0, 0, 0), ("Echo Cave", 2600, 15, 0), ("Wizard's Backgammon", 0, 0, 0), ("Lunar Mail", 4000, 22, 0))}
+                      ("Zeppelin Run", 0, 0, 0), ("Jackstraws", 0, 0, 0), ("Echo Cave", 2600, 15, 0), ("Wizard's Backgammon", 0, 0, 0), ("Lunar Mail", 4000, 22, 0)),
+        "windows": (("Gravel & Glory", 0, 0, 18.2), ("Install Harbor Lights", 0, 0, 1.1), ("The Last Lighthouse", 0, 0, 6.4))}
 
 
 def parse(data):
@@ -167,10 +168,103 @@ class RetroArch:
                             return [folder, kind, n + end]
 
 
+class Windows:
+    """Games and installers that someone put into Shared > Windows games, and what those installers put on the pretend Windows drive"""
+    SKIP = re.compile(r"unins|uninst|redist|dotnet|directx|dxsetup|dxwebsetup|crash|report|helper|vc_?red|prereq|physx|oalinst|cleanup|touchup|notification|unitycrash|config|settings|benchmark|server|editor", re.I)
+    SETUP = re.compile(r"(?<![a-z])(setup|install(er)?)(?![a-z])|\.msi$", re.I)
+    KINDS = (".exe", ".msi")
+
+    def __init__(self, home):
+        self.folder, self.drive, self.away = home / "Shared/Windows games", home / ".local/share/duskbox-windows", 0
+
+    @staticmethod
+    def near(a, b):
+        """How alike two names are, by the letters they share at the start and by containing each other"""
+        a, b = (re.sub(r"[^a-z0-9]", "", x.lower()) for x in (a, b))
+        return 3 if a == b else 2 if a and b and (a in b or b in a) else 1 if a and a == "".join(w[:1] for w in re.findall(r"[a-z0-9]+", b)) else 0
+
+    def files(self, top, deep=3, most=4000):
+        """Programs in a folder and a few folders further down, without following links"""
+        todo, seen = [(top, 0)], 0
+        while todo and seen < most:
+            folder, level = todo.pop(0)
+            try:
+                with os.scandir(folder) as entries:
+                    for e in entries:
+                        seen += 1
+                        if e.is_dir(follow_symlinks=False):
+                            if level < deep and not e.name.startswith("."):
+                                todo.append((e.path, level + 1))
+                        elif e.name.lower().endswith(self.KINDS) and e.is_file(follow_symlinks=False):
+                            yield e.path, level, e.stat(follow_symlinks=False).st_size
+            except OSError:
+                pass
+
+    def main(self, folder):
+        """The program in a folder that is most likely the game itself: named like the folder, near the top, and not something that only helps"""
+        name, all_ = os.path.basename(folder), list(self.files(folder))
+        good = [f for f in all_ if not self.SKIP.search(os.path.basename(f[0]))] or all_
+        games = [f for f in good if not self.SETUP.search(os.path.basename(f[0]))]
+        best = lambda fs: max(fs, key=lambda f: (self.near(os.path.basename(f[0]).rsplit(".", 1)[0], name), -f[1], f[2]), default=None)
+        return (best(games), False) if games else (best(good), True)
+
+    def target(self, link):
+        """Where a Windows shortcut leads, as a path on this PC. Only what shortcuts to files on a drive hold: https://learn.microsoft.com/openspecs/windows_protocols/ms-shllink"""
+        d = slurp(link, 100_000) or b""
+        try:
+            if d[:4] != b"L\0\0\0":
+                return None
+            flags, at = int.from_bytes(d[20:24], "little"), 76
+            if flags & 1:
+                at += 2 + int.from_bytes(d[at:at + 2], "little")
+            if not flags & 2 or not int.from_bytes(d[at + 8:at + 12], "little") & 1:
+                return None
+            start = at + int.from_bytes(d[at + 16:at + 20], "little")
+            path = d[start:d.index(b"\0", start)].decode("cp1252")
+        except (ValueError, IndexError):
+            return None
+        m = re.fullmatch(r"([a-zA-Z]):\\(.+)", path)
+        if not m or ".." in m[2].split("\\"):
+            return None
+        # Windows doesn't care about capitals, Linux does
+        here = self.drive / "drive_c" if m[1].lower() == "c" else self.drive / "dosdevices" / (m[1].lower() + ":")
+        for part in m[2].split("\\"):
+            all_ = names(here)
+            here /= part if part in all_ else next((n for n in all_ if n.lower() == part.lower()), part)
+        return str(here) if here.is_file() and here.name.lower().endswith(self.KINDS) else None
+
+    def look(self):
+        found = {}
+
+        def add(path, title, size, setup=False):
+            title = tidy(title) or "Unnamed"
+            found.setdefault(path, {"id": hashlib.sha256(path.encode(errors="surrogatepass")).hexdigest()[:16], "title": f"Install {title}" if setup else title, "at": 0, "minutes": 0, "size": size,
+                                    "cover": False, "start": [path]})
+        for n in sorted(names(self.folder))[:MOST]:
+            path = str(self.folder / n)
+            if os.path.isdir(path):
+                best, setup = self.main(path)
+                if best:
+                    add(best[0], n, 0, setup)
+            elif n.lower().endswith(self.KINDS) and os.path.isfile(path):
+                stem = re.sub(r"[._]+", " ", n.rsplit(".", 1)[0])
+                plain = re.sub(r"(?i)\b(setup|install(er)?)\b", "", stem).strip(" -")
+                add(path, plain or stem, os.path.getsize(path), bool(self.SETUP.search(n)))
+        menus = [self.drive / "drive_c/ProgramData/Microsoft/Windows/Start Menu"] + [self.drive / "drive_c/users" / u / "AppData/Roaming/Microsoft/Windows/Start Menu" for u in names(self.drive / "drive_c/users")[:20]]
+        for menu in menus:
+            for top, _, files in os.walk(menu):
+                for n in sorted(files):
+                    if n.lower().endswith(".lnk") and not self.SKIP.search(n) and not re.search(r"readme|manual|website|help|license", n, re.I) and len(found) < MOST:
+                        path = self.target(Path(top) / n)
+                        if path and not self.SKIP.search(os.path.basename(path)):
+                            add(path, n[:-4], 0)
+        return list(found.values())
+
+
 class AllGames:
     def __init__(self, hub, profiles, steam):
         self.hub, self.profiles, self.steam = hub, profiles, steam
-        self.epic, self.retroarch = Epic(steam.home), RetroArch(steam.home)
+        self.epic, self.retroarch, self.windows = Epic(steam.home), RetroArch(steam.home), Windows(steam.home)
         self.lock, self.found, self.at, self.busy = threading.Condition(), {}, {}, set()
 
     def may(self, app):
@@ -280,6 +374,6 @@ class AllGames:
             return {"error": "That game isn't installed."}
         if not g["start"]:
             return {"error": "RetroArch doesn't know yet what to play this with. Start it once in RetroArch and choose a core there. After that it starts from here."}
-        if app == "retroarch" and app in self.hub.running and not sure:  # it can't take a second game, so the first one would be lost
-            return {"error": "RetroArch is still open. Save your game and close it first."}
+        if app in ("retroarch", "windows") and app in self.hub.running and not sure:  # it can't take a second game, so the first one would be lost
+            return {"error": "RetroArch is still open. Save your game and close it first." if app == "retroarch" else "A Windows game is still open. Save your game and close it first."}
         return self.hub.open(app, g["start"])

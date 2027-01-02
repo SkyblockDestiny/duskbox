@@ -79,7 +79,7 @@ hold() {   # folder, second place
 }
 
 # Where games keep what you did in them: Steam's folder for each person, the usual places on what a Windows game takes for its own PC
-# (from Steam, also on other drives, and from Epic), and what RetroArch saved. Leaves them in $found, never a game itself.
+# (from Steam, also on other drives, from Epic, and from Windows games outside them), and what RetroArch saved. Leaves them in $found, never a game itself.
 # The owner can change all of this at any moment, so backup() still has to hold each one
 real() { [ "$(cd -P -- "$1" 2>/dev/null && env pwd -P)" = "$1" ]; }   # a folder, without a link anywhere on the way
 saves() {
@@ -91,8 +91,7 @@ saves() {
     [ -z "$d" ] || { [ -n "$uuid" ] && [ "$(uuid_of "$home/Drives/$d")" = "$uuid" ]; } || steam+=("$home/Drives/$d/SteamLibrary")
   done < <(extra_drives)
   for d in "${steam[@]/%//steamapps/compatdata}" "$home/.local/share/com.epicgames.eglv2/compat/compatdata"; do if real "$d"; then spots+=("$d"); fi; done
-  [ "${#spots[@]}" -gt 0 ] || return 0
-  for users in "${spots[@]/%//*/pfx/drive_c/users}"; do
+  for users in "${spots[@]/%//*/pfx/drive_c/users}" "$home/.local/share/duskbox-windows/drive_c/users"; do
     while IFS= read -r -d '' d; do
       n=$((n + 1)); [ "$n" -le 1000 ] || { echo "There are too many games to look at, so the saves of some are left out." >&2; return 0; }
       for part in steamuser/{Documents,"Saved Games",AppData/Roaming,AppData/Local,AppData/LocalLow} Public/Documents; do if real "$d/$part"; then found+=("$d/$part"); fi; done
@@ -225,7 +224,8 @@ backup() {
   fi
   [ "${#paths[@]}" -gt 0 ] || die "There is nothing to back up."
   printf '%s\n' "$home/Shared/Deleted files" "$home/Media/Deleted files" "$home/People/*/Deleted files" "$home/server/jellyfin/cache" \
-    "$home/Drives/*/.snapshots" "$home/Drives/*/TimeMachine" "$home/Drives/*/lost+found" "$home/Drives/*/duskbox-backup" "${junk[@]/#/pfx/drive_c/users/steamuser/AppData/Local/}" > "$work/skip"
+    "$home/Drives/*/.snapshots" "$home/Drives/*/TimeMachine" "$home/Drives/*/lost+found" "$home/Drives/*/duskbox-backup" "${junk[@]/#/pfx/drive_c/users/steamuser/AppData/Local/}" \
+    "${junk[@]/#/duskbox-windows/drive_c/users/steamuser/AppData/Local/}" "$home/Shared/Windows games" > "$work/skip"
   databases
   # From here on, these places show only what was checked above, under their usual names
   if [ -d "$view$home" ]; then mount --rbind "$view$home" "$home"; fi

@@ -205,6 +205,60 @@ class RetroArchTest(Base):
         self.assertEqual(sorted(got), ["Checkers", "Chess"])
 
 
+class WindowsTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.home = Path(d.name)
+        self.w = games.Windows(self.home)
+
+    def file(self, path, size=10):
+        f = self.home / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x" * size)
+        return str(f)
+
+    def found(self):
+        return {g["title"]: g["start"][0].removeprefix(str(self.home) + "/") for g in self.w.look()}
+
+    def link(self, name, target, flags=2):
+        """A shortcut as Windows writes it: a header, perhaps a list of ids, then where the file is"""
+        ids = b"\x04\x00ab\0\0" if flags & 1 else b""
+        path = target.encode("cp1252") + b"\0"
+        info = (28 + len(path)).to_bytes(4, "little") + (28).to_bytes(4, "little") + (1).to_bytes(4, "little") + (0).to_bytes(4, "little") + (28).to_bytes(4, "little") + bytes(8) + path
+        f = self.home / ".local/share/duskbox-windows/drive_c" / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"L\0\0\0" + bytes(16) + flags.to_bytes(4, "little") + bytes(52) + ids + info)
+
+    def test_nothing_there(self):
+        self.assertEqual(self.w.look(), [])
+
+    def test_folders(self):
+        s = "Shared/Windows games/"
+        self.file(s + "Moon Rally/MoonRally.exe"); self.file(s + "Moon Rally/unins000.exe", 900); self.file(s + "Moon Rally/redist/vcredist_x64.exe", 9000); self.file(s + "Moon Rally/Other.exe", 5000)
+        self.file(s + "Tall Ship/bin/win64/ship-shipping.exe", 50); self.file(s + "Tall Ship/bin/CrashReporter.exe", 500)
+        self.file(s + "Old One/setup.exe"); self.file(s + "setup_kite_quest_1.2.exe"); self.file(s + "Loose.exe"); self.file(s + "Tool.msi"); self.file(s + "Empty/readme.txt"); self.file(s + "notes.exe.txt")
+        self.file(s + "a/b/c/d/e/deep.exe")
+        self.assertEqual(self.found(), {"Moon Rally": s + "Moon Rally/MoonRally.exe", "Tall Ship": s + "Tall Ship/bin/win64/ship-shipping.exe", "Install Old One": s + "Old One/setup.exe",
+                                        "Install kite quest 1 2": s + "setup_kite_quest_1.2.exe", "Loose": s + "Loose.exe", "Install Tool": s + "Tool.msi"})
+
+    def test_links_are_not_followed(self):
+        outside = self.file("elsewhere/secret.exe")
+        (self.home / "Shared/Windows games/Trap").mkdir(parents=True)
+        os.symlink(Path(outside).parent, self.home / "Shared/Windows games/Trap/in")
+        os.symlink(outside, self.home / "Shared/Windows games/Trap/x.exe")
+        self.assertEqual(self.w.look(), [])
+
+    def test_installed_programs(self):
+        c, menu = ".local/share/duskbox-windows/drive_c/", "ProgramData/Microsoft/Windows/Start Menu/Programs/"
+        self.file(c + "Program Files/Kite Quest/Kite.exe"); self.file(c + "Program Files/Kite Quest/unins000.exe")
+        self.link(menu + "Kite Quest/Kite Quest.lnk", r"C:\program files\KITE QUEST\kite.exe"); self.link(menu + "Kite Quest/Uninstall Kite Quest.lnk", r"C:\Program Files\Kite Quest\unins000.exe")
+        self.link("users/steamuser/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/With ids.lnk", r"C:\Program Files\Kite Quest\Kite.exe", 3)
+        self.link(menu + "Gone.lnk", r"C:\Gone\gone.exe"); self.link(menu + "Out.lnk", r"C:\..\..\..\..\..\etc\passwd"); self.link(menu + "Share.lnk", r"\\pc\x\y.exe"); self.link(menu + "No info.lnk", "", 0)
+        self.file(c + menu + "Broken.lnk", 30)
+        self.assertEqual(self.found(), {"Kite Quest": c + "Program Files/Kite Quest/Kite.exe"})
+
+
 class PageTest(Base):
     def setUp(self):
         super().setUp()
@@ -346,7 +400,7 @@ class PageTest(Base):
     def test_demo(self):
         x = extras.Extras(server.Hub(server.load_apps(), True), self.dir, lambda keep: None)
         got = x.get("all-games", {})["games"]
-        self.assertEqual((len(got), {g["from"] for g in got}, x.post("game", {"id": "1"})), (30, set(games.APPS), {"demo": True}))
+        self.assertEqual((len(got), {g["from"] for g in got}, x.post("game", {"id": "1"})), (33, set(games.APPS), {"demo": True}))
         self.assertEqual([g["title"] for g in x.get("games", {})], [g["title"] for g in got[:5]])
         self.assertEqual(x.post("game", {"from": "epic", "id": "2", "action": "favourite"}), {"ok": True})
         self.assertEqual([g["title"] for g in x.get("all-games", {})["games"] if g.get("fav")], ["Copper Sky"])

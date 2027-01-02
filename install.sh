@@ -276,9 +276,38 @@ install_games() {
   fi
   say "MangoHud, which can show the frame rate in games"   # only works once it is turned on in Settings. i386 is for older games
   apt_install mangohud mangohud:i386 || warn "MangoHud, which shows the frame rate in games, didn't install. Everything else still works."
+  install_windows
   if [ "${steam:-yes}" = no ]; then return; fi
   say "Steam"   # Debian's package asks nothing. Steam itself shows Valve's agreement when you make an account
   apt_install steam-installer
+}
+install_windows() {   # for Windows games that don't come from Steam, which brings a Proton of its own
+  say "Wine and Proton, for Windows games and programs"
+  local tmp ge=GE-Proton11-20 umu=https://github.com/Open-Wine-Components/umu-launcher/releases/download/1.4.4
+  apt_install wine wine32:i386 winetricks kdialog || warn "Wine didn't install. Everything else still works. Run this setup again later to retry."
+  tmp=$(mktemp -d); chmod 755 "$tmp"
+  # umu starts Proton without Steam. Exactly these files, whatever happens on their pages
+  if fetch -o "$tmp/umu.deb" "$umu/umu-launcher_1.4.4-1_all_debian-13.deb" && fetch -o "$tmp/python3-umu.deb" "$umu/python3-umu-launcher_1.4.4-1_amd64_debian-13.deb" &&
+    printf '%s\n' "11a22c8125787e861355bf93953783f61420840fae6e9c0fd43c28dc01e0a947  $tmp/umu.deb" "602c4ac7210a54b835530f927b10c2781e51e294b1cf46448006e48fae66f232  $tmp/python3-umu.deb" | sha256sum -c --quiet &&
+    apt_install "$tmp/umu.deb" "$tmp/python3-umu.deb" && proton "$tmp" "$ge"; then
+    sudo install -m755 "$here/duskbox-windows" /usr/local/bin/duskbox-windows
+    mkdir -p "$HOME/Shared/Windows games" "$HOME/.local/share/applications"
+    printf '%s\n' "[Desktop Entry]" Type=Application "Name=Windows program" "Exec=duskbox-windows --ask %f" Icon=wine NoDisplay=true \
+      "MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-msi;" > "$HOME/.local/share/applications/duskbox-windows.desktop"
+    if [ -z "${SIMULATE:-}" ]; then
+      xdg-mime default duskbox-windows.desktop application/x-ms-dos-executable application/x-msdownload application/vnd.microsoft.portable-executable application/x-msi || true
+      timeout 900 duskbox-windows --prepare </dev/null || echo "The first Windows game will prepare itself."
+    fi
+  else warn "Proton for Windows games outside Steam didn't install. Everything else still works. Run this setup again later to retry."; fi
+  rm -r "$tmp"
+}
+proton() {   # FOLDER VERSION. Steam finds it too, under a game's Properties > Compatibility
+  if [ -n "${SIMULATE:-}" ] || [ -x "/opt/duskbox/$2/proton" ]; then return 0; fi
+  fetch -o "$1/proton.tar.gz" "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/$2/$2-x86_64.tar.gz" &&
+    echo "8cc9094e25aebf227393b50ebcc4810758f45b39c7361031a063e0c4f91d718b38d1738abbadf52cfd5e0efa50bbaedb349e360b05c4d6ed7f493d5af1a08e0f  $1/proton.tar.gz" | sha512sum -c --quiet || return 1
+  sudo rm -rf /opt/duskbox/unpacking && sudo mkdir -p /opt/duskbox/unpacking /usr/share/steam/compatibilitytools.d &&
+    sudo tar -xzf "$1/proton.tar.gz" -C /opt/duskbox/unpacking --strip-components=1 --no-same-owner && sudo mv -T /opt/duskbox/unpacking "/opt/duskbox/$2" &&
+    sudo ln -sfn "/opt/duskbox/$2" /opt/duskbox/proton && sudo ln -sfn "/opt/duskbox/$2" "/usr/share/steam/compatibilitytools.d/$2"
 }
 install_media() {
   say "AirPlay"   # avahi is how iPhones and Macs find it

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Starts a Windows game or program with Proton, outside Steam. They all share one pretend Windows drive, so an installer and what it installs find each other.
+#   duskbox-windows FILE [WHAT TO TELL IT...]     an .exe or .msi
+#   duskbox-windows --ask FILE                    asks first, for a double-click on the desktop
+set -Eeuo pipefail
+export WINEPREFIX="${DUSKBOX_WINDOWS:-$HOME/.local/share/duskbox-windows}" PROTONPATH="${DUSKBOX_PROTON:-/opt/duskbox/proton}"
+export GAMEID=umu-duskbox   # the home screen knows its windows by this name
+ask=""; if [ "${1:-}" = --ask ]; then ask=1; shift; fi
+mkdir -p "$WINEPREFIX"
+if [ "${1:-}" = --prepare ]; then exec umu-run ""; fi   # the setup does this, so that the first game doesn't have to wait
+file=$(realpath -e -- "${1:?Which file?}"); shift
+[ -f "$file" ] || { echo "That isn't a file: $file" >&2; exit 1; }
+if [ -n "$ask" ]; then
+  kdialog --title "Windows program" --warningcontinuecancel "Open $(basename "$file")?
+
+Only open Windows programs from people you trust. They can read and change your files." || exit 0
+fi
+cd "$(dirname "$file")"   # many games look for their files right there
+case "${file,,}" in
+  *.msi) exec umu-run msiexec /i "$file" "$@" ;;
+  *.exe) exec umu-run "$file" "$@" ;;
+  *) echo "This only starts .exe and .msi files." >&2; exit 1 ;;
+esac

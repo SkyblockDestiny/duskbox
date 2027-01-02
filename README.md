@@ -29,7 +29,8 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 | On the TV | |
 |---|---|
 | **Streaming** | Jellyfin, YouTube, Netflix, Disney+, Prime Video, Spotify and more, with TV-style controller navigation and an on-screen keyboard |
-| **Games** | Every installed game from Steam, Epic Games and RetroArch on one page, with favourites and a surprise pick. Your recent Steam games on the home screen, and a Rocket League tile |
+| **Games** | Every installed game from Steam, Epic Games, RetroArch and Windows on one page, with favourites and a surprise pick. Your recent Steam games on the home screen, and a Rocket League tile |
+| **Windows games** | Wine and Proton come installed. Steam's Windows games just work, and for others, copy the game or its installer to this PC and press A |
 | **App library** | Thousands of apps from Flathub, with icons, categories and search. TV and streaming sites from many countries, such as ARTE, BBC iPlayer, ZDF and PBS |
 | **Continue watching and search** | Pick up any Jellyfin film or episode, and search apps and your library at once |
 | **Profiles** | Everyone gets their own home screen, wallpaper, weather, Jellyfin account and streaming site sign-ins |
@@ -234,6 +235,7 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `ambient.js` | The screensaver |
 | `store.py`, `apps.sh` | Installing apps from the TV, and server apps |
 | `adblock.sh` | The browser's ad blocker, uBlock Origin Lite |
+| `duskbox-windows` | Starts a Windows game outside Steam with Proton |
 | `duskbox` | The terminal command: `duskbox doctor` checks your setup and explains what to fix, and `duskbox report` makes a file to ask for help with, without your name and addresses |
 | `recover.py` | Getting deleted files back from the TV |
 | `nas.sh`, `nas-care` | File sharing, drives, mirrors and people in a terminal; hourly snapshots and drive checks |

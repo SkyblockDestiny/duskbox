@@ -182,8 +182,9 @@ function storeItem(a,kind,up){
   const remove=()=>confirmView(`Remove ${a.name}?`,a.id=='adguard'?'First set your router’s DNS back to automatic, or your devices lose the internet.':kind=='server'?'It stops running. Its data stays on this PC.':'Its tile goes away too.','Remove',start('remove'),again);
   const facts=el('p','say small'),text=el('div'),about=el('div','about plain');
   text.append(say(a.sub),facts,row(...(tile?[button('pill','Open',()=>{closeView();launch(appList.find(x=>x.id==tile.dataset.id),tile)})]:[]),
+    ...(kind=='server'&&a.installed&&a.running&&!tile?[button('pill','Open here',()=>play('browser',{title:a.name},null,'Opening…','store',{action:'show',kind,id:a.id},`This is a demo. On the TV PC, ${a.name} opens here.`))]:[]),
     a.installed?button('pill','Remove',remove):button('pill',site?'Add':'Install',start('install')),button('pill','Back',back)));
-  about.append(text);view(a.name,[about],{up:back,first:a.installed&&!tile&&text.querySelector('.pill:last-child')}); // never starts on Remove
+  about.append(text);view(a.name,[about],{up:back,first:a.installed&&!tile&&!a.running&&text.querySelector('.pill:last-child')}); // never starts on Remove
   // Someone may come back while it's still being installed, or after that went wrong
   api('store-status').then(j=>{if(!about.isConnected||j.id!=a.id)return;if(j.state=='working')storeWait(a,kind,j.action,up);else if(j.state=='failed'&&(j.action=='install')!=!!a.installed)facts.before(say(j.message,'small'))});
   if(site){facts.textContent=a.installed?'':'It gets its own tile under More apps. Some sites only play in their own country, or ask you to sign in.';return}

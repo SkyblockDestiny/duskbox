@@ -104,6 +104,16 @@ class StoreTest(unittest.TestCase):
         self.s.act("remove", "server", "navidrome")
         self.assertEqual(list(self.hub.apps), ["youtube"])
 
+    def test_server_app_on_the_tv(self):
+        opened = []
+        self.hub.open = lambda *a: opened.append(a) or {"ok": True}
+        self.s.server_apps = lambda: [{"id": "mealie", "port": 9925, "installed": True}, {"id": "cockpit", "port": 9090, "installed": True}, {"id": "kavita", "port": 5050, "installed": False}]
+        self.assertEqual([self.s.act("show", "server", i) for i in ("mealie", "cockpit")], [{"ok": True}] * 2)
+        self.assertEqual(opened, [("browser", "http://127.0.0.1:9925/"), ("browser", "https://127.0.0.1:9090/")])
+        for i in "kavita", "nope", "", "../x":
+            self.assertIn("error", self.s.act("show", "server", i))
+        self.assertEqual((len(opened), self.ran), (2, []))
+
     def test_library(self):
         self.hits = [{**HIT, "icon": store.PICTURES + "a.png"}, {**HIT, "app_id": "com.valvesoftware.Steam"}]
         self.assertEqual([a["id"] for a in self.s.look(group="games")], ["org.videolan.VLC"])  # Steam is already here

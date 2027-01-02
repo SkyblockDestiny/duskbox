@@ -19,6 +19,8 @@
    "cmd": ["systemsettings"], "match": "systemsettings", "pad": "mouse"},
   {"id": "rocketleague", "name": "Rocket League", "sub": "Opens through Epic Games", "more": true, "icon": "ball", "bg": "linear-gradient(135deg,#0b3d91,#f2711c)",
    "via": "epic", "link": "com.epicgames.launcher://apps/9773aa1aa54f4f7b80e44bef04986cea%3A530145df28a24424923f5828cc9031a1%3ASugar?action=launch&silent=true"},
+  {"id": "windows", "name": "Windows games", "sub": "Games that don’t come from Steam", "more": true, "icon": "window", "bg": "linear-gradient(135deg,#1b3f73,#3f8fc9)",
+   "cmd": ["duskbox-windows"], "match": "^steam_app_duskbox$", "pad": "mouse", "games": true, "patient": true, "needs": "duskbox-windows"},
   {"id": "claude", "name": "Claude", "sub": "Ask anything, or get something done", "more": true, "icon": "spark", "bg": "linear-gradient(135deg,#8f4a33,#c8795a)",
    "cmd": ["claude-desktop"], "match": "claude", "pad": "mouse", "fullscreen": true, "needs": "claude-desktop"},
   {"id": "epic", "name": "Epic Games", "sub": "Your Epic library", "more": true, "icon": "bag", "bg": "linear-gradient(135deg,#1b1b1f,#45454d)",
@@ -58,7 +60,7 @@
    "url": "https://music.youtube.com/", "pad": "web", "background": true},
   {"id": "retroarch", "name": "RetroArch", "sub": "Classic console games", "more": true, "icon": "arcade", "bg": "linear-gradient(135deg,#1d2b2a,#2f7d6b)",
    "cmd": ["flatpak", "run", "org.libretro.RetroArch", "--fullscreen"], "match": "retroarch", "pad": "native"},
-  {"id": "allgames", "name": "All games", "sub": "Everything from Steam, Epic Games and RetroArch", "more": true, "icon": "more", "bg": "linear-gradient(135deg,#3a2a6b,#b0507c)", "action": "games"},
+  {"id": "allgames", "name": "All games", "sub": "Everything from Steam, Epic Games, RetroArch and Windows", "more": true, "icon": "more", "bg": "linear-gradient(135deg,#3a2a6b,#b0507c)", "action": "games"},
   {"id": "store", "name": "Get apps", "sub": "Add more apps", "more": true, "icon": "plus", "bg": "#ffffff2e", "action": "store"},
   {"id": "machine", "name": "Virtual machine", "sub": "", "internal": true, "icon": "server", "bg": "#101418",
    "cmd": ["virt-viewer", "--connect=qemu:///system", "--full-screen", "--auto-resize=always"], "match": "virt-viewer", "pad": "mouse"}

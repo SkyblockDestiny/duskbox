@@ -1,5 +1,5 @@
 // All games: everything installed from Steam, Epic Games and RetroArch on one page. Loaded after features.js, whose helpers it uses.
-const GAMES={steam:'Steam',epic:'Epic Games',retroarch:'RetroArch'};
+const GAMES={steam:'Steam',epic:'Epic Games',retroarch:'RetroArch',windows:'Windows games'};
 document.head.append(el('style','',`
 .lib .covers{grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:16rem;gap:1.6rem;height:43.2rem;padding:1.2rem 1.4rem;margin-top:-1.2rem}
 .cover{position:relative;display:block;width:100%;height:100%;border-radius:1rem;overflow:hidden;background:linear-gradient(160deg,hsl(var(--h) 42% 38%),hsl(calc(var(--h) + 40) 46% 17%));content-visibility:auto;transition:transform .18s}
@@ -23,7 +23,7 @@ async function loadGames(){
   if(Array.isArray(r.games)){gameList=r.games;gamesFor=who;gamesBusy=r.busy;gamesAway=r.away||0}
   return r;
 }
-const gameKey=g=>g.from+'/'+g.id,gameFrom=g=>GAMES[g.from]||'Steam',gameIcon=g=>ICONS[{epic:'bag',retroarch:'arcade'}[g.from]||'steam'];
+const gameKey=g=>g.from+'/'+g.id,gameFrom=g=>GAMES[g.from]||'Steam',gameIcon=g=>ICONS[{epic:'bag',retroarch:'arcade',windows:'window'}[g.from]||'steam'];
 const gamePic=g=>`/api/game-image/${g.from||'steam'}/${esc(g.id)}`;
 const byName=new Intl.Collator([],{numeric:true,sensitivity:'base'});
 // Like Steam's own shelf, until the whole list has been read once
@@ -50,12 +50,12 @@ const played=n=>n<60?`${n} minutes`:`${n<600?(n/60).toFixed(1).replace('.0',''):
 const openFrom=k=>{const app=GAMES[k];play(k,{title:app},null,'Opening…','open',{id:k},`This is a demo. On the TV PC, ${app} opens here.`)};
 async function startGame(g,up){
   const how={id:g.id,from:g.from},app=gameFrom(g),begin=more=>play(g.from,g,null,`Starting in ${app}…`,'game',{...how,...more},`This is a demo. On the TV PC, this game starts in ${app}.`);
-  if(g.from!='retroarch')return begin();
+  if(g.from!='retroarch'&&g.from!='windows')return begin();
   const ok=still(),s=await api('state');if(!ok())return;
-  if(!s.running?.includes('retroarch'))return begin();
+  if(!s.running?.includes(g.from))return begin();const win=g.from=='windows';
   const back=up||closeView;
-  view(g.title,[say('RetroArch is still open, and can only play one game at a time.'),say('Go back to it to save your game first. What isn’t saved is lost when it closes.','small'),
-    row(button('pill','Cancel',back),button('pill','Go back to RetroArch',()=>play('retroarch',{title:'RetroArch'},null,'Opening…','open',{id:'retroarch'},'')),button('pill','Close it and start this',()=>begin({sure:true})))],{up:back});
+  view(g.title,[say(win?'Another Windows game is still open, and only one can run at a time.':'RetroArch is still open, and can only play one game at a time.'),say('Go back to it to save your game first. What isn’t saved is lost when it closes.','small'),
+    row(button('pill','Cancel',back),button('pill',win?'Go back to that game':'Go back to RetroArch',()=>play(g.from,{title:app},null,'Opening…','open',{id:g.from},'')),button('pill','Close it and start this',()=>begin({sure:true})))],{up:back});
 }
 
 // ---------- the page ----------
@@ -74,8 +74,8 @@ const dropPic=b=>{const i=b.querySelector('img');if(i){i.onerror=null;i.remove()
 function noGames(){
   const box=el('div','nogames');box.append(say('No games here yet.'));
   if(me.kid){box.append(say('A grown-up can add some from their own profile.','small'));return box}
-  const have=Object.keys(GAMES).filter(k=>appList.some(a=>a.id==k)),tip={steam:'Steam: sign in, open your library and install a game.',epic:'Epic Games: sign in and install a game. A mouse and keyboard make this easier.',retroarch:'RetroArch: copy your own game files to this PC, then choose Import Content there.'};
-  box.append(...have.map(k=>say(tip[k],'small')),say('Installed games show up here by themselves.','small'),row(...have.map(k=>button('pill',GAMES[k],()=>openFrom(k)))));
+  const have=Object.keys(GAMES).filter(k=>appList.some(a=>a.id==k)),tip={steam:'Steam: sign in, open your library and install a game.',epic:'Epic Games: sign in and install a game. A mouse and keyboard make this easier.',retroarch:'RetroArch: copy your own game files to this PC, then choose Import Content there.',windows:'Windows games: from another computer, copy a game’s folder or its installer into Shared > Windows games on this PC.'};
+  box.append(...have.map(k=>say(tip[k],'small')),say('Installed games show up here by themselves.','small'),row(...have.filter(k=>k!='windows').map(k=>button('pill',GAMES[k],()=>openFrom(k)))));
   return box;
 }
 // at: the game to go back to, and what was chosen before
@@ -106,9 +106,9 @@ async function allGames(at={}){
   const any=setting('star','Surprise me','',()=>surprise([...shown],here()));
   const sources=()=>{
     for(const b of [...menu.children].slice(3))b.remove();
-    const all=gamesNow(),have=Object.keys(GAMES).filter(k=>all.some(g=>g.from==k));if(from&&!have.includes(from))from='';
+    const all=gamesNow(),have=Object.keys(GAMES).filter(k=>all.some(g=>g.from==k));if(from&&from!='windows'&&!have.includes(from))from='';if(from&&!have.includes(from))have.push(from);
     for(const k of ['',...(have.length>1?have:[])]){
-      const n=k?all.filter(g=>g.from==k).length:all.length,b=setting({epic:'bag',retroarch:'arcade',steam:'steam'}[k]||'more',GAMES[k]||'All games',all.length?String(n):'',()=>{clearTimeout(timer);if(from!=k){from=k;out.scrollTop=0;fill()}const f=out.querySelector('button');if(f)pick(f)});
+      const n=k?all.filter(g=>g.from==k).length:all.length,b=setting({epic:'bag',retroarch:'arcade',steam:'steam',windows:'window'}[k]||'more',GAMES[k]||'All games',all.length?String(n):'',()=>{clearTimeout(timer);if(from!=k){from=k;out.scrollTop=0;fill()}const f=out.querySelector('button');if(f)pick(f)});
       b.dataset.from=k;b.onpick=()=>{tell();clearTimeout(timer);if(from!=k)timer=setTimeout(()=>{from=k;out.scrollTop=0;fill()},180)};menu.append(b); // moving past one doesn't show it
     }
   };
@@ -148,4 +148,4 @@ function gameView(g,up,other){
 }
 
 // The way in from the Steam shelf: its last card
-Object.assign(SHELF.steam,{end:{id:'all-games',title:'All games',sub:'Everything from Steam, Epic Games and RetroArch'},open:(i,b)=>i.id=='all-games'?allGames():play('steam',i,b,'Starting in Steam…','game',{id:i.id},'This is a demo. On the TV PC, this game starts in Steam.')});
+Object.assign(SHELF.steam,{end:{id:'all-games',title:'All games',sub:'Everything from Steam, Epic Games, RetroArch and Windows'},open:(i,b)=>i.id=='all-games'?allGames():play('steam',i,b,'Starting in Steam…','game',{id:i.id},'This is a demo. On the TV PC, this game starts in Steam.')});

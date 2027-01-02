@@ -47,6 +47,7 @@ doctor() {
   else bad "Controller support for streaming sites is missing" "Type: $installer --ui-only"; fi
   if has google-chrome-stable; then ok "Chrome is installed"; else bad "Chrome is missing" "Run the installer again: $installer"; fi
   if has claude-desktop && has claude; then ok "Claude is installed"; else note "Claude isn't installed. To add it, run the installer again: $installer"; fi
+  if has duskbox-windows && [ -x /opt/duskbox/proton/proton ]; then ok "Proton is ready for Windows games"; else note "Windows games outside Steam aren't set up. To add that, run the installer again: $installer"; fi
   if has dpkg && [ -n "$(dpkg --audit 2>/dev/null)" ]; then bad "Installing or updating something was cut off halfway" "Type: sudo dpkg --configure -a && sudo apt --fix-broken install"; fi
 
   echo "Internet"
