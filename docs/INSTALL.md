@@ -213,11 +213,25 @@ In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add 
 | `syncthing` | Keeps folders the same on your devices |
 | `uptimekuma` | Tells you when a website or device is down |
 | `plex` | Plays your films and shows with the Plex app. Jellyfin already does this without an account, so you only need it if you like Plex better |
+| `seerr` | Everyone at home can ask for films and shows, and you approve them |
+| `radarr`, `sonarr` | Look for the films and shows you approved, and sort them into Media > Movies and Media > Shows |
+| `prowlarr` | Keeps the download sources for Radarr and Sonarr in one place |
 | `cockpit` | Manages this PC from a browser: drives, logs, programs and a terminal |
 
 Control panel > Server on the TV shows whether they're running.
 
 Look at your photos in Media > Phone photos, but don't move, rename or delete them there: Immich loses track of them. Delete them in Immich instead. Paperless removes files from its inbox once it has taken them in. Kavita wants a folder for each book or series. Removing an app keeps its data and password.
+
+### Let others ask for films
+
+1. Install **Seerr** and open port 5055 of this PC's address on a computer or phone. Choose Jellyfin, type `jellyfin` as the address and `8096` as the port, and sign in with your Jellyfin name and password. Do this soon, because whoever does it first is in charge.
+2. Everyone with a Jellyfin account can now sign in there and ask. You approve or decline under **Requests**. For a message on your phone, turn on ntfy in Seerr under **Settings > Notifications**.
+3. That is enough if you add films yourself: put them in Media > Movies or Media > Shows, and Seerr notices once Jellyfin has them.
+
+**Radarr, Sonarr and Prowlarr** can do that part. Duskbox makes their accounts, gives them their folders and connects them to each other. Two things are left to you:
+
+- **In Seerr**, under **Settings > Services**, add Radarr with the address `radarr` and port `7878`, and Sonarr with `sonarr` and `8989`. Each asks for a key, which is in that app under **Settings > General**.
+- **Download sources and a download program.** Duskbox comes with neither. Only use sources you're allowed to download from. Most well-known films have none: Netflix, Disney+ and film shops don't allow it.
 
 ### Run your own programs
 
