@@ -5,9 +5,9 @@
   "version": "1.0",
   "minimum_chrome_version": "120",
   "permissions": ["scripting"],
-  "host_permissions": ["https://*/*", "http://127.0.0.1:4533/*"],
+  "host_permissions": ["https://*/*", "http://127.0.0.1:4533/*", "http://127.0.0.1:8097/*"],
   "background": {"service_worker": "background.js"},
   "content_scripts": [
-    {"matches": ["https://*/*", "http://127.0.0.1:4533/*"], "js": ["navigate.js"], "run_at": "document_start", "all_frames": true, "match_about_blank": true}
+    {"matches": ["https://*/*", "http://127.0.0.1:4533/*", "http://127.0.0.1:8097/*"], "js": ["navigate.js"], "run_at": "document_start", "all_frames": true, "match_about_blank": true}
   ]
 }

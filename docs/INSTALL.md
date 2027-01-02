@@ -209,6 +209,7 @@ In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add 
 | `freshrss` | News from the sites you choose |
 | `linkding` | Your bookmarks in one place |
 | `navidrome` | Your own music, on the TV and your phone |
+| `newfoundland` | Suggests songs you don't have yet, from what you play |
 | `audiobookshelf` | Audiobooks and podcasts |
 | `syncthing` | Keeps folders the same on your devices |
 | `uptimekuma` | Tells you when a website or device is down |
@@ -235,6 +236,17 @@ Look at your photos in Media > Phone photos, but don't move, rename or delete th
 **Playlists that make themselves:** every night at 4, Navidrome fills these from what you play, with an add-on called [NaviBeat Mixes](https://github.com/nenadjokic/navibeat-mixes). They show up on the TV and in every phone app, and nothing about you leaves the PC. New Music is there from the start, and the rest fill up as you listen: Daily Mix 1 to 3, On Repeat, Weekly Discovery (songs you have but hardly played), Rediscover, Your Loved Songs and a yearly Wrapped. More kinds can be turned on in Navidrome, under **Settings > Plugins**.
 
 To give everyone their own playlists, add more people in Navidrome's own settings. It only plays music files you have: songs from Spotify or Apple Music subscriptions can't be copied into it. If you added Navidrome before January 2027, it keeps the account you made.
+
+### Find new music
+
+Install **Newfoundland** under **More apps > Get apps > For the server**. It brings Navidrome along if you don't have it, and gets its own tile on the TV. On a phone or computer, open port 8097 of this PC's address. Everyone signs in with their own Navidrome name and password, and gets their own list.
+
+- **Every morning** there are 30 new songs by artists like the ones you play. Press a cover to listen for 30 seconds, or the big play button to hear them all.
+- **Get the album** asks Ombi for it, if you have Ombi and Lidarr. People who aren't an admin in Navidrome ask you first, and you see that in Newfoundland.
+- **More like this** and **Not for me** change the next lists.
+- **Coming from Spotify?** Press **Your taste** there, and bring your history or your playlists, so it knows you from the first day. You can name your favourite artists there too.
+
+It uses about 20 MB of memory. It looks up artists and genres at Deezer, without an account and without saying who you are. It is a project of its own, for anyone with Navidrome: [Newfoundland on GitHub](https://github.com/SkyblockDestiny/newfoundland).
 
 ### Let others ask for films
 

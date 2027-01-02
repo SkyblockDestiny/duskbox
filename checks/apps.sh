@@ -23,6 +23,7 @@ signin() {   # APP USER PASSWORD
       curl -sf -m 20 -c "$jar" -o /dev/null http://127.0.0.1:9091/login/
       code=$(curl -s -m 20 -b "$jar" -o /dev/null -w '%{http_code}' -d "username=$2&password=$3&csrfmiddlewaretoken=$(awk '$6 ~ /csrftoken$/ {print $7}' "$jar")" http://127.0.0.1:9091/login/)
       [ "$code" = 302 ] ;;
+    newfoundland) curl -sf -m 20 -c /tmp/newfoundland-jar -H 'X-Newfoundland: 1' -d "{\"user\": \"$2\", \"password\": \"$3\"}" http://127.0.0.1:8097/api/in ;;
     qbittorrent)
       local jar; jar=$(mktemp)
       curl -s -m 20 -c "$jar" -o /dev/null -d "username=$2&password=$3" http://127.0.0.1:8088/api/v2/auth/login
@@ -47,6 +48,17 @@ extra() {   # APP USER PASSWORD
       # The accounts must still be there after removing it and adding it again
       bash apps.sh remove immich; bash apps.sh add immich
       signs_in "$@" || fail "Immich forgot its account" ;;
+    newfoundland)
+      if curl -sf -m 5 -o /dev/null http://127.0.0.1:8097/api/state; then fail "Newfoundland shows its lists to anyone"; fi
+      signin "$@" >/dev/null
+      # Nobody has played anything here yet, so it gets a taste to start from
+      curl -sf -m 20 -b /tmp/newfoundland-jar -H 'X-Newfoundland: 1' -d "{\"artists\": {\"Daft Punk\": [50, $(date +%s)], \"Radiohead\": [30, $(date +%s)]}}" http://127.0.0.1:8097/api/history >/dev/null
+      for _ in $(seq 40); do
+        sleep 3; token=$(curl -sf -m 20 -b /tmp/newfoundland-jar http://127.0.0.1:8097/api/state)
+        [[ "$token" == *'"busy": true'* ]] || break
+      done
+      python3 -c 'import json, sys; d = json.loads(sys.argv[1]); print("    ", len(d["songs"]), "songs, such as", [s["artist"] for s in d["songs"]][:6], d["problem"]); assert d["admin"] and not d["ombi"] and not d["busy"]' "$token" || fail "Newfoundland made no list"
+      if curl -sf -m 20 -o /dev/null https://api.deezer.com/artist/27; then [[ "$token" != *'"songs": []'* ]] || fail "Newfoundland found nothing"; fi ;;
     qbittorrent)
       signin "$@" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(d["save_path"], d["upnp"], d["max_ratio"]); assert d["save_path"].rstrip("/") == "/media/Downloads" and not d["upnp"] and d["max_ratio"] == 1' ;;
     ombi)
@@ -94,7 +106,7 @@ S
 }
 
 all=$(bash apps.sh json | python3 -c 'import json, sys; print(*(a["id"] for a in json.load(sys.stdin)))')
-[ "$(wc -w <<<"$all")" = 22 ] || fail "the list isn't complete: $all"
+[ "$(wc -w <<<"$all")" = 23 ] || fail "the list isn't complete: $all"
 bash apps.sh list
 if bash apps.sh add ../../etc 2>/dev/null; then fail "it took a made-up name"; fi
 [ $# -gt 0 ] || read -ra all_names <<<"$all"
@@ -194,6 +206,11 @@ if has ombi && has lidarr; then
   token=$(signin ombi duskbox "$(field ombi password)" | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
   curl -sf -m 20 -H "Authorization: Bearer $token" http://127.0.0.1:3579/api/v1/Lidarr/Profiles | grep Lossless >/dev/null || fail "Ombi can't reach Lidarr"
   if curl -sf -m 5 -o /dev/null http://127.0.0.1:3579/api/v1/Settings/lidarr; then fail "Ombi shows its settings to anyone"; fi
+  bash apps.sh add newfoundland
+  signs_in newfoundland duskbox "$(field newfoundland password)" || fail "Newfoundland doesn't take Navidrome's password"
+  curl -sf -m 20 -b /tmp/newfoundland-jar http://127.0.0.1:8097/api/state | grep '"ombi": true' >/dev/null || fail "Newfoundland doesn't know Ombi"
+  sudo docker compose -f /srv/duskbox/newfoundland/compose.yaml exec -T newfoundland python -c 'import json, os, urllib.request as u; r = u.Request(os.environ["NEWFOUNDLAND_OMBI"] + "/api/v1/Token", json.dumps({"username": os.environ["NEWFOUNDLAND_OMBI_USER"], "password": os.environ["NEWFOUNDLAND_OMBI_PASSWORD"]}).encode(), {"Content-Type": "application/json"}); assert json.load(u.urlopen(r))["access_token"]' || fail "Newfoundland can't sign in to Ombi"
+  echo "ok   Newfoundland can ask Ombi for albums"
   echo "ok   Ombi, Lidarr, Prowlarr and qBittorrent know each other"
 fi
 if has uptimekuma; then

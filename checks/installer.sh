@@ -73,7 +73,8 @@ sees "It worked"; sees "192.168.1.50"; sees "Epic is missing."; grep -q "systemc
 ok "the end says what to do next, and restarts"
 
 fresh   # unclear answers, a short password, two that differ, the same password for both, and the other choices
-printf '%s\n' "what?" " YES " short "$first" "other secret" "$first" "$first" "" y maybe N y "3 99" "13, 1 13" y n | run 0
+kuma=$(source ./apps.sh; for n in "${!names[@]}"; do if [ "${names[n]}" = uptimekuma ]; then echo $((n + 1)); fi; done)   # its place in the list
+printf '%s\n' "what?" " YES " short "$first" "other secret" "$first" "$first" "" y maybe N y "3 99" "$kuma, 1 $kuma" y n | run 0
 [ "$(grep -c "That wasn't clear" "$work/screen")" = 2 ] || fail "unclear answers weren't asked again"
 sees "too short"; sees "weren't the same"; sees "same password as the shared folders"
 sees "Steam:              no"; sees "Virtual machines:   yes"; sees "of 13: Virtual machines"; sees "no app with the number 99"; sees "More apps:          uptimekuma adguard"; sees "of 13: Your apps"; [ "$(cat "$work/apps")" = $'uptimekuma\nadguard' ] || fail "other apps were added"; sees "The app adguard didn't install"; sees "type: sudo reboot"

@@ -91,7 +91,9 @@ def tile_id(app_id):
 # Server apps that also get a tile, because the TV itself is a good place for them
 SERVED = Path("/srv/duskbox")
 TILES = {"navidrome": {"id": "navidrome", "name": "Navidrome", "sub": "Your own music", "more": True, "icon": "note", "bg": "linear-gradient(135deg,#1d4fa8,#7a3fb5)",
-                       "url": "http://127.0.0.1:4533/", "pad": "web", "background": True}}
+                       "url": "http://127.0.0.1:4533/", "pad": "web", "background": True},
+         "newfoundland": {"id": "newfoundland", "name": "Newfoundland", "sub": "Songs you don’t have yet", "more": True, "icon": "newsong", "bg": "linear-gradient(135deg,#a8501f,#d98a4e)",
+                      "url": "http://127.0.0.1:8097/", "pad": "web"}}
 
 
 def tile(app_id, name, sub):
@@ -219,7 +221,7 @@ class Store:
     def server_apps(self):
         if self.hub.demo:
             up = self.settings.get("demo_server") or ["homeassistant"]
-            users = {"immich": "duskbox@home.local", "mealie": "admin", **dict.fromkeys(("paperless", "kavita", "stirlingpdf", "freshrss", "linkding", "radarr", "sonarr", "prowlarr", "navidrome", "ombi", "lidarr", "qbittorrent"), "duskbox")}
+            users = {"immich": "duskbox@home.local", "mealie": "admin", **dict.fromkeys(("paperless", "kavita", "stirlingpdf", "freshrss", "linkding", "radarr", "sonarr", "prowlarr", "navidrome", "ombi", "lidarr", "qbittorrent", "newfoundland"), "duskbox")}
             tips = {"immich": "Get the Immich app on your phone and give it this address. Photos are kept in Media > Phone photos: look, but don’t move or delete them there. "
                               "Uses about 1 GB of memory. Finding people and things in photos is off, to leave room for games.",
                     "paperless": "Files you put in Shared > Paperless inbox are taken in and leave that folder. Uses about 1 GB of memory.",
@@ -232,13 +234,14 @@ class Store:
                     "ombi": "Anyone at home can ask for an artist or album, and you approve it. In Ombi, make accounts for them or let them sign in with Jellyfin. Duskbox connects it to Lidarr by itself.",
                     "lidarr": "Approved music arrives in Media > Music, where Navidrome plays it. It also needs Prowlarr, which has the sources, and qBittorrent, which downloads.",
                     "qbittorrent": "Radarr, Sonarr and Lidarr use it by themselves, so you rarely need to open it. It also uploads what it downloads to others, who can see your internet address. So only download what you’re allowed to share.",
+                    "newfoundland": "Every day it makes a list of new songs that fit what you play, with a short preview of each. With Ombi, one press asks for the album. It brings Navidrome along if you don’t have it, and everyone signs in with their Navidrome name and password. It looks up artists at Deezer, without saying who you are.",
                     "prowlarr": "It starts with one free source, the Internet Archive, with old films and live concerts. Add others yourself, and only ones you’re allowed to download from. Radarr, Sonarr and Lidarr get them by themselves."}
             return [{"id": i, "name": n, "sub": s, "port": p, "installed": i in up, **({"address": "192.168.1.20", "running": True} if i in up else {}), **({"password": "demo1234", "address": "192.168.1.20"} if i == "adguard" else {}),
                      **({"user": users[i], "tip": tips.get(i, ""), **({"password": "demo1234"} if i in up else {})} if i in users else {}), **({"local": True} if i == "syncthing" else {})} for i, n, s, p in (
                 ("adguard", "AdGuard Home", "Blocks ads on every device on your Wi-Fi", 3053), ("immich", "Immich", "Backs up the photos on your phones", 2283),
                 ("homeassistant", "Home Assistant", "Controls smart home things", 8123), ("paperless", "Paperless-ngx", "Scans and letters you can search", 8010),
                 ("mealie", "Mealie", "Recipes, meal plans and shopping lists", 9925), ("kavita", "Kavita", "Reads books and comics on any device", 5050),
-                ("navidrome", "Navidrome", "Your own music, on the TV and your phone", 4533), ("audiobookshelf", "Audiobookshelf", "Audiobooks and podcasts", 13378),
+                ("navidrome", "Navidrome", "Your own music, on the TV and your phone", 4533), ("newfoundland", "Newfoundland", "Suggests songs you don’t have yet", 8097), ("audiobookshelf", "Audiobookshelf", "Audiobooks and podcasts", 13378),
                 ("stirlingpdf", "Stirling PDF", "Merges, splits, signs and converts PDFs", 8085), ("freshrss", "FreshRSS", "News from the sites you choose", 8086),
                 ("linkding", "linkding", "Keeps your bookmarks in one place", 9091), ("syncthing", "Syncthing", "Keeps folders the same on your devices", 8384),
                 ("uptimekuma", "Uptime Kuma", "Tells you when a website is down", 3001),
@@ -345,18 +348,24 @@ class Store:
                 if tile in (layout.get("hidden") or []):
                     own["layout"] = {**layout, "hidden": [i for i in layout["hidden"] if i != tile]}
 
+    @staticmethod
+    def together(app_id):
+        """What apps.sh installs along with an app"""
+        return ("navidrome", "newfoundland") if app_id == "newfoundland" else (app_id,)
+
     def remember(self, job, kind, a):
         add = job["action"] == "install"
         if kind == "server":
             if self.hub.demo:
                 up = set(self.settings.get("demo_server") or ["homeassistant"])
-                self.settings.set("demo_server", sorted(up | {job["id"]} if add else up - {job["id"]}) or ["none"])
-            if job["id"] in TILES:
-                if add:
-                    self.unhide(job["id"])
-                apps = {i: a for i, a in self.hub.apps.items() if i != job["id"]}
+                self.settings.set("demo_server", sorted(up | set(self.together(job["id"])) if add else up - {job["id"]}) or ["none"])
+            own = [i for i in (self.together(job["id"]) if add else (job["id"],)) if i in TILES]
+            if own:
+                for i in own if add else ():
+                    self.unhide(i)
+                apps = {i: a for i, a in self.hub.apps.items() if i not in own}
                 with self.hub.lock:
-                    self.hub.apps = {**apps, job["id"]: TILES[job["id"]]} if add else apps
+                    self.hub.apps = {**apps, **{i: TILES[i] for i in own}} if add else apps
             return
         installed = dict(self.settings.get("installed") or {})
         apps = dict(self.hub.apps)  # a new dict, because others may be going through the old one
