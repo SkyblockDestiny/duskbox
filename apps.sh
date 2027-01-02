@@ -434,7 +434,7 @@ claim_servarr() {   # NAME PASSWORD
   new=$(servarr "$1" GET config/host </dev/null | PASSWORD="$2" python3 -I -c 'import json, os, sys
 d, word = json.load(sys.stdin), os.environ["PASSWORD"]
 d.update(username="duskbox", password=word, passwordConfirmation=word, authenticationMethod="forms", authenticationRequired="enabled", analyticsEnabled=False)
-print(json.dumps(d))') || return 1
+print(json.dumps(d))' 2>/dev/null) || return 1   # it is asked until the app has started
   servarr "$1" PUT config/host/1 <<<"$new" >/dev/null || return 1
   to=$(printf 'username=duskbox&password=%s' "$2" | curl -s -m 20 -o /dev/null -w '%{redirect_url}' --data-binary @- "http://127.0.0.1:$port/login")
   [ -n "$to" ] && [[ "$to" != *loginFailed* ]]
@@ -503,11 +503,19 @@ give_downloader() {   # lets Radarr, Sonarr or Lidarr use qBittorrent. NAME CATE
 free_source() {   # the Internet Archive, once. Whoever removes it doesn't get it back
   local new
   [ ! -f "$root/prowlarr/source" ] || return 0
+  patiently servarr prowlarr GET system/status </dev/null >/dev/null || return 1
   new=$(servarr prowlarr GET indexer/schema </dev/null | python3 -I -c 'import json, sys
 d = next(x for x in json.load(sys.stdin) if x.get("definitionName") == "internetarchive")
-d.update(enable=True, appProfileId=1, priority=25)
-print(json.dumps(d))') || return 1
-  servarr prowlarr POST "indexer?forceSave=true" <<<"$new" >/dev/null || return 1
+blank = {"select": 0, "checkbox": False}
+for f in d["fields"]:
+    if f["name"] == "baseUrl": f["value"] = d["indexerUrls"][0]
+    elif f.get("value") is None and f.get("type") in blank: f["value"] = blank[f["type"]]
+d.update(enable=False, appProfileId=1, priority=25)
+print(json.dumps(d))' 2>/dev/null) || return 1
+  # Turned on afterwards, because Prowlarr only adds one that is on if its website answers that very moment
+  new=$(servarr prowlarr POST "indexer?forceSave=true" <<<"$new" | python3 -I -c 'import json, sys
+d = json.load(sys.stdin); d["enable"] = True; print(d["id"]); print(json.dumps(d))' 2>/dev/null) || return 1
+  servarr prowlarr PUT "indexer/${new%%$'\n'*}?forceSave=true" <<<"${new#*$'\n'}" >/dev/null || return 1
   touch "$root/prowlarr/source"
 }
 patiently() { for _ in $(seq 30); do if "$@"; then return 0; fi; sleep 2; done; return 1; }   # they have just started
@@ -526,7 +534,7 @@ connect() {   # whichever of them are there, in whatever order they were added
     if there lidarr; then patiently give_downloader lidarr musicCategory || good=0; fi
   fi
   if there prowlarr; then
-    free_source || { sleep 15; free_source; } || echo "The Internet Archive didn't answer, so Prowlarr has no source yet. Add $title again later to retry."
+    free_source || echo "The Internet Archive couldn't be added, so Prowlarr has no source yet. Add $title again later to retry."
     if there radarr; then patiently introduce radarr Radarr 7878 "2000, 2010, 2020, 2030, 2040, 2045, 2050, 2060, 2070, 2080" || good=0; fi
     if there sonarr; then patiently introduce sonarr Sonarr 8989 "5000, 5010, 5020, 5030, 5040, 5045, 5050" || good=0; fi
     if there lidarr; then patiently introduce lidarr Lidarr 8686 "3000, 3010, 3030, 3040, 3050, 3060" || good=0; fi
