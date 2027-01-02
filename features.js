@@ -138,7 +138,8 @@ const appHit=(a,up)=>{const b=button('hit',`${a.port?`<span class="pic app">${IC
 function library(group='popular',at){
   const menu=el('div','list'),out=el('div','results'),split=el('div','split lib');let asked=0,timer;
   const fill=async g=>{
-    clearTimeout(timer);const mine=++asked;for(const b of menu.children){b.classList.toggle('on',b.dataset.id==g);b.setAttribute('aria-current',b.dataset.id==g)}
+    clearTimeout(timer);const mine=++asked,into=out.contains(sel);for(const b of menu.children){b.classList.toggle('on',b.dataset.id==g);b.setAttribute('aria-current',b.dataset.id==g)}
+    const own=menu.querySelector('.on');if(into)pick(own); // what was selected goes away now. Someone who was quick gets the first of the new ones below
     out.scrollTop=0;out.replaceChildren(el('p','none','Loading…'));
     const found=await api(g=='server'?'store-server':'store?group='+g);if(mine!=asked||!out.isConnected)return;
     if(!Array.isArray(found)||!found.length)return out.replaceChildren(el('p','none',esc(found.error||(g=='installed'?'Nothing yet. Apps you add show up here.':'Nothing found'))));
@@ -146,12 +147,13 @@ function library(group='popular',at){
     const draw={adguard:ICONS.shield,immich:ICONS.picture,kavita:ICONS.book,navidrome:ICONS.note,audiobookshelf:ICONS.headphones,homeassistant:S('<path d="M4 11 12 4l8 7v9H4zM12 20v-6M12 14l3-2.500M12 16.500 9 14"/>'),
       mealie:S('<path d="M7 3v18M4 3v4.500a3 3 0 0 0 6 0V3M17 21v-7M17 14c-2 0-3-2-3-5s1.200-6 3-6 3 3 3 6-1 5-3 5z"/>'),paperless:S('<path d="M6 3h8l5 5v13H6zM14 3v5h5M9.500 13h6M9.500 17h6"/>'),
       stirlingpdf:S('<path d="M5 21h14M6.500 17l1-4L16 4.500l3 3L10.500 16z"/>'),freshrss:S('<path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14M6 18.500h.01"/>'),linkding:S('<path d="M6.500 3.500h11v17L12 16l-5.500 4.500z"/>'),
-      syncthing:S('<path d="M4.500 11a7.500 7.500 0 0 1 13-4l2 2M19.500 13a7.500 7.500 0 0 1-13 4l-2-2M19.500 4.500V9H15M4.500 19.500V15H9"/>'),uptimekuma:S('<path d="M2.500 12.500H7l3-7.500 4 14 3-6.500h4.500"/>'),plex:ICONS.play,seerr:S('<path d="M12 20.500s-8-4.700-8-10.500A4.500 4.500 0 0 1 12 7.300 4.500 4.500 0 0 1 20 10c0 5.800-8 10.500-8 10.500z"/>'),radarr:S('<path d="M4 4.500h16v15H4zM8 4.500v15M16 4.500v15M4 9.500h4M4 14.500h4M16 9.500h4M16 14.500h4"/>'),sonarr:S('<path d="M3.500 7.500h17v12h-17zM8 3.500l4 4 4-4"/>'),prowlarr:S('<path d="M10.500 4a6.500 6.500 0 1 1 0 13 6.500 6.500 0 0 1 0-13zM15.500 15.500 20.500 20.500"/>'),
+      syncthing:S('<path d="M4.500 11a7.500 7.500 0 0 1 13-4l2 2M19.500 13a7.500 7.500 0 0 1-13 4l-2-2M19.500 4.500V9H15M4.500 19.500V15H9"/>'),uptimekuma:S('<path d="M2.500 12.500H7l3-7.500 4 14 3-6.500h4.500"/>'),plex:ICONS.play,seerr:S('<path d="M12 20.500s-8-4.700-8-10.500A4.500 4.500 0 0 1 12 7.300 4.500 4.500 0 0 1 20 10c0 5.800-8 10.500-8 10.500z"/>'),radarr:S('<path d="M4 4.500h16v15H4zM8 4.500v15M16 4.500v15M4 9.500h4M4 14.500h4M16 9.500h4M16 14.500h4"/>'),sonarr:S('<path d="M3.500 7.500h17v12h-17zM8 3.500l4 4 4-4"/>'),prowlarr:S('<path d="M10.500 4a6.500 6.500 0 1 1 0 13 6.500 6.500 0 0 1 0-13zM15.500 15.500 20.500 20.500"/>'),ombi:S('<path d="M9 17V5l10-2v8M19 15v6M16 18h6"/><circle cx="6.500" cy="17" r="2.500"/>'),lidarr:S('<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="2.500"/>'),
       cockpit:S('<path d="M4 18a8.500 8.500 0 1 1 16 0M12 15l4-5M4 18h16"/>')};
     out.replaceChildren(...found.map(a=>{const b=appHit(a,up),i=/^web-/.test(a.id)?ICONS[/^Music/.test(a.sub)?'note':/TV/.test(a.sub)?'antenna':'play']:a.port&&draw[a.id];if(i)b.querySelector('.pic').innerHTML=i;return b}));
     if(g=='installed')out.append(button('hit',`<span class="pic app">${ICONS.update}</span><span><b>Update all</b><small>Get the newest versions</small></span>`,async()=>{const r=await api('store',{action:'update'});
       r.error?tellView('Update apps',r.error,()=>library(g)):storeWait({id:'update',name:'Update apps'},'app','update',()=>library(g))}));
-    if(at){const b=[...out.children].find(b=>b.dataset.id==at);at=null;if(b&&menu.contains(sel))pick(b)}
+    if(at){const b=[...out.children].find(b=>b.dataset.id==at);at=null;if(b&&sel==own)pick(b)}
+    else if(into&&sel==own)pick(out.querySelector('button'));
   };
   menu.append(setting('search','Search','',()=>storeSearch()));
   for(const [id,icon,name] of [...GROUPS.slice(0,2),['tv','antenna','TV & streaming'],...GROUPS.slice(2)]){

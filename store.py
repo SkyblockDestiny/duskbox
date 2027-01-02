@@ -219,7 +219,7 @@ class Store:
     def server_apps(self):
         if self.hub.demo:
             up = self.settings.get("demo_server") or ["homeassistant"]
-            users = {"immich": "duskbox@home.local", "mealie": "admin", **dict.fromkeys(("paperless", "kavita", "stirlingpdf", "freshrss", "linkding", "radarr", "sonarr", "prowlarr", "navidrome"), "duskbox")}
+            users = {"immich": "duskbox@home.local", "mealie": "admin", **dict.fromkeys(("paperless", "kavita", "stirlingpdf", "freshrss", "linkding", "radarr", "sonarr", "prowlarr", "navidrome", "ombi", "lidarr"), "duskbox")}
             tips = {"immich": "Get the Immich app on your phone and give it this address. Photos are kept in Media > Phone photos: look, but don’t move or delete them there. "
                               "Uses about 1 GB of memory. Finding people and things in photos is off, to leave room for games.",
                     "paperless": "Files you put in Shared > Paperless inbox are taken in and leave that folder. Uses about 1 GB of memory.",
@@ -229,7 +229,9 @@ class Store:
                     "navidrome": "Put your songs in Media > Music, with a folder for each album. It gets a tile under More apps, where you sign in once. On your phone, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it this address, name and password.",
                     "radarr": "Approved films arrive in Media > Movies. It comes without download sources or a download program: add your own, and only for films you’re allowed to download.",
                     "sonarr": "Approved shows arrive in Media > Shows. It comes without download sources or a download program: add your own, and only for shows you’re allowed to download.",
-                    "prowlarr": "It is empty at first. Add only sources you’re allowed to download from, and it passes them on to Radarr and Sonarr. Duskbox connects those by itself."}
+                    "ombi": "Anyone at home can ask for an artist or album, and you approve it. In Ombi, make accounts for them or let them sign in with Jellyfin. Duskbox connects it to Lidarr by itself.",
+                    "lidarr": "Approved music arrives in Media > Music, where Navidrome plays it. It comes without download sources or a download program: add your own, and only for music you’re allowed to download.",
+                    "prowlarr": "It is empty at first. Add only sources you’re allowed to download from, and it passes them on to Radarr, Sonarr and Lidarr. Duskbox connects those by itself."}
             return [{"id": i, "name": n, "sub": s, "port": p, "installed": i in up, **({"address": "192.168.1.20", "running": True} if i in up else {}), **({"password": "demo1234", "address": "192.168.1.20"} if i == "adguard" else {}),
                      **({"user": users[i], "tip": tips.get(i, ""), **({"password": "demo1234"} if i in up else {})} if i in users else {}), **({"local": True} if i == "syncthing" else {})} for i, n, s, p in (
                 ("adguard", "AdGuard Home", "Blocks ads on every device on your Wi-Fi", 3053), ("immich", "Immich", "Backs up the photos on your phones", 2283),
@@ -241,7 +243,8 @@ class Store:
                 ("uptimekuma", "Uptime Kuma", "Tells you when a website is down", 3001),
                 ("plex", "Plex", "Plays your films and shows on any device", 32400),
                 ("seerr", "Seerr", "Film and show requests you approve", 5055), ("radarr", "Radarr", "Finds and sorts the films you approve", 7878),
-                ("sonarr", "Sonarr", "Finds and sorts the shows you approve", 8989), ("prowlarr", "Prowlarr", "Download sources for Radarr and Sonarr", 9696), ("cockpit", "Cockpit", "Manages this PC from a browser", 9090))]
+                ("sonarr", "Sonarr", "Finds and sorts the shows you approve", 8989), ("ombi", "Ombi", "Music requests you approve", 3579), ("lidarr", "Lidarr", "Finds and sorts the music you approve", 8686),
+                ("prowlarr", "Prowlarr", "Download sources for films and music", 9696), ("cockpit", "Cockpit", "Manages this PC from a browser", 9090))]
         try:
             r = subprocess.run(["sudo", "-n", TOOL, "json"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
             apps = json.loads(r.stdout)
