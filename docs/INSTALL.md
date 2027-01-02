@@ -400,6 +400,20 @@ This is Epic's own Linux launcher, which is still a preview, so expect the odd b
 
 Fortnite won't run on this setup: its anti-cheat needs Secure Boot and an NVIDIA driver signed by a company it knows, and this one is built on your own PC.
 
+### Windows games outside Steam
+
+Windows games from Steam need nothing: Steam fetches its own Proton the first time. For others, such as games from GOG or itch.io:
+
+1. From any computer, open the shared folders and copy the game's folder, or its installer, into **Shared > Windows games**.
+2. On the TV, open **More apps > Windows games**. It's there by itself. An installer shows up as "Install ...", and what it installed appears next to it afterwards.
+3. Press A. If there are several programs in a folder, Duskbox picks the one that looks most like the game.
+
+Installers need a mouse: the left stick moves it, and A clicks. Inside a game, the controller works as a normal one. Hold View + Menu to come back.
+
+Not every game runs. Look yours up on [ProtonDB](https://www.protondb.com) first. Games with a strict anti-cheat, such as Fortnite and Valorant, refuse to. Saves in the usual Windows places are in the nightly backup, the games themselves aren't.
+
+**Only run programs you trust.** A Windows program can read and change your files, just as on Windows. In Work mode, a double-click on an `.exe` opens it too, and asks first. Plain Wine is there as well, as `wine` in a terminal. To use this Proton for a game in Steam, choose GE-Proton under the game's **Properties > Compatibility**.
+
 ### Play on a Steam Deck
 
 1. On the PC, set up Sunshine as above.
