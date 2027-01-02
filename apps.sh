@@ -35,7 +35,7 @@ about() {   # sets title, port and what; for apps that need them, user (Duskbox 
     syncthing) title="Syncthing" port=8384 what="keeps folders the same on your computers and phones" ;;
     uptimekuma) title="Uptime Kuma" port=3001 what="watches websites and devices, and tells you when one is down" ;;
     plex) title="Plex" port=32400 what="plays your films and shows, with the Plex app on any device" ;;
-    seerr) title="Seerr" port=5055 what="film and show requests that you approve" ;;
+    seerr) title="Seerr" port=5055 what="film and show requests you approve" ;;
     radarr) title="Radarr" port=7878 what="finds and sorts the films you approve" user=duskbox
       tip="Approved films arrive in Media > Movies. It comes without download sources or a download program: add your own, and only for films you’re allowed to download." ;;
     sonarr) title="Sonarr" port=8989 what="finds and sorts the shows you approve" user=duskbox

@@ -229,7 +229,7 @@ class Store:
                 ("linkding", "linkding", "Keeps your bookmarks in one place", 9091), ("syncthing", "Syncthing", "Keeps folders the same on your devices", 8384),
                 ("uptimekuma", "Uptime Kuma", "Tells you when a website is down", 3001),
                 ("plex", "Plex", "Plays your films and shows on any device", 32400),
-                ("seerr", "Seerr", "Film and show requests that you approve", 5055), ("radarr", "Radarr", "Finds and sorts the films you approve", 7878),
+                ("seerr", "Seerr", "Film and show requests you approve", 5055), ("radarr", "Radarr", "Finds and sorts the films you approve", 7878),
                 ("sonarr", "Sonarr", "Finds and sorts the shows you approve", 8989), ("prowlarr", "Prowlarr", "Download sources for Radarr and Sonarr", 9696), ("cockpit", "Cockpit", "Manages this PC from a browser", 9090))]
         try:
             r = subprocess.run(["sudo", "-n", TOOL, "json"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
