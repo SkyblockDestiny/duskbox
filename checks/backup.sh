@@ -274,7 +274,7 @@ echo "ok   on a new PC, the TV opens the old backup with the key"
 # A second backup beside the first, on another computer
 sudo systemctl start ssh
 sudo install -d -m700 /etc/duskbox-backup-offsite; second=$(bash -c 'source backup.sh; new_key'); echo "$second" | sudo tee /etc/duskbox-backup-offsite/key >/dev/null
-sudo ssh-keygen -q -t ed25519 -N '' -f /etc/duskbox-backup-offsite/ssh_key; sudo cat /etc/duskbox-backup-offsite/ssh_key.pub >> ~/.ssh/authorized_keys
+sudo ssh-keygen -q -t ed25519 -N '' -f /etc/duskbox-backup-offsite/ssh_key; sudo cat /etc/duskbox-backup-offsite/ssh_key.pub | tee -a ~/.ssh/authorized_keys >/dev/null
 if printf '2\nn\n' | bash backup.sh offsite setup; then fail "both backups may go to one drive"; fi
 printf '3\nlocalhost\n%s\n\nsecond\ny\nn\nn\nn\n\n%s\n' "$USER" "$second" | bash backup.sh offsite setup
 bash backup.sh offsite now

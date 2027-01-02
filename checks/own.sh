@@ -22,12 +22,12 @@ id=$(sudo docker ps -qf name=coins)
 [ "$(sudo docker exec "$id" id -u)" = "$(id -u)" ] || fail "it runs as root"
 [ "$(sudo stat -c %a "$app")" = 700 ] && sudo test "$(sudo stat -c '%U %a' /srv/duskbox/coins/compose.yaml)" = "root 600" || fail "others can look into it"
 [ "$(sudo docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id")" = /srv/duskbox/coins ] || fail "the backup won't find it"
-bash own.sh list | tee /dev/stderr | grep -q "coins .*Up"
+bash own.sh list | tee /dev/stderr | grep "coins .*Up" >/dev/null
 sed -i 's/version 1/version 2/' ~/bot/bot.py
 rows() { sudo python3 -c "import sqlite3; print(sqlite3.connect('$app/coins.db').execute('select count(*) from seen').fetchone()[0])"; }
 before=$(rows); bash own.sh update coins ~/bot
 [ "$(rows)" -ge "$before" ] || fail "an update lost what it saved"
-soon bash -c 'sudo docker logs $(sudo docker ps -qf name=coins) 2>&1 | grep "version 2"'
+soon bash -c 'sudo docker logs $(sudo docker ps -qf name=coins) 2>&1 | grep "version 2" >/dev/null'
 echo "ok   a Python bot runs, keeps its data, and can be updated"
 
 echo 'raise SystemExit("no key")' > ~/broken/main.py

@@ -36,7 +36,7 @@ if ls "$at"/Spare/*.mkv 2>/dev/null; then fail "a file went to the recovery driv
 cp /etc/hostname "$at/Small/straight.txt"; head -c 30M /dev/urandom > "$at/Small/series.mkv"
 bash pool.sh now; report "ok"
 mkdir /tmp/original; sudo cp -a "$at/Pool/." /tmp/original/; mkdir /tmp/small; sudo cp -a "$at/Small/." /tmp/small/
-bash pool.sh status | tee /dev/stderr | grep -q "went well"
+bash pool.sh status | tee /dev/stderr | grep "went well" >/dev/null
 echo "ok   the recovery data is up to date"
 
 mkdir /tmp/away; mv "$at/Pool/photos" /tmp/away/
@@ -62,7 +62,7 @@ echo "ok   a broken drive's files came back, byte for byte"
 drive More ext4 300M
 bash pool.sh add More
 no "already" bash pool.sh add More
-bash pool.sh now; report "ok"; bash pool.sh status | grep -q "More,"
+bash pool.sh now; report "ok"; bash pool.sh status | grep "More," >/dev/null
 sudo systemctl start duskbox-pool.service; report "ok"
 echo "ok   another drive can join"
 
