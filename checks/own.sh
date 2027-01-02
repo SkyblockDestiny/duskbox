@@ -9,34 +9,43 @@ soon() { for _ in $(seq 30); do if "$@" >/dev/null 2>&1; then return 0; fi; slee
 mkdir -p ~/bot ~/broken ~/two ~/web ~/image ~/stack/conf
 cat > ~/bot/bot.py <<'P'
 import os, sqlite3, time, yaml
-d = sqlite3.connect("coins.db"); d.execute("create table if not exists seen(n, secret)"); d.commit()
+d = sqlite3.connect("mybot.db"); d.execute("create table if not exists seen(n, secret)"); d.commit()
 while True:
     d.execute("insert into seen values(1, ?)", (os.environ["TOKEN"],)); d.commit(); print("version 1", flush=True); time.sleep(.5)
 P
 echo pyyaml > ~/bot/requirements.txt; echo TOKEN=abc123 > ~/bot/.env; chmod 600 ~/bot/.env
-bash own.sh add coins ~/bot
-app=/srv/duskbox/coins/app
-soon sudo test -s "$app/coins.db"
-[ "$(sudo python3 -c "import sqlite3; print(sqlite3.connect('$app/coins.db').execute('select secret from seen').fetchone()[0])")" = abc123 ] || fail "it can't read its .env"
-id=$(sudo docker ps -qf name=coins)
+bash own.sh add mybot ~/bot
+app=/srv/duskbox/mybot/app
+soon sudo test -s "$app/mybot.db"
+[ "$(sudo python3 -c "import sqlite3; print(sqlite3.connect('$app/mybot.db').execute('select secret from seen').fetchone()[0])")" = abc123 ] || fail "it can't read its .env"
+id=$(sudo docker ps -qf name=mybot)
 [ "$(sudo docker exec "$id" id -u)" = "$(id -u)" ] || fail "it runs as root"
-[ "$(sudo stat -c %a "$app")" = 700 ] && sudo test "$(sudo stat -c '%U %a' /srv/duskbox/coins/compose.yaml)" = "root 600" || fail "others can look into it"
-[ "$(sudo docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id")" = /srv/duskbox/coins ] || fail "the backup won't find it"
-bash own.sh list | tee /dev/stderr | grep "coins .*Up" >/dev/null
+[ "$(sudo stat -c %a "$app")" = 700 ] && sudo test "$(sudo stat -c '%U %a' /srv/duskbox/mybot/compose.yaml)" = "root 600" || fail "others can look into it"
+[ "$(sudo docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id")" = /srv/duskbox/mybot ] || fail "the backup won't find it"
+bash own.sh list | tee /dev/stderr | grep "mybot .*Up" >/dev/null
 sed -i 's/version 1/version 2/' ~/bot/bot.py
-rows() { sudo python3 -c "import sqlite3; print(sqlite3.connect('$app/coins.db').execute('select count(*) from seen').fetchone()[0])"; }
-before=$(rows); bash own.sh update coins ~/bot
+rows() { sudo python3 -c "import sqlite3; print(sqlite3.connect('$app/mybot.db').execute('select count(*) from seen').fetchone()[0])"; }
+before=$(rows); bash own.sh update mybot ~/bot
 [ "$(rows)" -ge "$before" ] || fail "an update lost what it saved"
-soon bash -c 'sudo docker logs $(sudo docker ps -qf name=coins) 2>&1 | grep "version 2" >/dev/null'
+soon bash -c 'sudo docker logs $(sudo docker ps -qf name=mybot) 2>&1 | grep "version 2" >/dev/null'
+tv() { sudo /usr/local/sbin/duskbox-apps "$@"; }
+sudo install -m755 apps.sh /usr/local/sbin/duskbox-apps
+tv programs | tee /dev/stderr | python3 -c 'import json, sys; assert json.load(sys.stdin) == [{"id": "mybot", "state": "running", "port": 0}]'
+tv program log mybot | grep "version 2" >/dev/null || fail "the TV can't show what it prints"
+tv program stop mybot; tv programs | grep '"stopped"' >/dev/null || fail "the TV can't stop it"
+tv program start mybot; tv programs | grep '"running"' >/dev/null || fail "the TV can't start it"
+no "no such program" tv program stop ../../etc; no "no such program" tv program log nothere; no "Use start" tv program down mybot
 echo "ok   a Python bot runs, keeps its data, and can be updated"
 
 echo 'raise SystemExit("no key")' > ~/broken/main.py
 no "no key" bash own.sh add broken ~/broken
-[ "$(bash own.sh list | grep -c "coins .*Up")" = 1 ] || fail "one broke the other"
+failing() { tv programs | grep '"broken", "state": "failing"'; }
+soon failing
+[ "$(bash own.sh list | grep -c "mybot .*Up")" = 1 ] || fail "one broke the other"
 bash own.sh remove broken
 touch ~/two/{a,b}.py; no "Which file starts it" bash own.sh add two ~/two
 [ ! -e /srv/duskbox/two ] || fail "a refused program left something behind"
-no "already is something" bash own.sh add coins ~/bot
+no "already is something" bash own.sh add mybot ~/bot
 no "server apps" bash own.sh add plex ~/bot
 no "Give it a name" bash own.sh add ../x ~/bot
 no "folder of its own" bash own.sh add home ~
@@ -54,9 +63,9 @@ bash own.sh add stack ~/stack; soon sudo test -s /srv/duskbox/stack/out/b
 echo "ok   Node, a Dockerfile and a compose file work too"
 bash apps.sh update >/dev/null
 if sudo docker ps --format '{{.Names}}' | grep broken; then fail "an update brought back what was removed"; fi
-for n in coins web image stack; do bash own.sh remove $n; done
+for n in mybot web image stack; do bash own.sh remove $n; done
 [ -z "$(sudo docker ps -q)" ] || fail "something still runs"
-sudo bash -c 'test -s /srv/duskbox/coins.removed-*/app/coins.db' || fail "removing lost its data"
+sudo bash -c 'test -s /srv/duskbox/mybot.removed-*/app/mybot.db' || fail "removing lost its data"
 echo "ok   removing one keeps its files"
 
 # shellcheck disable=SC1091
