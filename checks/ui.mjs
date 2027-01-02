@@ -542,6 +542,16 @@ async function getApps(all) {
   await open('Get apps', 'Apps');await go('For the server');await wait(async () => (await now()).text.includes('Home Assistant'), 'The server apps are missing');await look('server apps');
   check(await ask(() => sel.getBoundingClientRect().bottom < innerHeight * .9), 'The last category of the app library is cut off');await open('Home Assistant');await look('a server app');
   check(/192\.168\.1\.20:8123/.test((await now()).text), 'A server app does not show its address');await press('Escape');await must('Apps');
+  // Someone quick: coming back from an app and moving on before its list is there, and going into a list that is about to be replaced
+  for (const way of ['back', 'into']) {
+    await ask(way => {
+      const real = window.fetch;window.fetch = async (...a) => {const r = await real(...a);if (String(a[0]).startsWith('/api/store')) await new Promise(r => setTimeout(r, 120));return r};
+      window.undo = () => window.fetch = real;const side = n => [...document.querySelectorAll('.lib .list button')].find(b => b.dataset.id == n);
+      if (way == 'back') {library('server', 'homeassistant');pick(side('tv'))} else {pick(side('server'));pick(document.querySelector('.lib .results button') || side('server'))}
+    }, way);
+    await pause(900);const got = await ask(() => {undo();return [sel.isConnected, document.querySelectorAll('.sel').length, document.querySelector('.lib .list .on').dataset.id, sel.dataset.id]});
+    check(got[0] && got[1] == 1 && got[2] == (way == 'back' ? 'tv' : 'server') && (way != 'back' || got[3] == 'tv'), `Being quick in the app library loses the selection (${way}): ${got}`);
+  }
   // A TV channel's site: added in a moment, with its own tile, and gone again
   await go('TV & streaming');await wait(async () => (await now()).text.includes('Internet Archive'), 'The TV sites are missing');await look('TV and streaming sites');await open('ARTE');await look('a TV site');
   await open('Add', 'ARTE', true);await finished('Added\\.');await look('an added TV site');await goHome();await open('More apps');check(await ask(t => T.find(t), 'ARTE') >= 0, 'The added site has no tile under More apps');

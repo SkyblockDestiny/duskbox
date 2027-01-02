@@ -23,7 +23,8 @@ signin() {   # APP USER PASSWORD
       curl -sf -m 20 -c "$jar" -o /dev/null http://127.0.0.1:9091/login/
       code=$(curl -s -m 20 -b "$jar" -o /dev/null -w '%{http_code}' -d "username=$2&password=$3&csrfmiddlewaretoken=$(awk '$6 ~ /csrftoken$/ {print $7}' "$jar")" http://127.0.0.1:9091/login/)
       [ "$code" = 302 ] ;;
-    radarr|sonarr|prowlarr)
+    ombi) json_login 3579/api/v1/Token username "$2" "$3" ;;
+    radarr|sonarr|lidarr|prowlarr)
       local to; to=$(curl -s -m 20 -o /dev/null -w '%{redirect_url}' -d "username=$2&password=$3" "http://127.0.0.1:$(field "$1" port)/login")
       [ -n "$to" ] && [[ "$to" != *loginFailed* ]] ;;
     *) return 1 ;;
@@ -42,6 +43,9 @@ extra() {   # APP USER PASSWORD
       # The accounts must still be there after removing it and adding it again
       bash apps.sh remove immich; bash apps.sh add immich
       signs_in "$@" || fail "Immich forgot its account" ;;
+    ombi)
+      post 3579/api/v1/Identity/Wizard '{"username": "someone", "password": "someone1", "usePlexAdminAccount": false}' >/dev/null || true
+      if signin ombi someone someone1 >/dev/null; then fail "a visitor could take over Ombi"; fi ;;
     navidrome)
       if post 4533/auth/createAdmin '{"username": "someone", "password": "someone1"}' >/dev/null; then fail "a visitor could take over Navidrome"; fi
       mkdir -p "$HOME/Media/Music/Album"
@@ -65,7 +69,7 @@ extra() {   # APP USER PASSWORD
 }
 
 all=$(bash apps.sh json | python3 -c 'import json, sys; print(*(a["id"] for a in json.load(sys.stdin)))')
-[ "$(wc -w <<<"$all")" = 19 ] || fail "the list isn't complete: $all"
+[ "$(wc -w <<<"$all")" = 21 ] || fail "the list isn't complete: $all"
 bash apps.sh list
 if bash apps.sh add ../../etc 2>/dev/null; then fail "it took a made-up name"; fi
 [ $# -gt 0 ] || read -ra all_names <<<"$all"
@@ -133,8 +137,8 @@ if has seerr; then
   sudo docker rm -f stand-in >/dev/null
   echo "ok   Seerr reaches Jellyfin"
 fi
+ask() { curl -sf -m 20 -H "X-Api-Key: $(sudo sed -n 's/^KEY=//p' "/srv/duskbox/$1/.env")" "http://127.0.0.1:$2"; }
 if has radarr && has sonarr && has prowlarr; then
-  ask() { curl -sf -m 20 -H "X-Api-Key: $(sudo sed -n 's/^KEY=//p' "/srv/duskbox/$1/.env")" "http://127.0.0.1:$2"; }
   for name in prowlarr radarr sonarr; do bash apps.sh add "$name"; done
   for name in prowlarr radarr sonarr; do signs_in "$name" duskbox "$(field "$name" password)" || fail "$name forgot its account"; done
   ask prowlarr 9696/api/v1/applications | python3 -c 'import json, sys; assert sorted(a["name"] for a in json.load(sys.stdin)) == ["Radarr", "Sonarr"]' || fail "Prowlarr doesn't know Radarr and Sonarr"
@@ -143,6 +147,15 @@ if has radarr && has sonarr && has prowlarr; then
   [ "$(ask prowlarr 9696/api/v1/indexer)" = "[]" ] || fail "Prowlarr came with download sources"
   if curl -sf -m 5 -o /dev/null http://127.0.0.1:7878/api/v3/rootfolder; then fail "Radarr answers anyone"; fi
   echo "ok   Radarr, Sonarr and Prowlarr know each other, and have no download sources"
+fi
+if has ombi && has lidarr; then
+  for name in ombi lidarr prowlarr; do bash apps.sh add "$name"; done
+  ask prowlarr 9696/api/v1/applications | grep LidarrSettings >/dev/null || fail "Prowlarr doesn't know Lidarr"
+  ask lidarr 8686/api/v1/rootfolder | grep /media/Music >/dev/null || fail "Lidarr has no folder"
+  token=$(signin ombi duskbox "$(field ombi password)" | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+  curl -sf -m 20 -H "Authorization: Bearer $token" http://127.0.0.1:3579/api/v1/Lidarr/Profiles | grep Lossless >/dev/null || fail "Ombi can't reach Lidarr"
+  if curl -sf -m 5 -o /dev/null http://127.0.0.1:3579/api/v1/Settings/lidarr; then fail "Ombi shows its settings to anyone"; fi
+  echo "ok   Ombi, Lidarr and Prowlarr know each other"
 fi
 if has uptimekuma; then
   bash apps.sh remove uptimekuma
