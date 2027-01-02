@@ -53,3 +53,13 @@ German and Spanish were translated by a computer. If you grew up with one of the
 - **Tools that run as root** must not trust anything a normal program can change.
 
 By contributing, you agree that your work is shared under the [MIT licence](LICENSE).
+
+## Sending out an update
+
+For whoever looks after this project:
+
+1. Write what is new at the top of `CHANGELOG.md`, one line with a dash for each thing. People read exactly these lines on their TV.
+2. Merge everything into `main`, and wait until its checks are green.
+3. On GitHub, open **Actions > Send an update > Run workflow**, and press the green button.
+
+Every Duskbox notices within about 15 minutes and says that an update is ready. Nobody gets it before they choose to, except those who turned on automatic updates. Merging alone sends nothing.

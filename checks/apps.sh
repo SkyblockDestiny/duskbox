@@ -5,7 +5,7 @@
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 fail() { echo "FAIL $*"; sudo docker ps -a; exit 1; }
-wait_for() { for _ in $(seq 90); do if curl -sf -m 5 -o /dev/null "http://127.0.0.1:$1/"; then echo "ok   $2 answers"; return; fi; sleep 2; done; sudo docker ps -aq | xargs -rn1 sudo docker logs --tail 40; fail "$2 never answered"; }
+wait_for() { for _ in $(seq 90); do if curl -sf -m 5 -o /dev/null "http://127.0.0.1:$1/$([ "$2" != plex ] || echo identity)"; then echo "ok   $2 answers"; return; fi; sleep 2; done; sudo docker ps -aq | xargs -rn1 sudo docker logs --tail 40; fail "$2 never answered"; }
 field() { bash apps.sh json | python3 -c 'import json, sys; print(next(a for a in json.load(sys.stdin) if a["id"] == sys.argv[1]).get(sys.argv[2], ""))' "$1" "$2"; }
 post() { curl -sf -m 20 -H 'Content-Type: application/json' -d "$2" "http://127.0.0.1:$1"; }
 json_login() { post "$1" "{\"$2\": \"$3\", \"password\": \"$4\"}"; }
@@ -51,7 +51,7 @@ extra() {   # APP USER PASSWORD
 }
 
 all=$(bash apps.sh json | python3 -c 'import json, sys; print(*(a["id"] for a in json.load(sys.stdin)))')
-[ "$(wc -w <<<"$all")" = 13 ] || fail "the list isn't complete: $all"
+[ "$(wc -w <<<"$all")" = 15 ] || fail "the list isn't complete: $all"
 bash apps.sh list
 if bash apps.sh add ../../etc 2>/dev/null; then fail "it took a made-up name"; fi
 [ $# -gt 0 ] || read -ra all_names <<<"$all"
@@ -103,6 +103,13 @@ if has adguard; then
   [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3053/control/status)" = 401 ]
   curl -sf -u "duskbox:$(field adguard password)" http://127.0.0.1:3053/control/status >/dev/null
   echo "ok   its settings need the password"
+fi
+if has cockpit; then
+  grep -q 100.64.0.0/10 /etc/systemd/system/cockpit.socket.d/duskbox.conf
+  curl -skf -m 5 -o /dev/null "https://$(hostname -I | cut -d' ' -f1):9090/" || fail "other devices can't open Cockpit"
+  bash apps.sh remove cockpit
+  if curl -sf -m 3 -o /dev/null http://127.0.0.1:9090/; then fail "Cockpit still runs"; fi
+  echo "ok   Cockpit can be turned on and off"
 fi
 if has uptimekuma; then
   bash apps.sh remove uptimekuma

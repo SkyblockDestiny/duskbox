@@ -6,6 +6,13 @@ Duskbox is young and has no numbered versions yet. The newest version is always 
 
 ### Newest
 
+- **Away from home:** turn on Tailscale from the TV and sign in with your phone
+- **Backups:** set up and brought back from the TV, and a second backup in another place
+- **Your own programs:** `own.sh` runs a bot or a scanner in its own container
+- **Drives of different sizes** as one folder, with recovery data for when one breaks: `pool.sh`
+- **Server apps:** Plex and Cockpit
+- **Choose your apps** during the setup: Jellyfin, Immich, Uptime Kuma and more, or none
+- **Updates** wait for you: the TV shows what is new, and you decide when to install it. Updating by itself is now a choice
 - **Settings** in groups, a five-day forecast, a 12 or 24-hour clock, and a page that explains the buttons
 - **Search** forgives typos and finds settings too
 - **Games:** favourites, most played, a surprise pick, and help when there are no games yet

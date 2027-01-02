@@ -146,7 +146,7 @@ function library(group='popular',at){
     const draw={adguard:ICONS.shield,immich:ICONS.picture,kavita:ICONS.book,navidrome:ICONS.note,audiobookshelf:ICONS.headphones,homeassistant:S('<path d="M4 11 12 4l8 7v9H4zM12 20v-6M12 14l3-2.500M12 16.500 9 14"/>'),
       mealie:S('<path d="M7 3v18M4 3v4.500a3 3 0 0 0 6 0V3M17 21v-7M17 14c-2 0-3-2-3-5s1.200-6 3-6 3 3 3 6-1 5-3 5z"/>'),paperless:S('<path d="M6 3h8l5 5v13H6zM14 3v5h5M9.500 13h6M9.500 17h6"/>'),
       stirlingpdf:S('<path d="M5 21h14M6.500 17l1-4L16 4.500l3 3L10.500 16z"/>'),freshrss:S('<path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14M6 18.500h.01"/>'),linkding:S('<path d="M6.500 3.500h11v17L12 16l-5.500 4.500z"/>'),
-      syncthing:S('<path d="M4.500 11a7.500 7.500 0 0 1 13-4l2 2M19.500 13a7.500 7.500 0 0 1-13 4l-2-2M19.500 4.500V9H15M4.500 19.500V15H9"/>'),uptimekuma:S('<path d="M2.500 12.500H7l3-7.500 4 14 3-6.500h4.500"/>')};
+      syncthing:S('<path d="M4.500 11a7.500 7.500 0 0 1 13-4l2 2M19.500 13a7.500 7.500 0 0 1-13 4l-2-2M19.500 4.500V9H15M4.500 19.500V15H9"/>'),uptimekuma:S('<path d="M2.500 12.500H7l3-7.500 4 14 3-6.500h4.500"/>'),plex:ICONS.play,cockpit:S('<path d="M4 18a8.500 8.500 0 1 1 16 0M12 15l4-5M4 18h16"/>')};
     out.replaceChildren(...found.map(a=>{const b=appHit(a,up),i=/^web-/.test(a.id)?ICONS[/^Music/.test(a.sub)?'note':/TV/.test(a.sub)?'antenna':'play']:a.port&&draw[a.id];if(i)b.querySelector('.pic').innerHTML=i;return b}));
     if(g=='installed')out.append(button('hit',`<span class="pic app">${ICONS.update}</span><span><b>Update all</b><small>Get the newest versions</small></span>`,async()=>{const r=await api('store',{action:'update'});
       r.error?tellView('Update apps',r.error,()=>library(g)):storeWait({id:'update',name:'Update apps'},'app','update',()=>library(g))}));
@@ -192,6 +192,7 @@ function storeItem(a,kind,up){
     if(a.user){facts.innerHTML=a.installed?`Open it on a computer or phone, at port ${a.port} of this PC’s address. Sign in as <b>${esc(a.user)}</b> with <b>${esc(a.password)}</b>, unless you changed it there.<br><br>`:'';
       facts.append(a.tip||'');return}
     if(a.installed&&a.local)facts.textContent=`Only this PC can open its settings: go to 127.0.0.1:${a.port} in the Browser app.`;
+    else if(a.id=='cockpit')facts.textContent=(a.installed?`Open it on a computer, at port ${a.port} of this PC’s address. `:'')+'You sign in with your Linux name and password. The browser warns once, because this PC made its own certificate.';
     else if(a.installed)facts.textContent=`Open it on a computer or phone, at port ${a.port} of this PC’s address. Whoever opens it first chooses its password.`;
     return}
   const by=a.installed||a.official?'':'packaged by volunteers, not by its makers';facts.textContent=by?by[0].toUpperCase()+by.slice(1)+'.':'';
@@ -311,7 +312,7 @@ const SETTINGS=[
   ['People and accounts',['people','people','Profiles','kids children pin'],['jellyfin','jellyfin','Jellyfin account','movies shows sign in'],['language','language','Language','translate english']],
   ['Controllers and phones',['devices','bluetooth','Controllers and headphones','bluetooth pair xbox keyboard mouse speaker gamepad'],['controls','pad','What the buttons do','controls help keys shortcuts'],['phone','phone','Phone remote','type pair'],
     ['alerts','phone','Phone alerts','notifications messages'],['cast','cast','Cast to this TV','airplay chromecast mirror']],
-  ['This PC',['update','update','Updates','new version'],['files','files','File sharing','network drives nas backup storage folders'],['homepage','browser','Home page','address links'],['ads','shield','Ad blocker','adblock'],
+  ['This PC',['update','update','Updates','new version'],['files','files','File sharing','network drives nas backup storage folders'],['homepage','browser','Home page','address links'],['away','antenna','Away from home','tailscale vpn remote access anywhere internet'],['ads','shield','Ad blocker','adblock'],
     ['machines','server','Virtual machines','vm proxmox'],['overlay','pad','Performance overlay','fps frame rate']]
 ];
 $('#prefs').onclick=()=>prefs();
@@ -329,6 +330,7 @@ async function prefs(at){
   add('alerts',o.alerts?'On':'Off',()=>phoneAlerts());
   const files=add('files','',()=>sharing());
   const page=add('homepage','',()=>homePage());api('homepage').then(r=>page.value_(homePageState(r)));
+  const far=add('away','',()=>awayFromHome());api('away').then(r=>far.value_(awayState(r)));
   add('controls','',()=>controls());
   add('cast','',()=>casting());
   const boxes=add('machines','',()=>machines());
@@ -438,7 +440,7 @@ async function sharing(done=()=>prefs('files')){
     el('p','say small',s.folders.map(f=>`${esc(f.name)}: ${f.free>=1000?(f.free/1000).toFixed(1)+' TB':f.free+' GB'} free`).join(' &nbsp;·&nbsp; ')),
     ...(s.drives||[]).map(d=>el('p','say small',`<b>${esc(d.name)}</b>: `+[d.closed?'can’t be opened. A drive is missing or broken':d.missing?'one of its two drives is missing':d.errors?'reporting errors':d.mirror?'mirrored on two drives':'',
       d.snapshots?`${d.snapshots} snapshots, newest ${ago(d.newest)}`:''].filter(Boolean).join(' &nbsp;·&nbsp; '))),
-    el('p','say small','<b>Backups</b>: '+(!s.backup?'off. To turn them on, open a terminal and run: bash ~/duskbox/backup.sh setup':(s.backup.ok?'every night to ':'the last one failed, to ')+esc(s.backup.to)+(s.backup.last?`, last one ${ago(s.backup.last)}`:', none finished yet'))),
+    el('p','say small','<b>Backups</b>: '+(!s.backup?'off. Turn them on under Drives and people.':(s.backup.ok?'every night to ':'the last one failed, to ')+esc(s.backup.to)+(s.backup.last?`, last one ${ago(s.backup.last)}`:', none finished yet'))),
     row(button('pill','Done',done),button('pill','Drives and people',()=>storage(()=>sharing(done))),button('pill','Get a file back',()=>recover(()=>sharing(done))))],{up:done});
 }
 
@@ -584,7 +586,7 @@ async function updates(done=()=>prefs('update')){
     else if(u.state=='failed')failed(u.message);
     else if(u.error)show('error',p(u.error),button('pill','Try again',()=>{was='';return look()}),ok('OK'));
     else if(u.available)show('new',p(`A new version is ready${u.latest?', from '+u.latest:''}.`)+(u.notes?.length?`<ul class="notes">${u.notes.slice(0,8).map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:'')+(u.current?p(`You have the one from ${u.current}.`,'small'):''),button('pill','Install',install),ok('Not now'),byItself(u));
-    else show('none',p(u.message||'Duskbox is up to date.')+(u.current?p(`This version is from ${u.current}.`,'small'):'')+p(u.auto?'New versions install by themselves while nobody uses the TV.':'Automatic updates are off.','small'),ok('OK'),byItself(u));
+    else show('none',p(u.message||'Duskbox is up to date.')+(u.current?p(`This version is from ${u.current}.`,'small'):'')+(u.last?.length?p('What the last update changed:','small')+`<ul class="notes">${u.last.slice(0,6).map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:'')+p(u.auto?'New versions install by themselves while nobody uses the TV.':'You decide when to install updates. The TV tells you when there is one.','small'),ok('OK'),byItself(u));
   };
   show('',p('Checking…'),ok('Close'));acts.append(ok('Close'));pick(acts.firstChild);look();
 }

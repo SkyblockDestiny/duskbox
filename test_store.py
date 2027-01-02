@@ -231,9 +231,15 @@ class CareTest(unittest.TestCase):
         for change, want in (({}, []), ({"ok": False, "message": "Full"}, ["backup"]), ({"last": now - 4 * 86400}, ["backup"]), ({"damaged": True}, ["backup-damaged"])):
             h = system.Health()
             with mock.patch.object(system, "backup", lambda: {**good, **change}), mock.patch.object(system, "disks", lambda: []), mock.patch.object(system, "temps", lambda: {}), \
-                    mock.patch.object(system, "restart_pending", lambda: False), mock.patch.object(system, "failing_drives", lambda d: []), mock.patch.object(system, "care", lambda: []):
+                    mock.patch.object(system, "restart_pending", lambda: False), mock.patch.object(system, "failing_drives", lambda d: []), mock.patch.object(system, "care", lambda: []), mock.patch.object(system, "offsite", lambda: None), mock.patch.object(system, "pool", lambda: None):
                 h.step(1000)
             self.assertEqual([n["id"] for n in h.notices], want)
+            with mock.patch.object(system, "offsite", lambda: {**good, **change}), mock.patch.object(system, "backup", lambda: None), mock.patch.object(system, "disks", lambda: []), mock.patch.object(system, "temps", lambda: {}), \
+                    mock.patch.object(system, "restart_pending", lambda: False), mock.patch.object(system, "failing_drives", lambda d: []), mock.patch.object(system, "care", lambda: []), \
+                    mock.patch.object(system, "pool", lambda: {"ok": good["ok"], "message": "", "last": now, **change}):
+                h = system.Health()
+                h.step(1000)
+            self.assertEqual([n["id"] for n in h.notices], [w.replace("backup", "backup-offsite") for w in want] + ["pool"] * (want == ["backup"]))
 
     def test_report_reaches_the_tv(self):
         with tempfile.TemporaryDirectory() as d:

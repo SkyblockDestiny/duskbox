@@ -339,6 +339,12 @@ def from_backup():
             yield re.sub(r"\$\{?(\w+)\}?", lambda m: "{" + {"to": "place", "src": "name", "d": "name", "missing": "names"}.get(m[1], m[1]) + "}", t)
 
 
+def from_pool():
+    """What pool.sh leaves behind for the TV"""
+    for t in re.findall(r'stop "((?:[^"\\]|\\.)+\.)"', (ROOT / "pool.sh").read_text()):
+        yield re.sub(r"\$(\w+)", lambda m: "{" + {"d": "name", "gone": "n"}.get(m[1], m[1]) + "}", t)
+
+
 def collect():
     """Every English text, in the order of the code"""
     out = {}
@@ -349,7 +355,7 @@ def collect():
                     t2 = re.sub(r"\{(what|word)\}", word, t)
                     if wanted(t2):
                         out.setdefault(same(t2), t2)
-    for t in from_backup():
+    for t in [*from_backup(), *from_pool()]:
         out.setdefault(same(t), t)
     for a in json.loads((ROOT / "apps.json").read_text()):
         for t in [a["name"]] * (a.get("action") == "store") + [a.get("sub")]:  # the names of apps stay as they are, but this one is a page of Duskbox

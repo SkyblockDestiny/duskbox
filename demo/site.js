@@ -1,7 +1,7 @@
 // The online demo: answers the page's questions from recorded.js, where the real Duskbox would ask server.py. Nothing leaves the browser.
 (()=>{
   const R=RECORDED,L=R.library,have=new Set(),real={error:'This part works on a real Duskbox. This is the online demo.'},ok={ok:true};
-  let sound={on:true,level:45,muted:false,out:0},layout=null,job={state:'idle'},scanning=false,ads='on',change={state:'idle'},update='idle',auto=true,weather=structuredClone(RECORDED.forecast),sleepEnds=0,back={state:'idle'},show='off',homepage='off';
+  let sound={on:true,level:45,muted:false,out:0},layout=null,job={state:'idle'},scanning=false,ads='on',change={state:'idle'},update='idle',auto=false,weather=structuredClone(RECORDED.forecast),sleepEnds=0,back={state:'idle'},show='off',homepage='off';
   const alerts={on:false,host:'ntfy.sh',own:false,topic:'this7-is2an-examp-le234',qr:'',problem:'',waiting:0};
   window.demoIcon=id=>L.apps[id]?.icon||'';window.demoShot=id=>L.apps[id]?.shot||'';
   const colors=['#355c9c,#6f9bd8','#7a3b8f,#b06fc4','#1f7a63,#52b896','#a34a2a,#dd8a5c','#37424f,#66788c','#8a2f4c,#cc6484'];
@@ -50,6 +50,7 @@
       case'adblock':return{state:ads};
       case'alerts':return alerts;
       case'overlay':return{now:show,late:[]};
+      case'away':return away=='on'?{state:'on',address:'100.101.102.103',name:'duskbox.example.ts.net',expires:0}:{state:'off'};
       case'homepage':return homepage=='on'?{state:'on',port:80,name:'http://duskbox.local',address:'http://192.168.1.20',qr:''}:{state:'off'};
       case'bluetooth':return{...R.bluetooth,scanning};
       case'update':return{...R.update,state:update,auto};
@@ -81,6 +82,7 @@
       case'overlay':show=act;return{now:show,late:[]};
       case'storage':change={state:'working',message:''};setTimeout(()=>change=storage(act,b),1200);return ok;
       case'homepage':homepage=act;return get(path);
+      case'away':away=act;return get(path);
       case'adblock':ads=act;return{state:ads};
       case'weather':if('f'in b){const t=n=>b.f==R.forecast.f?n:Math.round((n-32)/1.8);weather=structuredClone(R.forecast);weather.f=b.f;weather.now.temp=t(weather.now.temp);for(const d of weather.days){d.high=t(d.high);d.low=t(d.low)}}else weather={};return ok;
       case'update':if(act.startsWith('auto'))auto=act=='auto-on';else update=act=='install'?'done':'idle';return ok;
@@ -100,7 +102,7 @@
     return ok;
   }
   // The same steps as in storage.py, with its pretend drives
-  let backedUp=0,bringing=null;
+  let backedUp=0,bringing=null,away='off';
   function storage(act,b){
     const s=R.storage,used=s.found.filter(d=>d.id==b.drive||d.id==b.second),no=message=>({state:'failed',message});
     if(['add','prepare','mirror'].includes(act)){

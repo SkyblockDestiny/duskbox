@@ -270,3 +270,19 @@ no "doesn't fit" "$(bash -c 'source backup.sh; new_key')" backup-setup Films no 
 tr -d - <<<"${new^^}" | sudo "$tool" backup-setup Films no no Backup
 idle; report "ok"; bring Shared; rm -r "$folder"
 echo "ok   on a new PC, the TV opens the old backup with the key"
+
+# A second backup beside the first, on another computer
+sudo systemctl start ssh
+sudo install -d -m700 /etc/duskbox-backup-offsite; second=$(bash -c 'source backup.sh; new_key'); echo "$second" | sudo tee /etc/duskbox-backup-offsite/key >/dev/null
+sudo ssh-keygen -q -t ed25519 -N '' -f /etc/duskbox-backup-offsite/ssh_key; sudo cat /etc/duskbox-backup-offsite/ssh_key.pub | tee -a ~/.ssh/authorized_keys >/dev/null
+if printf '2\nn\n' | bash backup.sh offsite setup; then fail "both backups may go to one drive"; fi
+printf '3\nlocalhost\n%s\n\nsecond\ny\nn\nn\nn\n\n%s\n' "$USER" "$second" | bash backup.sh offsite setup
+bash backup.sh offsite now
+python3 -B -c 'import system; a, b = system.backup(), system.offsite(); print(a, b); assert a["to"] == "Films" and b["to"] == "localhost" and a["ok"] and b["ok"] and b["last"]'
+systemctl is-active duskbox-backup.timer duskbox-backup-offsite.timer
+now; report "ok and to == 'Films'"
+printf '\nShared\n1\n' | bash backup.sh offsite restore
+back=("$HOME"/Restored*); same /tmp/original/Shared "${back[0]}$HOME/Shared"; sudo rm -r "${back[0]}"
+bash backup.sh offsite off; systemctl is-active duskbox-backup.timer; report "ok"
+[ ! -e /run/duskbox/backup-offsite.json ] || fail "the second one is still on"
+echo "ok   two backups work side by side"

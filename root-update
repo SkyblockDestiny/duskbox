@@ -1,15 +1,15 @@
 #!/usr/bin/python3 -I
 """Brings Duskbox's root-owned tools up to date, after the TV interface has updated itself.
 install.sh puts it in /usr/local/sbin/duskbox-root-update, which the TV may run without a password. So it takes no instructions at all:
-it gets the newest version that passed every check on GitHub by itself, into a folder that only root can change."""
-import json, os, shutil, subprocess, sys, tempfile, urllib.request
+it gets the newest version that was sent out and passed every check on GitHub by itself, into a folder that only root can change."""
+import json, os, re, shutil, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
 
 REPO = "SkyblockDestiny/duskbox"
 SOURCE = Path("/var/lib/duskbox/source")
 BIN = Path("/usr/local/sbin")
 TOOLS = {"duskbox-apps": "apps.sh", "duskbox-adblock": "adblock.sh", "duskbox-care": "nas-care", "duskbox-storage": "nas-tool", "duskbox-vm-backup": "vm-backup.sh",
-         "duskbox-backup": "backup.sh", "../lib/duskbox/homepage.html": "homepage.html", "duskbox-homepage": "homepage.py", "duskbox-root-update": "root-update"}
+         "duskbox-backup": "backup.sh", "duskbox-pool": "pool.sh", "../lib/duskbox/homepage.html": "homepage.html", "duskbox-homepage": "homepage.py", "duskbox-root-update": "root-update"}
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LC_ALL": "C", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
 
 
@@ -39,13 +39,28 @@ def fetch(tested):
     git("checkout", "--quiet", "--force", "--detach", tested)
 
 
+def ask(what):
+    with urllib.request.urlopen(urllib.request.Request(f"https://api.github.com/repos/{REPO}/{what}", headers={"User-Agent": "Duskbox"}), timeout=30) as r:
+        return json.load(r)
+
+
+def newest():
+    """The newest version that was sent out as an update, if it passed every check. The same choice as in system.py"""
+    sent = [r for r in ask("releases?per_page=30") if re.fullmatch(r"v\d{4}\.\d\d\.\d\d(\.\d+)?", r["tag_name"]) and not r["draft"] and not r["prerelease"]]
+    if not sent:
+        sys.exit("No update was sent out yet")
+    sha = max(sent, key=lambda r: r["created_at"])["target_commitish"]
+    runs = ask(f"actions/workflows/check.yml/runs?branch=main&event=push&status=success&per_page=1&head_sha={sha}")["workflow_runs"]
+    if not re.fullmatch(r"[0-9a-f]{40}", sha) or not runs or runs[0]["head_sha"] != sha:
+        sys.exit("The newest update didn't pass every check")
+    return sha
+
+
 def main():
     if os.geteuid() or len(sys.argv) != 1:
         sys.exit(__doc__)
     os.umask(0o022)
-    url = f"https://api.github.com/repos/{REPO}/actions/workflows/check.yml/runs?branch=main&event=push&status=success&per_page=1"
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Duskbox"}), timeout=30) as r:
-        tested = json.load(r)["workflow_runs"][0]["head_sha"]
+    tested = newest()
     try:
         fetch(tested)
     except (OSError, subprocess.SubprocessError):  # a power cut can damage this copy for good, so start over with a new one
