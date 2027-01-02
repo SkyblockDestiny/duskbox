@@ -50,6 +50,7 @@
       case'adblock':return{state:ads};
       case'alerts':return alerts;
       case'overlay':return{now:show,late:[]};
+      case'programs':return{programs:Object.entries(programs).map(([id,state])=>({id,state,port:0}))};
       case'away':return away=='on'?{state:'on',address:'100.101.102.103',name:'duskbox.example.ts.net',expires:0}:{state:'off'};
       case'homepage':return homepage=='on'?{state:'on',port:80,name:'http://duskbox.local',address:'http://192.168.1.20',qr:''}:{state:'off'};
       case'bluetooth':return{...R.bluetooth,scanning};
@@ -83,6 +84,7 @@
       case'storage':change={state:'working',message:''};setTimeout(()=>change=storage(act,b),1200);return ok;
       case'homepage':homepage=act;return get(path);
       case'away':away=act;return get(path);
+      case'programs':if(act=='log')return{text:programs[b.id]=='running'?'Connected\n12 new stories':'Traceback (most recent call last):\n  File "scan.py", line 8\nKeyError: "TOKEN"'};programs[b.id]=act=='stop'?'stopped':'running';return ok;
       case'adblock':ads=act;return{state:ads};
       case'weather':if('f'in b){const t=n=>b.f==R.forecast.f?n:Math.round((n-32)/1.8);weather=structuredClone(R.forecast);weather.f=b.f;weather.now.temp=t(weather.now.temp);for(const d of weather.days){d.high=t(d.high);d.low=t(d.low)}}else weather={};return ok;
       case'update':if(act.startsWith('auto'))auto=act=='auto-on';else update=act=='install'?'done':'idle';return ok;
@@ -102,7 +104,7 @@
     return ok;
   }
   // The same steps as in storage.py, with its pretend drives
-  let backedUp=0,bringing=null,away='off';
+  let backedUp=0,bringing=null,away='off';const programs={newsbot:'running',scanner:'failing'};
   function storage(act,b){
     const s=R.storage,used=s.found.filter(d=>d.id==b.drive||d.id==b.second),no=message=>({state:'failed',message});
     if(['add','prepare','mirror'].includes(act)){

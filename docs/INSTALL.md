@@ -163,6 +163,7 @@ It shows them as one folder, `Drives/Pool`. The biggest drive holds recovery dat
 - **Know the limit:** the recovery data is updated every night at 5:00. Files you added or changed since then aren't safe yet. That suits films and photos, not files that change all day.
 - **A drive broke:** put in a new one, add it with `bash nas.sh add-drive`, then run `bash pool.sh replace OLD NEW` with their names.
 - **Many files gone at once:** the nightly update stops and the TV tells you, so a mistake can still be undone.
+- **How it's doing:** on the TV, under **Drives and people > The drive pool**.
 - **Take it apart:** `bash pool.sh off`. Every file stays on the drive it is on.
 
 Duskbox doesn't use ZFS. Its mirrors use btrfs, which also repairs damaged files and keeps snapshots, and is part of Linux itself.
@@ -231,6 +232,7 @@ bash own.sh add mybot ~/mybot
 - **Keys and passwords** go in a file called `.env` in that folder, as `NAME=value`. Others on this PC can't read it once it's added.
 - **A web page:** add `--port 8000`, with the port your program uses. It then shows on the TV's Server page. Anyone at home can open it, so give it a password if that matters.
 - **Memory:** 1 GB each, or what you choose with `--memory 2g`.
+- **On the TV:** **Settings > Your programs** shows whether each one runs and what it printed last, and can stop and start it. If one keeps crashing, the TV tells you, and your phone too if phone alerts are on.
 - **See what it prints:** `bash own.sh logs mybot`. **New version:** `bash own.sh update mybot ~/mybot`. What the program saved next to its own files stays.
 
 Everything it saves is in the nightly backup, and databases are copied in one piece. To get a message when one stops, add Uptime Kuma and let your program open an Uptime Kuma "push" address now and then.

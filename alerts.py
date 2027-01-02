@@ -13,6 +13,7 @@ KINDS = (
     (("closed-", "mirror-"), "A drive is missing or broken", "The TV shows which drive it is and what to do.", True),
     (("backup",), "The backup needs a look", "It failed, is damaged or is too old. The TV shows what to do.", False),
     (("pool",), "The drive pool needs a look", "Its recovery data is too old, or something in it is damaged. The TV shows what to do.", False),
+    (("program-",), "One of your programs keeps stopping", "The TV shows which one, and what it says.", False),
     (("disk-",), "Storage is almost full", "The TV shows which drive it is.", False),
     (("heat-",), "The PC is running very hot", "Check that the fans turn and nothing blocks the air vents.", False),
     (("jellyfin",), "Jellyfin isn't answering", "Your library may not play. If it doesn't come back soon, restart the PC.", False),
@@ -28,6 +29,8 @@ The backup needs a look|Schau bitte nach der Sicherung|Revisa la copia de seguri
 It failed, is damaged or is too old. The TV shows what to do.|Sie ist fehlgeschlagen, beschädigt oder zu alt. Der TV zeigt, was zu tun ist.|Ha fallado, está dañada o es demasiado antigua. La tele muestra qué hacer.
 The drive pool needs a look|Schau bitte nach dem Laufwerkspool|Revisa el grupo de discos
 Its recovery data is too old, or something in it is damaged. The TV shows what to do.|Die Wiederherstellungsdaten sind zu alt oder etwas ist beschädigt. Der TV zeigt, was zu tun ist.|Sus datos de recuperación son demasiado antiguos o algo está dañado. La tele muestra qué hacer.
+One of your programs keeps stopping|Eines deiner Programme stürzt immer wieder ab|Uno de tus programas se detiene una y otra vez
+The TV shows which one, and what it says.|Der TV zeigt, welches es ist und was es meldet.|La tele muestra cuál es y qué dice.
 Storage is almost full|Der Speicher ist fast voll|El almacenamiento está casi lleno
 The TV shows which drive it is.|Der TV zeigt, welches Laufwerk es ist.|La tele muestra qué unidad es.
 The PC is running very hot|Der PC wird sehr heiß|El PC está muy caliente

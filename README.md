@@ -48,7 +48,7 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 | **Home page** | One page for every phone and computer at home, with Jellyfin, your server apps and how to open the shared folders |
 | **Choose your apps** | The setup asks which ones you want: Jellyfin, Steam, Immich, Uptime Kuma and more. Add or remove them on the TV at any time |
 | **Server apps** | Immich for phone photos, Home Assistant, AdGuard Home, Paperless-ngx, Kavita, Mealie, Uptime Kuma, Cockpit and more, installed from the TV. Each in its own container, so one can't break another. Plex too, if you like it better than Jellyfin |
-| **Your own programs** | Run a bot or a scanner day and night in its own container, with its data in the backup |
+| **Your own programs** | Run a bot or a scanner day and night in its own container, with its data in the backup. The TV shows how each is doing and warns you if one keeps crashing |
 | **Phone alerts** | A failing drive, a backup that stopped or overheating reaches your phone through the free ntfy app. Off until you turn it on, and messages never contain names, files or addresses |
 | **Ad blocking** | In the browser, and for every device on your Wi-Fi |
 | **Virtual machines** | Run Windows or another Linux beside it, with a web control panel and nightly backups |
@@ -76,6 +76,10 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
   <tr>
     <td><img src="docs/screensaver.png" alt="Screensaver"><br><sub>Screensaver</sub></td>
     <td><img src="docs/settings.png" alt="Settings"><br><sub>Settings</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/programs.png" alt="Your programs"><br><sub>Your own programs, such as a bot</sub></td>
+    <td><img src="docs/away.png" alt="Away from home"><br><sub>Reach it from anywhere</sub></td>
   </tr>
 </table>
 

@@ -28,6 +28,7 @@ async function storage(up,at){
   for(const d of s.mine)add('d-'+d.name,'drive',d.name,driveState(d,s),()=>drivePage(d.name,here('d-'+d.name)));
   add('new','drive','Add a drive',s.found.length?`${s.found.length} found`:'',()=>addDrive(here('new')));
   add('backup','update','Backups',backupState(s.backup),()=>backups(here('backup')));
+  if(s.pool)add('pool','drive','The drive pool',!s.pool.ok?'Needs a look':s.pool.last?`Safe up to ${ago(s.pool.last)}`:'Not ready yet',()=>poolPage(s.pool,here('pool')));
   add('recover','files','Get a file back','Deleted or changed files',()=>recover(here('recover')));
   if(s.on)add('people','people','People',s.people.length?`family and ${s.people.length} more`:'family',()=>logins(here('people')));
   view(STORAGE,[list,row(button('pill','Done',up))],{up,first:[...list.children].find(b=>b.dataset.id==at)});
@@ -113,6 +114,11 @@ function mirrorOf(empty,up,done){
 const prepareDrives=(drives,up,done)=>chooseName(drives[1]?'Name the mirror':'Name this drive',up,name=>confirmView(`Prepare ${drives[1]?'two drives':'this drive'} as ${name}?`,
   `${drives.map(driveFull).join(' and ')} will be prepared for Duskbox${drives[1]?', as one mirror':''}. Duskbox found nothing on ${drives[1]?'them':'it'}. This can’t be undone. Check that ${drives[1]?'these are the drives':'this is the drive'} you mean.`,'Prepare',
   ()=>storageDo(name,drives[1]?{action:'mirror',name,drive:drives[0].id,second:drives[1].id}:{action:'prepare',name,drive:drives[0].id},'Preparing. This can take a minute.',`Done. It’s in Drives, as ${name}.`,done,up),up));
+
+// ---------- several drives as one ----------
+const poolPage=(p,up)=>view('The drive pool',[say('Several drives show up as one folder, Pool, in Drives. One more drive holds recovery data, so the files of any one drive can come back if it breaks.'),
+  ...(p.ok?[]:[say(p.message)]),say(p.last?`The recovery data is from ${when(p.last)}. Files you added or changed after that aren’t safe yet.`:'The recovery data is being made for the first time. Until that’s done, no file is safe yet.','small'),
+  say('To update it now, add a drive or replace a broken one, open a terminal and run: bash ~/duskbox/pool.sh','small'),row(button('pill','Back',up))],{up});
 
 // ---------- backups ----------
 const backupLate=b=>Date.now()/1e3-Math.max(b.last,b.since)>3*86400;

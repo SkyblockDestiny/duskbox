@@ -411,6 +411,9 @@ async function homePages(site) {
   const says = (re, what) => wait(async () => re.test((await now()).text), 'x', 4000).catch(() => check(false, `The home page setting never says ${re}, ${what}`));
   await settings();await open('Away from home');await says(/Nothing on your router is opened/, 'before it is on');await look('away from home, off');await go('Turn on', true);await press('Enter');await says(/It’s on/, 'once it is on');await look('away from home, on');
   await go('Turn off', true);await press('Enter');await must('Duskbox settings');
+  await settings();await open('Your programs');await look('your programs');check(/scanner\s*Keeps stopping/.test((await now()).text), 'A program that keeps stopping looks fine');
+  await open('scanner');await says(/KeyError/, 'what it printed');await look('a program that keeps stopping');await go('Start again', true);await press('Enter');await must('Your programs');await says(/scanner\s*Running/, 'after starting it again');
+  await open('newsbot');await go('Stop', true);await press('Enter');await must('Your programs');await says(/newsbot\s*Stopped/, 'after stopping it');await press('Escape');await must('Duskbox settings');
   await settings();await open('Home page');await says(/Everyone on your home network/, 'before it is on');await look('the home page, off');
   await go('Turn on', true);await press('Enter');await says(/duskbox\.local/, 'when it is on');await says(/Everyone on your home network/, 'when it is on');await look('the home page, on');
   await go('Done', true);await press('Enter');await must('Duskbox settings');check(/^Home page/.test((await now()).sel), 'Done on the home page lands somewhere else');await wait(async () => /^Home page On/.test((await now()).sel), 'x', 3000).catch(() => check(false, 'The settings do not say that the home page is on'));
@@ -643,6 +646,7 @@ async function drives(all) {
     await open('The Shared folder', 'Get this back?');await open('Get it back', 'Get files back', true);await says('being copied');await look('files that are coming back');await says('in “Restored', 15000);await press('Enter');await must('Backups')}
   await press('Escape');await must(top);check((await now()).id == 'backup', 'Back from Backups lands somewhere else');
   if (all) await troubles();
+  await open('The drive pool');await look('the drive pool');check(/aren’t safe yet/.test((await now()).text), 'The pool page does not say what is not safe yet');await press('Escape');await must(top);
   await open('Get a file back');await press('Escape');await must(top);check((await now()).id == 'recover', 'Back from getting a file back lands somewhere else');
   await open('Add a drive');await look('the new drives');
   await open('SanDisk Ultra', 'SanDisk Ultra');check(/partitions/.test((await now()).text), 'It does not say why a drive can\'t be used');check(!/Prepare/.test((await now()).text), 'A drive that is not empty can be prepared');await look('a drive that can\'t be used');await press('Escape');await must('Add a drive');
