@@ -442,9 +442,9 @@ mixes() {   # NaviBeat Mixes makes playlists every night from what each person p
 }
 nd() { curl -sf -m 60 -o /dev/null -X "$1" -H 'Content-Type: application/json' -H @<(printf 'X-ND-Authorization: Bearer %s' "$token") --data-binary @<(printf '%s' "$3") "http://127.0.0.1:4533/api/$2"; }
 get_newfoundland() {   # Duskbox's own finder for new songs, from its own project. Exactly this version, whatever happens there
-  local new="$root/newfoundland/newfoundland.new" at="$root/newfoundland/newfoundland.py" sum=89605df7cd0183f5376a854423c3ab13af0a2e21c38595abe7511fc1c4b6b00f
+  local new="$root/newfoundland/newfoundland.new" at="$root/newfoundland/newfoundland.py" sum=fc3363dfb1666f34ada60fcb0d649754190653cead93213f72257d0c0220b213
   if echo "$sum  $at" | sha256sum -c --status 2>/dev/null; then return 0; fi
-  curl -fsSL --retry 4 -m 120 -o "$new" https://raw.githubusercontent.com/SkyblockDestiny/newfoundland/c5b4435cc48418bb3272243ec635b0d922dcab09/newfoundland.py &&
+  curl -fsSL --retry 4 -m 120 -o "$new" https://raw.githubusercontent.com/SkyblockDestiny/newfoundland/754d287f8730db3528fa42c7159190dbb44c5b15/newfoundland.py &&
     echo "$sum  $new" | sha256sum -c --quiet && chmod 644 "$new" && mv "$new" "$at"
 }
 mealie_token() { printf 'username=%s&password=%s' "$1" "$2" | curl -sf -m 20 --data-binary @- http://127.0.0.1:9925/api/auth/token | grep -oP '"access_token": ?"\K[^"]+'; }
