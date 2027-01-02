@@ -1,0 +1,19 @@
+# Sends what is on main to every Duskbox as an update: Actions > Send an update > Run workflow.
+# TVs then say that there is one, and show what CHANGELOG.md says is new. Nobody gets it without choosing to, unless they turned on automatic updates.
+name: Send an update
+on: workflow_dispatch
+permissions:
+  contents: write   # to put it on the releases page, which is where each Duskbox looks
+  actions: read
+concurrency: send-update
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: bash tools/send-update.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
