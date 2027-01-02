@@ -23,7 +23,6 @@ signin() {   # APP USER PASSWORD
       curl -sf -m 20 -c "$jar" -o /dev/null http://127.0.0.1:9091/login/
       code=$(curl -s -m 20 -b "$jar" -o /dev/null -w '%{http_code}' -d "username=$2&password=$3&csrfmiddlewaretoken=$(awk '$6 ~ /csrftoken$/ {print $7}' "$jar")" http://127.0.0.1:9091/login/)
       [ "$code" = 302 ] ;;
-    audiomuse) json_login 8095/auth user "$2" "$3" ;;
     qbittorrent)
       local jar; jar=$(mktemp)
       curl -s -m 20 -c "$jar" -o /dev/null -d "username=$2&password=$3" http://127.0.0.1:8088/api/v2/auth/login
@@ -48,13 +47,6 @@ extra() {   # APP USER PASSWORD
       # The accounts must still be there after removing it and adding it again
       bash apps.sh remove immich; bash apps.sh add immich
       signs_in "$@" || fail "Immich forgot its account" ;;
-    audiomuse)
-      if curl -sf -m 10 -o /dev/null http://127.0.0.1:8095/api/cron; then fail "AudioMuse-AI answers anyone"; fi
-      if post 8095/api/setup '{"AUTH_ENABLED": "false"}' >/dev/null; then fail "a visitor could take over AudioMuse-AI"; fi
-      ask audiomuse 8095/api/cron | python3 -c 'import json, sys; on = {a["task_type"] for a in json.load(sys.stdin) if a["enabled"]}; print("    ", on); assert on == {"analysis", "clustering", "sonic_fingerprint"}' || fail "it makes no playlists"
-      token=$(json_login 4533/auth/login username duskbox "$(field navidrome password)" | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
-      curl -sf -m 20 -H "X-ND-Authorization: Bearer $token" http://127.0.0.1:4533/api/plugin/audiomuseai | python3 -c 'import json, sys; d = json.load(sys.stdin); print("    ", d["enabled"], d.get("lastError")); assert d["enabled"] and not d.get("lastError")' || fail "Navidrome doesn't use it"
-      sudo docker logs --tail 5 navidrome-navidrome-1 ;;
     qbittorrent)
       signin "$@" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(d["save_path"], d["upnp"], d["max_ratio"]); assert d["save_path"].rstrip("/") == "/media/Downloads" and not d["upnp"] and d["max_ratio"] == 1' ;;
     ombi)
@@ -63,13 +55,32 @@ extra() {   # APP USER PASSWORD
     navidrome)
       if post 4533/auth/createAdmin '{"username": "someone", "password": "someone1"}' >/dev/null; then fail "a visitor could take over Navidrome"; fi
       mkdir -p "$HOME/Media/Music/Album"
-      python3 -c 'import sys, wave; w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(bytes(160000)); w.close()' "$HOME/Media/Music/Album/Quiet song.wav"
+      python3 - "$HOME/Media/Music/Album" <<'S'
+import struct, sys
+part = lambda name, data: name + struct.pack("<I", len(data)) + data + b"\0" * (len(data) % 2)
+for n in range(12):
+    tags = b"INFO" + part(b"INAM", b"Quiet song %d\0" % n) + part(b"IART", b"Artist %d\0" % n) + part(b"IPRD", b"Album %d\0" % n) + part(b"IGNR", b"Rock\0")
+    data = b"WAVE" + part(b"fmt ", struct.pack("<HHIIHH", 1, 1, 8000, 16000, 2, 16)) + part(b"LIST", tags) + part(b"data", bytes(16000 * (20 + n)))
+    open(f"{sys.argv[1]}/Quiet song {n}.wav", "wb").write(part(b"RIFF", data))
+S
       for _ in $(seq 30); do
         token=$(curl -sf -m 20 "http://127.0.0.1:4533/rest/search3?u=$2&p=$3&v=1.16.1&c=check&f=json&query=Quiet" || true)
         [[ "$token" != *"Quiet song"* ]] || break
         sleep 2
       done
-      [[ "$token" == *"Quiet song"* ]] || fail "Navidrome doesn't find a new song: $token" ;;
+      [[ "$token" == *"Quiet song"* ]] || fail "Navidrome doesn't find a new song: $token"
+      token=$(signin "$@" | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
+      plugin() { curl -sf -m 20 -X "$1" -H 'Content-Type: application/json' -H "X-ND-Authorization: Bearer $token" -d "$2" http://127.0.0.1:4533/api/plugin/navibeat-mixes; }
+      plugin GET '' | python3 -c 'import json, sys; d = json.load(sys.stdin); assert d["enabled"] and not d.get("lastError"), d' || fail "the playlists are off"
+      # They are made at night, or right after it is turned on. The songs came later than that here
+      plugin PUT '{"enabled": false}' >/dev/null; plugin PUT '{"enabled": true}' >/dev/null
+      for _ in $(seq 60); do
+        made=$(curl -sf -m 20 "http://127.0.0.1:4533/rest/getPlaylists?u=$2&p=$3&v=1.16.1&c=check&f=json" | python3 -c 'import json, sys; print(*(p["name"] + ":" + str(p["songCount"]) for p in json.load(sys.stdin)["subsonic-response"]["playlists"].get("playlist", [])), sep=", ")')
+        [[ "$made" != *"New Music:12"* ]] || break
+        sleep 2
+      done
+      echo "     Playlists: $made"
+      [[ "$made" == *"New Music:12"* ]] || { sudo docker logs --tail 40 navidrome-navidrome-1; fail "no playlist was made"; } ;;
     mealie) if signin mealie changeme@example.com MyPassword >/dev/null; then fail "Mealie's public password still works"; fi ;;
     kavita)
       if json_login 5050/api/Account/register username someone someone1 >/dev/null; then fail "a visitor could take over Kavita"; fi
@@ -83,7 +94,7 @@ extra() {   # APP USER PASSWORD
 }
 
 all=$(bash apps.sh json | python3 -c 'import json, sys; print(*(a["id"] for a in json.load(sys.stdin)))')
-[ "$(wc -w <<<"$all")" = 23 ] || fail "the list isn't complete: $all"
+[ "$(wc -w <<<"$all")" = 22 ] || fail "the list isn't complete: $all"
 bash apps.sh list
 if bash apps.sh add ../../etc 2>/dev/null; then fail "it took a made-up name"; fi
 [ $# -gt 0 ] || read -ra all_names <<<"$all"
@@ -159,7 +170,7 @@ sources() {   # only the one that everyone may use
   # These need its website, so they only tell
   echo "     It finds $(ask prowlarr '9696/api/v1/search?query=night+of+the+living+dead&type=search' | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))' || echo no) results for an old film"
 }
-ask() { local key; key=$(sudo sed -n 's/^KEY=//p' "/srv/duskbox/$1/.env"); curl -sf -m 20 -H "X-Api-Key: $key" -H "Authorization: Bearer $key" "http://127.0.0.1:$2"; }
+ask() { curl -sf -m 20 -H "X-Api-Key: $(sudo sed -n 's/^KEY=//p' "/srv/duskbox/$1/.env")" "http://127.0.0.1:$2"; }
 if has radarr && has sonarr && has prowlarr; then
   for name in qbittorrent prowlarr radarr sonarr; do bash apps.sh add "$name"; done
   for name in prowlarr radarr sonarr; do signs_in "$name" duskbox "$(field "$name" password)" || fail "$name forgot its account"; done
