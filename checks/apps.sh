@@ -12,6 +12,7 @@ json_login() { post "$1" "{\"$2\": \"$3\", \"password\": \"$4\"}"; }
 signin() {   # APP USER PASSWORD
   case "$1" in
     immich) json_login 2283/api/auth/login email "$2" "$3" ;;
+    navidrome) json_login 4533/auth/login username "$2" "$3" ;;
     kavita) json_login 5050/api/Account/login username "$2" "$3" ;;
     stirlingpdf) json_login 8085/api/v1/auth/login username "$2" "$3" ;;
     paperless) curl -sf -m 20 -d "username=$2&password=$3" http://127.0.0.1:8010/api/token/ ;;
@@ -41,6 +42,16 @@ extra() {   # APP USER PASSWORD
       # The accounts must still be there after removing it and adding it again
       bash apps.sh remove immich; bash apps.sh add immich
       signs_in "$@" || fail "Immich forgot its account" ;;
+    navidrome)
+      if post 4533/auth/createAdmin '{"username": "someone", "password": "someone1"}' >/dev/null; then fail "a visitor could take over Navidrome"; fi
+      mkdir -p "$HOME/Media/Music/Album"
+      python3 -c 'import sys, wave; w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(bytes(160000)); w.close()' "$HOME/Media/Music/Album/Quiet song.wav"
+      for _ in $(seq 30); do
+        token=$(curl -sf -m 20 "http://127.0.0.1:4533/rest/search3?u=$2&p=$3&v=1.16.1&c=check&f=json&query=Quiet" || true)
+        [[ "$token" != *"Quiet song"* ]] || break
+        sleep 2
+      done
+      [[ "$token" == *"Quiet song"* ]] || fail "Navidrome doesn't find a new song: $token" ;;
     mealie) if signin mealie changeme@example.com MyPassword >/dev/null; then fail "Mealie's public password still works"; fi ;;
     kavita)
       if json_login 5050/api/Account/register username someone someone1 >/dev/null; then fail "a visitor could take over Kavita"; fi
