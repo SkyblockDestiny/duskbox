@@ -20,7 +20,7 @@ jobs:
     container: debian:13
     timeout-minutes: 15
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg
       - uses: actions/checkout@v5
       - name: Resolve every package without installing it
         shell: bash
@@ -30,7 +30,8 @@ jobs:
           SIMULATE=1
           sudo() { case "$1" in flatpak|docker) echo "skipped: $*" ;; *) env "$@" ;; esac; }
           lspci() { echo "VGA compatible controller: NVIDIA"; }
-          install_base; install_nvidia; install_apps; install_server; install_remote
+          install_base; install_nvidia; install_apps; install_server; install_remote; install_claude
+          if [ ! -f /etc/apt/sources.list.d/claude-code.list ]; then echo "Claude did not resolve"; exit 1; fi
 
   extension:
     name: Controller extension in Chrome
