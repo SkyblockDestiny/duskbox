@@ -62,9 +62,10 @@ You now see only text. That's how it should look.
    | Question | What it means | Suggested |
    |---|---|---|
    | Shared folders | Phones and computers at home can open and save files on this PC. You choose a password | Yes |
-   | Films and shows | You choose a password for Jellyfin, which plays your own films | A different password |
+   | Films and shows | Jellyfin plays your own films on the TV and every other device. You choose a password for it | Yes, with a different password |
    | Steam | For PC games. Steam shows its maker's agreement when you make an account | Yes |
    | Virtual machines | Runs other systems, such as Windows, in a window. Most people don't need it | No |
+   | More apps for your home | A list to pick from, such as Immich for phone photos, Uptime Kuma, Plex or Cockpit. Type the numbers you want | None |
 
 4. Check the list of your choices and press **Enter**. Nothing is changed before this. Then type the password you sign in with once more.
 5. Wait. It shows which step it's at, and a counter that keeps moving. The downloads are big, so on a slow connection this can take more than an hour.
@@ -149,6 +150,23 @@ Or from a computer:
 
 Mirrors and snapshots don't help against fire, theft or a power surge. For that, make backups.
 
+### One big folder from several drives
+
+Two drives of the same size? Use a mirror, above: it is simpler and always up to date. For three or more drives of **different sizes**:
+
+```bash
+bash pool.sh setup
+```
+
+It shows them as one folder, `Drives/Pool`. The biggest drive holds recovery data instead of files, so if any one drive breaks, its files come back.
+
+- **Know the limit:** the recovery data is updated every night at 5:00. Files you added or changed since then aren't safe yet. That suits films and photos, not files that change all day.
+- **A drive broke:** put in a new one, add it with `bash nas.sh add-drive`, then run `bash pool.sh replace OLD NEW` with their names.
+- **Many files gone at once:** the nightly update stops and the TV tells you, so a mistake can still be undone.
+- **Take it apart:** `bash pool.sh off`. Every file stays on the drive it is on.
+
+Duskbox doesn't use ZFS. Its mirrors use btrfs, which also repairs damaged files and keeps snapshots, and is part of Linux itself.
+
 ### Back up your files
 
 **On the TV:** add an empty second drive under **Settings > File sharing > Drives and people > Add a drive**, then choose **Backups > Set up backups** on the same page. **Get files back** is there too: pick a day and what you want, and it arrives in a new folder in your home folder.
@@ -166,6 +184,7 @@ It asks where the copies go and what to include, then shows a **key**, like the 
 - **Game saves:** those from Steam, Epic Games and RetroArch are included unless you say no; the games themselves never are. Games that save in their own install folder, and Linux games that save elsewhere, are not covered. If you set up backups before this was added, game saves are now included too. To leave them out, run `bash backup.sh setup` again.
 - **See how it's going:** `bash backup.sh status`, or the same page on the TV
 - **Stop:** `bash backup.sh off`. The backups you have stay.
+- **A second place, such as away from home:** `bash backup.sh offsite setup`. It runs beside the first backup, with its own key, every night at 3:30. All the commands work with `offsite` in front. The other computer has to be a Linux PC, a NAS or a Mac that is on at night and allows SSH. If it isn't at your home, put [Tailscale](https://tailscale.com/download) on both and give its Tailscale address.
 - **On a new PC:** install Duskbox, add the backup drive, set up backups again on the TV or with `bash backup.sh setup`, choose that drive and type your key. Then get your files back.
 - **If the TV says to run the installer again:** your Duskbox is from before this was added. Run `bash ~/duskbox/install.sh` once.
 
@@ -192,10 +211,29 @@ In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add 
 | `audiobookshelf` | Audiobooks and podcasts |
 | `syncthing` | Keeps folders the same on your devices |
 | `uptimekuma` | Tells you when a website or device is down |
+| `plex` | Plays your films and shows with the Plex app. Jellyfin already does this without an account, so you only need it if you like Plex better |
+| `cockpit` | Manages this PC from a browser: drives, logs, programs and a terminal |
 
 Control panel > Server on the TV shows whether they're running.
 
 Look at your photos in Media > Phone photos, but don't move, rename or delete them there: Immich loses track of them. Delete them in Immich instead. Paperless removes files from its inbox once it has taken them in. Kavita wants a folder for each book or series. Removing an app keeps its data and password.
+
+### Run your own programs
+
+For a bot, a scanner or anything else that should run day and night. Each gets its own container, so if one crashes or uses too much memory, the others carry on:
+
+```bash
+bash own.sh add mybot ~/mybot
+```
+
+- **Python:** a folder with your `.py` files, and a `requirements.txt` if it needs packages. Is there more than one file? Say which one starts it: `--run "python scan.py"`.
+- **Node, a Dockerfile or a compose.yaml** work too.
+- **Keys and passwords** go in a file called `.env` in that folder, as `NAME=value`. Others on this PC can't read it once it's added.
+- **A web page:** add `--port 8000`, with the port your program uses. It then shows on the TV's Server page. Anyone at home can open it, so give it a password if that matters.
+- **Memory:** 1 GB each, or what you choose with `--memory 2g`.
+- **See what it prints:** `bash own.sh logs mybot`. **New version:** `bash own.sh update mybot ~/mybot`. What the program saved next to its own files stays.
+
+Everything it saves is in the nightly backup, and databases are copied in one piece. To get a message when one stops, add Uptime Kuma and let your program open an Uptime Kuma "push" address now and then.
 
 ### Block ads on your whole network
 
@@ -284,7 +322,8 @@ Not included from Proxmox: clusters of several PCs, moving running machines betw
 
 ## 7. Reach it from elsewhere
 
-- **Anywhere:** run `sudo tailscale up`, sign in, and install [Tailscale](https://tailscale.com/download) on your other devices. Don't open ports on your router.
+- **Anywhere:** on the TV, choose **Settings > Away from home > Turn on**, scan the code with your phone and sign in. Then install [Tailscale](https://tailscale.com/download) on your other devices and sign in with the same account. Don't open ports on your router. Tailscale asks you to sign in again after about 6 months, unless you turn off key expiry for this PC at login.tailscale.com. In a terminal, `sudo tailscale up` does the same.
+- **Manage the PC from a browser:** install Cockpit under **Get apps > For the server**, then open `https://<pc address>:9090`.
 - **Terminal:** `ssh you@<pc address>`
 - **Full desktop and games:** open `https://localhost:47990` in the PC's browser, create a Sunshine login, then pair the [Moonlight](https://moonlight-stream.org) app on the other device.
 
@@ -315,7 +354,9 @@ Leave the TV on while streaming. Sunshine shows what the PC sends to its screen,
 
 ## Updating
 
-Duskbox updates itself. Every 15 minutes it looks for a new version that passed all its tests, and installs it once the screensaver is on and no app is open. If the new version doesn't start, the old one comes back. To turn this off, or to update right away, open the control panel, then Settings > Updates.
+When there is a new version, the TV says so. Open the control panel, then **Settings > Updates** to read what's new and install it, whenever it suits you. Nothing is installed or restarted without you. Only versions that passed every test are offered, and if the new one doesn't start, the old one comes back.
+
+To let it update by itself, choose **Turn on automatic updates** there. It then waits until the screensaver is on and no app is open.
 
 By hand, in the duskbox folder:
 
