@@ -18,7 +18,10 @@ about() {   # sets title, port and what; for apps that need them, user (Duskbox 
   case "$1" in
     adguard) title="AdGuard Home" port=3053 what="blocks ads on every device on your Wi-Fi" ;;
     homeassistant) title="Home Assistant" port=8123 what="controls lights, plugs, sensors and other smart home things" ;;
-    navidrome) title="Navidrome" port=4533 what="streams the music in your Media folder to your phone" ;;
+    navidrome) title="Navidrome" port=4533 what="your own music, on the TV and your phone"
+      # Those from before Duskbox made the account have one that their owner chose
+      if [ ! -d "$root/navidrome/data" ] || [ -f "$root/navidrome/password" ]; then user=duskbox; fi
+      tip="Put your songs in Media > Music, with a folder for each album. It gets a tile under More apps, where you sign in once. On your phone, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it this address, name and password." ;;
     audiobookshelf) title="Audiobookshelf" port=13378 what="audiobooks and podcasts, remembering where you were" ;;
     immich) title="Immich" port=2283 what="backs up the photos on your phones" user=duskbox@home.local
       tip="Get the Immich app on your phone and give it this address. Photos are kept in Media > Phone photos: look, but don’t move or delete them there. Uses about 1 GB of memory. Finding people and things in photos is off, to leave room for games." ;;
@@ -77,7 +80,8 @@ services:
   navidrome:
     image: deluan/navidrome:latest
     user: "$me"
-    ports: ["4533:4533"]
+    ports: ["\${LISTEN}:4533:4533"]
+    environment: {TZ: "$(zone)", ND_ENABLEINSIGHTSCOLLECTOR: "false"}   # it would tell its makers how it is used
     volumes: ["./data:/data", "$home/Media/Music:/music:ro"]
     restart: unless-stopped
 S
@@ -352,6 +356,11 @@ claim_immich() {
   send POST 2283/api/auth/admin-sign-up "{\"email\": \"$user\", \"password\": \"$1\", \"name\": \"Duskbox\"}" >/dev/null || true
   send POST 2283/api/auth/login "{\"email\": \"$user\", \"password\": \"$1\"}" >/dev/null
 }
+claim_navidrome() {
+  local me="{\"username\": \"$user\", \"password\": \"$1\"}"
+  send POST 4533/auth/createAdmin "$me" >/dev/null || true
+  send POST 4533/auth/login "$me" >/dev/null
+}
 mealie_token() { printf 'username=%s&password=%s' "$1" "$2" | curl -sf -m 20 --data-binary @- http://127.0.0.1:9925/api/auth/token | grep -oP '"access_token": ?"\K[^"]+'; }
 claim_mealie() {   # it always starts with this same public password
   local token
@@ -473,7 +482,7 @@ add() {
     [ "$try" -lt 3 ] || die "$title couldn't be downloaded or started. Check the internet connection and try again."
     sleep 10
   done
-  case "$1" in adguard) lock_adguard ;; immich|mealie|kavita|radarr|sonarr|prowlarr) claim "$1" ;; esac
+  case "$1" in adguard) lock_adguard ;; immich|mealie|kavita|radarr|sonarr|prowlarr) claim "$1" ;; navidrome) [ -z "$user" ] || claim "$1" ;; esac
   printf '{"name": "%s", "port": %s}\n' "$title" "$port" > "$dir/duskbox.json"   # lets the TV's Server page show it
   case "$1" in radarr|sonarr|prowlarr) connect_films ;; esac
   echo

@@ -78,6 +78,26 @@ class StoreTest(unittest.TestCase):
         self.s.act("install", "server", "navidrome")
         self.assertEqual(self.ran, [("sudo", "-n", store.TOOL, "add", "navidrome")])
 
+    def test_server_app_with_a_tile(self):
+        self.s.server_apps = lambda: [{"id": "navidrome", "name": "Navidrome"}, {"id": "mealie", "name": "Mealie"}]
+        self.settings["layout"] = {"hidden": ["navidrome", "youtube"]}
+        for app in "navidrome", "mealie":
+            self.s.act("install", "server", app)
+        self.assertEqual(list(self.hub.apps), ["youtube", "navidrome"])
+        self.assertEqual(self.settings["layout"]["hidden"], ["youtube"])
+        served = Path(self.dir.name) / "served"
+        (served / "navidrome").mkdir(parents=True)
+        with mock.patch.object(store, "SERVED", served):
+            self.assertNotIn("navidrome", store.Store(Hub(), self.settings).hub.apps)  # its data is there, but it was removed
+            (served / "navidrome" / "duskbox.json").write_text("{}")
+            self.assertIn("navidrome", store.Store(Hub(), self.settings).hub.apps)  # also when it was added in the setup or a terminal
+        self.works = False
+        self.s.act("remove", "server", "navidrome")
+        self.assertIn("navidrome", self.hub.apps)
+        self.works = True
+        self.s.act("remove", "server", "navidrome")
+        self.assertEqual(list(self.hub.apps), ["youtube"])
+
     def test_library(self):
         self.hits = [{**HIT, "icon": store.PICTURES + "a.png"}, {**HIT, "app_id": "com.valvesoftware.Steam"}]
         self.assertEqual([a["id"] for a in self.s.look(group="games")], ["org.videolan.VLC"])  # Steam is already here

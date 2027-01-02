@@ -1,6 +1,7 @@
 """Installing apps from the TV: desktop apps from Flathub for this user only, and server apps through apps.sh's fixed list."""
 import hashlib, html, json, os, re, socket, subprocess, threading, time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from system import DATA, log
 
@@ -87,6 +88,12 @@ def tile_id(app_id):
     return app_id if app_id in SITES else "flat-" + app_id
 
 
+# Server apps that also get a tile, because the TV itself is a good place for them
+SERVED = Path("/srv/duskbox")
+TILES = {"navidrome": {"id": "navidrome", "name": "Navidrome", "sub": "Your own music", "more": True, "icon": "note", "bg": "linear-gradient(135deg,#1d4fa8,#7a3fb5)",
+                       "url": "http://127.0.0.1:4533/", "pad": "web", "background": True}}
+
+
 def tile(app_id, name, sub):
     n = hashlib.sha256(app_id.encode()).digest()[0]
     if app_id in SITES:
@@ -101,6 +108,9 @@ class Store:
         self.job = None  # {"id", "name", "action", "state": "working" | "done" | "failed", "message"}
         self.known, self.kept = {i: {**a, "official": True, "icon": ""} for i, a in SITES.items()}, {}  # what was listed; answers worth keeping for a while
         self.shots, self.pictures, self.said = {}, {}, ""
+        for app_id, a in TILES.items():
+            if app_id in (settings.get("demo_server") or ()) if hub.demo else (SERVED / app_id / "duskbox.json").exists():
+                hub.apps[app_id] = a
         for app_id, a in (settings.get("installed") or {}).items():
             if app_id in SITES or not app_id.startswith("web-"):  # a site that has left the list has no address any more
                 hub.apps[tile_id(app_id)] = tile(app_id, a["name"], a["sub"])
@@ -209,13 +219,14 @@ class Store:
     def server_apps(self):
         if self.hub.demo:
             up = self.settings.get("demo_server") or ["homeassistant"]
-            users = {"immich": "duskbox@home.local", "mealie": "admin", **dict.fromkeys(("paperless", "kavita", "stirlingpdf", "freshrss", "linkding", "radarr", "sonarr", "prowlarr"), "duskbox")}
+            users = {"immich": "duskbox@home.local", "mealie": "admin", **dict.fromkeys(("paperless", "kavita", "stirlingpdf", "freshrss", "linkding", "radarr", "sonarr", "prowlarr", "navidrome"), "duskbox")}
             tips = {"immich": "Get the Immich app on your phone and give it this address. Photos are kept in Media > Phone photos: look, but don’t move or delete them there. "
                               "Uses about 1 GB of memory. Finding people and things in photos is off, to leave room for games.",
                     "paperless": "Files you put in Shared > Paperless inbox are taken in and leave that folder. Uses about 1 GB of memory.",
                     "mealie": "Give it a web address, and it saves the recipe on that page.",
                     "kavita": "Put books in Media > Books and comics in Media > Comics, with a folder for each book or series.",
                     "stirlingpdf": "Uses 1 to 3 GB of memory, so remove it if games need the room.",
+                    "navidrome": "Put your songs in Media > Music, with a folder for each album. It gets a tile under More apps, where you sign in once. On your phone, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it this address, name and password.",
                     "radarr": "Approved films arrive in Media > Movies. It comes without download sources or a download program: add your own, and only for films you’re allowed to download.",
                     "sonarr": "Approved shows arrive in Media > Shows. It comes without download sources or a download program: add your own, and only for shows you’re allowed to download.",
                     "prowlarr": "It is empty at first. Add only sources you’re allowed to download from, and it passes them on to Radarr and Sonarr. Duskbox connects those by itself."}
@@ -224,7 +235,7 @@ class Store:
                 ("adguard", "AdGuard Home", "Blocks ads on every device on your Wi-Fi", 3053), ("immich", "Immich", "Backs up the photos on your phones", 2283),
                 ("homeassistant", "Home Assistant", "Controls smart home things", 8123), ("paperless", "Paperless-ngx", "Scans and letters you can search", 8010),
                 ("mealie", "Mealie", "Recipes, meal plans and shopping lists", 9925), ("kavita", "Kavita", "Reads books and comics on any device", 5050),
-                ("navidrome", "Navidrome", "Streams your own music", 4533), ("audiobookshelf", "Audiobookshelf", "Audiobooks and podcasts", 13378),
+                ("navidrome", "Navidrome", "Your own music, on the TV and your phone", 4533), ("audiobookshelf", "Audiobookshelf", "Audiobooks and podcasts", 13378),
                 ("stirlingpdf", "Stirling PDF", "Merges, splits, signs and converts PDFs", 8085), ("freshrss", "FreshRSS", "News from the sites you choose", 8086),
                 ("linkding", "linkding", "Keeps your bookmarks in one place", 9091), ("syncthing", "Syncthing", "Keeps folders the same on your devices", 8384),
                 ("uptimekuma", "Uptime Kuma", "Tells you when a website is down", 3001),
@@ -336,6 +347,12 @@ class Store:
             if self.hub.demo:
                 up = set(self.settings.get("demo_server") or ["homeassistant"])
                 self.settings.set("demo_server", sorted(up | {job["id"]} if add else up - {job["id"]}) or ["none"])
+            if job["id"] in TILES:
+                if add:
+                    self.unhide(job["id"])
+                apps = {i: a for i, a in self.hub.apps.items() if i != job["id"]}
+                with self.hub.lock:
+                    self.hub.apps = {**apps, job["id"]: TILES[job["id"]]} if add else apps
             return
         installed = dict(self.settings.get("installed") or {})
         apps = dict(self.hub.apps)  # a new dict, because others may be going through the old one
