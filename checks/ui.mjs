@@ -691,7 +691,7 @@ const toMenu = async () => {for (let i = 0; i < 6 && (await now()).id.includes('
 async function games(all) {
   const names = () => ask(() => [...document.querySelectorAll('.covers .cover')].map(b => b.textContent.trim()));
   await goHome();await open('More apps');await open('All games');await inGrid();await look('all games');
-  const list = await names();check(list.length == 30 && list[0] == 'Lanterns of Marrow Bay', `All games starts with ${list.length} games and ${list[0]}`);
+  const list = await names();check(list.length == 33 && list[0] == 'Lanterns of Marrow Bay', `All games starts with ${list.length} games and ${list[0]}`);
   await go(12);await look('all games, further down');
   check(await ask(() => {const [game, name, hints] = [T.sel || document.querySelector('.cover.sel'), document.querySelector('.told'), document.querySelector('#hints')].map(e => e.getBoundingClientRect());return game.bottom <= name.top + 8 && name.bottom <= hints.top + 1}), 'The selected game or its name is hidden by what is below it');
   const {sel} = await now();await press('e');await must(sel);await look('the details of a game');await press('Escape');await must('All games');check((await now()).id.includes('/'), 'Back from the details should return to the game');
@@ -734,7 +734,7 @@ async function manyGames() {
   await open('More apps');await open('All games');await inGrid();await look('500 games');
   const count = () => ask(() => [document.querySelectorAll('.covers .cover').length, document.querySelectorAll('.covers img').length, document.querySelectorAll('.covers .done').length]);
   await wait(async () => (await count())[2] > 11, 'x').catch(() => {}); // the pictures only start loading once the page has been drawn
-  let [games, pics, done] = await count();check(games == 530, `${games} games instead of 530`);check(done > 11 && pics < 90 && covers < 90, `${pics} pictures are loaded at once, and ${covers} were asked for`);
+  let [games, pics, done] = await count();check(games == 533, `${games} games instead of 533`);check(done > 11 && pics < 90 && covers < 90, `${pics} pictures are loaded at once, and ${covers} were asked for`);
   const slow = await ask(async () => { // the time that one press takes, with everything it draws
     const took = [];for (let i = 0; i < 40; i++) {const t = performance.now();move(0, 1);document.body.offsetHeight;took.push(performance.now() - t);await new Promise(r => setTimeout(r, 30))}
     return took.sort((a, b) => a - b)[36];

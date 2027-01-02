@@ -46,13 +46,14 @@ put() { mkdir -p "$(dirname "$1")"; echo "$2" > "$1"; }
 put "$steam/userdata/7/220/remote/one.sav" one; put "$steam/steamapps/compatdata/220/$pfx/Saved Games/two.sav" two; put "$steam/steamapps/compatdata/220/$pfx/AppData/Local/Game/three.sav" three
 put "$epic/0a1b/$pfx/Documents/four.sav" four; put "$retro/saves/five.srm" five; put "$retro/states/six.state" six
 put "$steam/steamapps/common/Big/big.pak" big; put "$steam/steamapps/compatdata/220/pfx/drive_c/Program Files/big.exe" big; put "$steam/steamapps/compatdata/220/$pfx/AppData/Local/Temp/big.tmp" big; put "$HOME/roms/big.bin" big
+win="$HOME/.local/share/duskbox-windows/drive_c"; put "$win/users/steamuser/Documents/My Games/seven.sav" seven; put "$win/Program Files/big.exe" big; put "$HOME/Shared/Windows games/Big/big.exe" big
 ln -s / "$steam/steamapps/compatdata/220/$pfx/Documents"; ln -s /etc "$steam/steamapps/compatdata/220/$pfx/Saved Games/link"   # Windows games get such links
 saves() {   # folder where everything came back
   local n=0 f
-  for f in "$steam/userdata/7/220/remote/one.sav" "$steam/steamapps/compatdata/220/$pfx/Saved Games/two.sav" "$steam/steamapps/compatdata/220/$pfx/AppData/Local/Game/three.sav" "$epic/0a1b/$pfx/Documents/four.sav" "$retro/saves/five.srm" "$retro/states/six.state"; do
+  for f in "$steam/userdata/7/220/remote/one.sav" "$steam/steamapps/compatdata/220/$pfx/Saved Games/two.sav" "$steam/steamapps/compatdata/220/$pfx/AppData/Local/Game/three.sav" "$epic/0a1b/$pfx/Documents/four.sav" "$retro/saves/five.srm" "$retro/states/six.state" "$win/users/steamuser/Documents/My Games/seven.sav"; do
     cmp "$f" "$1$f" || fail "a game save is missing: $f"; n=$((n + 1))
   done
-  [ "$n" -eq 6 ]; [ -L "$1$steam/steamapps/compatdata/220/$pfx/Saved Games/link" ] || fail "a link was followed"
+  [ "$n" -eq 7 ]; [ -L "$1$steam/steamapps/compatdata/220/$pfx/Saved Games/link" ] || fail "a link was followed"
   [ ! -e "$1$steam/steamapps/compatdata/220/$pfx/Documents" ] || fail "a link in place of a folder was followed"
   if sudo find "$1" -name 'big.*' | grep .; then fail "a whole game was backed up"; fi
 }
