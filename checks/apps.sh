@@ -143,11 +143,13 @@ if has seerr; then
   sudo docker rm -f stand-in >/dev/null
   echo "ok   Seerr reaches Jellyfin"
 fi
-sources() {   # only the one that everyone may use. If its website is down, that isn't a mistake here
-  local got; got=$(ask prowlarr 9696/api/v1/indexer | python3 -c 'import json, sys; print(*(a["definitionName"] for a in json.load(sys.stdin)))')
-  echo "     Prowlarr's sources: ${got:-none}"
-  [ "$got" = internetarchive ] || { [ -z "$got" ] && ! curl -sf -m 20 -o /dev/null 'https://archive.org/advancedsearch.php?q=moon&fl[]=identifier&rows=1&output=json' -g; } || fail "Prowlarr has other sources than expected"
-  sleep 20   # it passes them on by itself
+sources() {   # only the one that everyone may use
+  local got; got=$(ask prowlarr 9696/api/v1/indexer | python3 -c 'import json, sys; print(*(a["definitionName"] + ("" if a["enable"] else " (off)") for a in json.load(sys.stdin)))')
+  if [ "$got" != internetarchive ]; then sudo docker logs --tail 60 prowlarr-prowlarr-1; fail "Prowlarr's sources should be the Internet Archive, not: ${got:-none}"; fi
+  echo "ok   Prowlarr has the Internet Archive"
+  sleep 20   # it passes it on by itself
+  # These need its website, so they only tell
+  echo "     It finds $(ask prowlarr '9696/api/v1/search?query=night+of+the+living+dead&type=search' | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))' || echo no) results for an old film"
 }
 ask() { curl -sf -m 20 -H "X-Api-Key: $(sudo sed -n 's/^KEY=//p' "/srv/duskbox/$1/.env")" "http://127.0.0.1:$2"; }
 if has radarr && has sonarr && has prowlarr; then
