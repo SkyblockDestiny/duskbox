@@ -215,7 +215,10 @@ In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add 
 | `plex` | Plays your films and shows with the Plex app. Jellyfin already does this without an account, so you only need it if you like Plex better |
 | `seerr` | Everyone at home can ask for films and shows, and you approve them |
 | `radarr`, `sonarr` | Look for the films and shows you approved, and sort them into Media > Movies and Media > Shows |
-| `prowlarr` | Keeps the download sources for Radarr and Sonarr in one place |
+| `ombi` | Everyone at home can ask for music, and you approve it |
+| `lidarr` | Looks for the music you approved, and sorts it into Media > Music |
+| `prowlarr` | Keeps the download sources for Radarr, Sonarr and Lidarr in one place |
+| `qbittorrent` | Downloads what you approved, for Radarr, Sonarr and Lidarr |
 | `cockpit` | Manages this PC from a browser: drives, logs, programs and a terminal |
 
 Control panel > Server on the TV shows whether they're running.
@@ -237,10 +240,19 @@ To give everyone their own playlists, add more people in Navidrome's own setting
 2. Everyone with a Jellyfin account can now sign in there and ask. You approve or decline under **Requests**. For a message on your phone, turn on ntfy in Seerr under **Settings > Notifications**.
 3. That is enough if you add films yourself: put them in Media > Movies or Media > Shows, and Seerr notices once Jellyfin has them.
 
-**Radarr, Sonarr and Prowlarr** can do that part. Duskbox makes their accounts, gives them their folders and connects them to each other. Two things are left to you:
+**Radarr, Sonarr, Prowlarr and qBittorrent** can do that part: look for it, download it and sort it. Duskbox makes their accounts and connects them to each other. One thing is left to you: in Seerr, under **Settings > Services**, add Radarr with the address `radarr` and port `7878`, and Sonarr with `sonarr` and `8989`. Each asks for a key, which is in that app under **Settings > General**.
 
-- **In Seerr**, under **Settings > Services**, add Radarr with the address `radarr` and port `7878`, and Sonarr with `sonarr` and `8989`. Each asks for a key, which is in that app under **Settings > General**.
-- **Download sources and a download program.** Duskbox comes with neither. Only use sources you're allowed to download from. Most well-known films have none: Netflix, Disney+ and film shops don't allow it.
+**Where it comes from:** Prowlarr starts with one source, the [Internet Archive](https://archive.org), which has old films that belong to everyone, and live concerts shared with the artists' permission. Not everything on it is free to use, so look before you download. Newer films and most well-known music aren't there. You can add other sources in Prowlarr, but only use ones you're allowed to download from: Netflix, Spotify and film shops don't allow it.
+
+**Good to know:** qBittorrent also uploads what it downloads to others, until it has given back as much as it took. They can see your internet address while it does. It opens nothing on your router.
+
+### Let others ask for music
+
+1. Install **Navidrome** to play music, **Ombi** to ask for it, and **Lidarr** to look for it and sort it. Duskbox makes their accounts and connects Ombi to Lidarr.
+2. Open Ombi, at port 3579 of this PC's address, and sign in with the name and password on the TV. Under **Users**, make an account for everyone who may ask. To let them sign in with Jellyfin instead, set it up under **Settings > Media Server**.
+3. They search for an artist or album and ask for it. You approve or decline under **Requests**. Approved music goes to Media > Music, and Navidrome plays it.
+
+Prowlarr and qBittorrent do the finding and downloading, as [for films](#let-others-ask-for-films). Without them you still see what people want, and can add it to Media > Music yourself.
 
 ### Run your own programs
 

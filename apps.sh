@@ -9,7 +9,7 @@
 # is defined in this file or in /srv/duskbox, which only root can change.
 set -Eeuo pipefail
 root=/srv/duskbox
-names=(adguard immich homeassistant paperless mealie kavita navidrome audiobookshelf stirlingpdf freshrss linkding syncthing uptimekuma plex seerr radarr sonarr prowlarr cockpit)
+names=(adguard immich homeassistant paperless mealie kavita navidrome audiobookshelf stirlingpdf freshrss linkding syncthing uptimekuma plex seerr radarr sonarr ombi lidarr prowlarr qbittorrent cockpit)
 die() { echo "$*" >&2; exit 1; }
 compose() { docker compose -f "$root/$1/compose.yaml" "${@:2}"; }
 
@@ -40,11 +40,17 @@ about() {   # sets title, port and what; for apps that need them, user (Duskbox 
     plex) title="Plex" port=32400 what="plays your films and shows, with the Plex app on any device" ;;
     seerr) title="Seerr" port=5055 what="film and show requests you approve" ;;
     radarr) title="Radarr" port=7878 what="finds and sorts the films you approve" user=duskbox
-      tip="Approved films arrive in Media > Movies. It comes without download sources or a download program: add your own, and only for films you’re allowed to download." ;;
+      tip="Approved films arrive in Media > Movies. It also needs Prowlarr, which has the sources, and qBittorrent, which downloads." ;;
     sonarr) title="Sonarr" port=8989 what="finds and sorts the shows you approve" user=duskbox
-      tip="Approved shows arrive in Media > Shows. It comes without download sources or a download program: add your own, and only for shows you’re allowed to download." ;;
-    prowlarr) title="Prowlarr" port=9696 what="download sources for Radarr and Sonarr" user=duskbox
-      tip="It is empty at first. Add only sources you’re allowed to download from, and it passes them on to Radarr and Sonarr. Duskbox connects those by itself." ;;
+      tip="Approved shows arrive in Media > Shows. It also needs Prowlarr, which has the sources, and qBittorrent, which downloads." ;;
+    ombi) title="Ombi" port=3579 what="music requests you approve" user=duskbox
+      tip="Anyone at home can ask for an artist or album, and you approve it. In Ombi, make accounts for them or let them sign in with Jellyfin. Duskbox connects it to Lidarr by itself." ;;
+    lidarr) title="Lidarr" port=8686 what="finds and sorts the music you approve" user=duskbox
+      tip="Approved music arrives in Media > Music, where Navidrome plays it. It also needs Prowlarr, which has the sources, and qBittorrent, which downloads." ;;
+    prowlarr) title="Prowlarr" port=9696 what="download sources for films and music" user=duskbox
+      tip="It starts with one free source, the Internet Archive, with old films and live concerts. Add others yourself, and only ones you’re allowed to download from. Radarr, Sonarr and Lidarr get them by themselves." ;;
+    qbittorrent) title="qBittorrent" port=8088 what="downloads what you approve" user=duskbox
+      tip="Radarr, Sonarr and Lidarr use it by themselves, so you rarely need to open it. It also uploads what it downloads to others, who can see your internet address. So only download what you’re allowed to share." ;;
     cockpit) title="Cockpit" port=9090 what="manages this PC from a browser: drives, logs, programs and a terminal" ;;
     *) die "There is no app called $1. See: bash apps.sh list" ;;
   esac
@@ -53,7 +59,7 @@ about() {   # sets title, port and what; for apps that need them, user (Duskbox 
 definition() {
   local me; me="$(id -u "$owner"):$(id -g "$owner")"
   # Each app is on its own network. These names lead them to each other through this PC, whatever its address is
-  local films='"jellyfin:host-gateway", "radarr:host-gateway", "sonarr:host-gateway", "prowlarr:host-gateway"'
+  local films='"jellyfin:host-gateway", "radarr:host-gateway", "sonarr:host-gateway", "lidarr:host-gateway", "prowlarr:host-gateway", "qbittorrent:host-gateway"'
   case "$1" in
     adguard) cat <<S
 services:
@@ -280,6 +286,40 @@ services:
     restart: unless-stopped
 S
     ;;
+    lidarr) cat <<S
+services:
+  lidarr:
+    image: lscr.io/linuxserver/lidarr:latest
+    user: "$me"
+    ports: ["\${LISTEN}:8686:8686"]
+    extra_hosts: [$films]
+    environment: {TZ: "$(zone)", LIDARR__AUTH__METHOD: Forms, LIDARR__AUTH__REQUIRED: Enabled, LIDARR__AUTH__APIKEY: "\${KEY}"}
+    volumes: ["./config:/config", "$home/Media:/media", "$home/Drives:/drives:rslave"]
+    restart: unless-stopped
+S
+    ;;
+    qbittorrent) cat <<S
+services:
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    user: "$me"
+    ports: ["8088:8088"]
+    environment: {TZ: "$(zone)", WEBUI_PORT: "8088"}
+    volumes: ["./config:/config", "$home/Media/Downloads:/media/Downloads"]
+    restart: unless-stopped
+S
+    ;;
+    ombi) cat <<S
+services:
+  ombi:
+    image: lscr.io/linuxserver/ombi:latest
+    ports: ["\${LISTEN}:3579:3579"]
+    extra_hosts: [$films]
+    environment: {TZ: "$(zone)", PUID: "${me%:*}", PGID: "${me#*:}"}
+    volumes: ["./private/config:/config"]
+    restart: unless-stopped
+S
+    ;;
     prowlarr) cat <<S
 services:
   prowlarr:
@@ -382,10 +422,10 @@ kavita_library() {
     \"folderWatchMode\": 1, \"includeInDashboard\": true, \"includeInSearch\": true, \"manageCollections\": true, \"manageReadingLists\": true, \"allowScrobbling\": false,
     \"allowMetadataMatching\": false, \"enableMetadata\": true, \"removePrefixForSortName\": false, \"inheritWebLinksFromFirstChapter\": false}" "$token" >/dev/null
 }
-# servarr NAME METHOD PATH: asks Radarr, Sonarr or Prowlarr something. What to send comes from stdin
+# servarr NAME METHOD PATH: asks Radarr, Sonarr, Lidarr or Prowlarr something. What to send comes from stdin
 servarr() {
   local at
-  case "$1" in radarr) at=7878/api/v3 ;; sonarr) at=8989/api/v3 ;; prowlarr) at=9696/api/v1 ;; esac
+  case "$1" in radarr) at=7878/api/v3 ;; sonarr) at=8989/api/v3 ;; lidarr) at=8686/api/v1 ;; prowlarr) at=9696/api/v1 ;; esac
   curl -sf -m 30 -X "$2" -H 'Content-Type: application/json' -H @<(printf 'X-Api-Key: %s' "$(key_of "$1")") --data-binary @- "http://127.0.0.1:$at/$3"
 }
 key_of() { sed -n 's/^KEY=//p' "$root/$1/.env"; }
@@ -394,18 +434,19 @@ claim_servarr() {   # NAME PASSWORD
   new=$(servarr "$1" GET config/host </dev/null | PASSWORD="$2" python3 -I -c 'import json, os, sys
 d, word = json.load(sys.stdin), os.environ["PASSWORD"]
 d.update(username="duskbox", password=word, passwordConfirmation=word, authenticationMethod="forms", authenticationRequired="enabled", analyticsEnabled=False)
-print(json.dumps(d))') || return 1
+print(json.dumps(d))' 2>/dev/null) || return 1   # it is asked until the app has started
   servarr "$1" PUT config/host/1 <<<"$new" >/dev/null || return 1
   to=$(printf 'username=duskbox&password=%s' "$2" | curl -s -m 20 -o /dev/null -w '%{redirect_url}' --data-binary @- "http://127.0.0.1:$port/login")
   [ -n "$to" ] && [[ "$to" != *loginFailed* ]]
 }
 claim_radarr() { claim_servarr radarr "$1"; }
 claim_sonarr() { claim_servarr sonarr "$1"; }
+claim_lidarr() { claim_servarr lidarr "$1"; }
 claim_prowlarr() { claim_servarr prowlarr "$1"; }
 
-folder_for() {   # gives Radarr or Sonarr its folder, unless it has one
+folder_for() {   # gives one of them its folder, unless it has one. NAME FOLDER [WHAT ELSE IT WANTS TO KNOW]
   local have; have=$(servarr "$1" GET rootfolder </dev/null) || return 1
-  [[ "$have" == *'"path"'* ]] || servarr "$1" POST rootfolder <<<"{\"path\": \"$2\"}" >/dev/null
+  [[ "$have" == *'"path"'* ]] || servarr "$1" POST rootfolder <<<"{\"path\": \"$2\"${3:-}}" >/dev/null
 }
 introduce() {   # lets Prowlarr pass its sources on. NAME TITLE PORT CATEGORIES
   local have; have=$(servarr prowlarr GET applications </dev/null) || return 1
@@ -414,15 +455,89 @@ introduce() {   # lets Prowlarr pass its sources on. NAME TITLE PORT CATEGORIES
     \"fields\": [{\"name\": \"prowlarrUrl\", \"value\": \"http://prowlarr:9696\"}, {\"name\": \"baseUrl\", \"value\": \"http://$1:$3\"},
       {\"name\": \"apiKey\", \"value\": \"$(key_of "$1")\"}, {\"name\": \"syncCategories\", \"value\": [$4]}]}"
 }
+ombi_token() { send POST 3579/api/v1/Token "{\"username\": \"$user\", \"password\": \"$1\"}" | grep -oP '"access_token": ?"\K[^"]+'; }
+claim_ombi() {
+  send POST 3579/api/v1/Identity/Wizard "{\"username\": \"$user\", \"password\": \"$1\", \"usePlexAdminAccount\": false}" >/dev/null || true
+  ombi_token "$1" >/dev/null
+}
+introduce_ombi() {   # to Lidarr, unless someone has set that up already or changed the password
+  local token have user=duskbox
+  token=$(ombi_token "$(cat "$root/ombi/password")") || return 1
+  have=$(send GET 3579/api/v1/Settings/lidarr "" "$token") || return 1
+  ! grep -i '"enabled": \?true' <<<"$have" >/dev/null || return 0
+  send POST 3579/api/v1/Settings/lidarr "{\"enabled\": true, \"apiKey\": \"$(key_of lidarr)\", \"ip\": \"lidarr\", \"port\": 8686, \"ssl\": false, \"defaultQualityProfile\": \"1\",
+    \"defaultRootPath\": \"/media/Music\", \"metadataProfileId\": 1, \"albumFolder\": true, \"addOnly\": false}" "$token" | grep true >/dev/null
+}
+prepare_qbittorrent() {   # its password and folder are there before it starts, so it is never open to others
+  local file="$dir/config/qBittorrent/qBittorrent.conf"
+  [ ! -f "$file" ] || return 0
+  PASSWORD=$(cat "$dir/password") python3 -I -c 'import base64, hashlib, os
+salt = os.urandom(16)
+code = ":".join(base64.b64encode(x).decode() for x in (salt, hashlib.pbkdf2_hmac("sha512", os.environ["PASSWORD"].encode(), salt, 100000)))
+print(f"""[BitTorrent]
+Session\\DefaultSavePath=/media/Downloads
+Session\\GlobalMaxRatio=1
+
+[LegalNotice]
+Accepted=true
+
+[Network]
+PortForwardingEnabled=false
+
+[Preferences]
+WebUI\\Address=*
+WebUI\\ServerDomains=*
+WebUI\\Username=duskbox
+WebUI\\Password_PBKDF2="@ByteArray({code})\"""")' > "$dir/qBittorrent.conf"
+  install -d -m700 -o "$owner" -g "$(id -g "$owner")" "$dir/config/qBittorrent"
+  install -m600 -o "$owner" -g "$(id -g "$owner")" "$dir/qBittorrent.conf" "$file"
+  rm "$dir/qBittorrent.conf"
+}
+give_downloader() {   # lets Radarr, Sonarr or Lidarr use qBittorrent. NAME CATEGORY_FIELD
+  local have; have=$(servarr "$1" GET downloadclient </dev/null) || return 1
+  [[ "$have" != *'"QBittorrentSettings"'* ]] || return 0
+  servarr "$1" POST downloadclient >/dev/null <<<"{\"name\": \"qBittorrent\", \"enable\": true, \"protocol\": \"torrent\", \"priority\": 1, \"removeCompletedDownloads\": true, \"removeFailedDownloads\": true,
+    \"implementation\": \"QBittorrent\", \"configContract\": \"QBittorrentSettings\", \"tags\": [], \"fields\": [{\"name\": \"host\", \"value\": \"qbittorrent\"}, {\"name\": \"port\", \"value\": 8088},
+      {\"name\": \"username\", \"value\": \"duskbox\"}, {\"name\": \"password\", \"value\": \"$(cat "$root/qbittorrent/password")\"}, {\"name\": \"$2\", \"value\": \"$1\"}]}"
+}
+free_source() {   # the Internet Archive, once. Whoever removes it doesn't get it back
+  local new
+  [ ! -f "$root/prowlarr/source" ] || return 0
+  patiently servarr prowlarr GET system/status </dev/null >/dev/null || return 1
+  new=$(servarr prowlarr GET indexer/schema </dev/null | python3 -I -c 'import json, sys
+d = next(x for x in json.load(sys.stdin) if x.get("definitionName") == "internetarchive")
+blank = {"select": 0, "checkbox": False}
+for f in d["fields"]:
+    if f["name"] == "baseUrl": f["value"] = d["indexerUrls"][0]
+    elif f.get("value") is None and f.get("type") in blank: f["value"] = blank[f["type"]]
+d.update(enable=False, appProfileId=1, priority=25)
+print(json.dumps(d))' 2>/dev/null) || return 1
+  # Turned on afterwards, because Prowlarr only adds one that is on if its website answers that very moment
+  new=$(servarr prowlarr POST "indexer?forceSave=true" <<<"$new" | python3 -I -c 'import json, sys
+d = json.load(sys.stdin); d["enable"] = True; print(d["id"]); print(json.dumps(d))' 2>/dev/null) || return 1
+  servarr prowlarr PUT "indexer/${new%%$'\n'*}?forceSave=true" <<<"${new#*$'\n'}" >/dev/null || return 1
+  touch "$root/prowlarr/source"
+}
 patiently() { for _ in $(seq 30); do if "$@"; then return 0; fi; sleep 2; done; return 1; }   # they have just started
-connect_films() {   # whichever of them are there, in whatever order they were added
+connect() {   # whichever of them are there, in whatever order they were added
   local good=1
   there() { [ -f "$root/$1/duskbox.json" ]; }
   if there radarr; then patiently folder_for radarr /media/Movies || good=0; fi
   if there sonarr; then patiently folder_for sonarr /media/Shows || good=0; fi
+  if there lidarr; then
+    patiently folder_for lidarr /media/Music ', "name": "Music", "defaultQualityProfileId": 1, "defaultMetadataProfileId": 1, "defaultMonitorOption": "all", "defaultNewItemMonitorOption": "all", "defaultTags": []' || good=0
+    if there ombi; then patiently introduce_ombi || good=0; fi
+  fi
+  if there qbittorrent; then
+    if there radarr; then patiently give_downloader radarr movieCategory || good=0; fi
+    if there sonarr; then patiently give_downloader sonarr tvCategory || good=0; fi
+    if there lidarr; then patiently give_downloader lidarr musicCategory || good=0; fi
+  fi
   if there prowlarr; then
+    free_source || echo "The Internet Archive couldn't be added, so Prowlarr has no source yet. Add $title again later to retry."
     if there radarr; then patiently introduce radarr Radarr 7878 "2000, 2010, 2020, 2030, 2040, 2045, 2050, 2060, 2070, 2080" || good=0; fi
     if there sonarr; then patiently introduce sonarr Sonarr 8989 "5000, 5010, 5020, 5030, 5040, 5045, 5050" || good=0; fi
+    if there lidarr; then patiently introduce lidarr Lidarr 8686 "3000, 3010, 3030, 3040, 3050, 3060" || good=0; fi
   fi
   [ "$good" = 1 ] || echo "These apps couldn't be connected to each other. Add $title again in a few minutes to retry."
 }
@@ -466,6 +581,9 @@ add() {
     uptimekuma) hidden data ;;
     plex) mine config transcode; theirs Media Drives ;;
     seerr|prowlarr) mine config ;;
+    ombi) hidden config ;;
+    qbittorrent) mine config; theirs Media/Downloads; prepare_qbittorrent ;;
+    lidarr) mine config; theirs Media/Music Drives ;;
     radarr|sonarr) mine config; theirs Media/Movies Media/Shows Drives ;;
     adguard) hidden conf work ;;
     immich) mine thumbs encoded-video cache redis postgres; theirs "Media/Phone photos/thumbs" "Media/Phone photos/encoded-video" ;;
@@ -482,9 +600,9 @@ add() {
     [ "$try" -lt 3 ] || die "$title couldn't be downloaded or started. Check the internet connection and try again."
     sleep 10
   done
-  case "$1" in adguard) lock_adguard ;; immich|mealie|kavita|radarr|sonarr|prowlarr) claim "$1" ;; navidrome) [ -z "$user" ] || claim "$1" ;; esac
+  case "$1" in adguard) lock_adguard ;; immich|mealie|kavita|radarr|sonarr|ombi|lidarr|prowlarr) claim "$1" ;; navidrome) [ -z "$user" ] || claim "$1" ;; esac
   printf '{"name": "%s", "port": %s}\n' "$title" "$port" > "$dir/duskbox.json"   # lets the TV's Server page show it
-  case "$1" in radarr|sonarr|prowlarr) connect_films ;; esac
+  case "$1" in radarr|sonarr|ombi|lidarr|prowlarr|qbittorrent) connect ;; esac
   echo
   echo "$title is starting. Open http://$(hostname -I | cut -d' ' -f1):$port in a minute."
   if [ "$1" = adguard ]; then

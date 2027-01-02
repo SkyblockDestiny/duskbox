@@ -115,6 +115,8 @@ jobs:
             apps: immich paperless mealie stirlingpdf
           - part: films
             apps: seerr radarr sonarr prowlarr
+          - part: music requests
+            apps: ombi lidarr qbittorrent
     steps:
       - uses: actions/checkout@v5
       - run: bash checks/apps.sh ${{ matrix.apps }}
