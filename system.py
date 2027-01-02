@@ -202,6 +202,17 @@ def pool(path=Path("/var/lib/duskbox-pool/report.json")):
         return None
 
 
+def programs(root=Path("/srv/duskbox")):
+    """The owner's own programs from own.sh, and how they are doing. None when that couldn't be found out"""
+    if not any(root.glob("*/own")):
+        return []
+    try:
+        got = json.loads(quiet("sudo", "-n", "/usr/local/sbin/duskbox-apps", "programs", timeout=40))
+        return [{"id": str(p["id"]), "state": str(p["state"]), "port": int(p["port"])} for p in got]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def failing_drives(mounted, ext4=Path("/sys/fs/ext4")):
     """Names of drives with errors: from the filesystem itself, and from UDisks, which reads SMART data for us"""
     names = {os.path.basename(os.path.realpath(d["dev"])): d["name"] for d in mounted}
@@ -298,6 +309,9 @@ class Health:
                 out.append({"id": "pool", "title": "The drive pool needs a look", "text": p["message"]})
             elif p and time.time() - p["last"] > 3 * 86400:
                 out.append({"id": "pool", "title": "The drive pool needs a look", "text": "Its recovery data wasn't updated for 3 days. In a terminal, bash ~/duskbox/pool.sh status says more."})
+            for p in self.every("programs", 600, programs, now) or ():
+                if p["state"] == "failing":
+                    out.append({"id": f"program-{p['id']}", "title": f"{p['id']} keeps stopping", "text": "It starts again each time, but doesn't stay on. Settings > Your programs shows what it says."})
             # The page asks for news every few seconds, except while the screensaver is on
             told = self.updates and self.updates.news(now, unused=now - self.asked > 180)
             if told:

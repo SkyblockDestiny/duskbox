@@ -38,3 +38,21 @@ async function awayFromHome(told=''){
     ...(r.expires?[say(`Tailscale asks you to sign in again on ${date}. To stop that, open login.tailscale.com, choose this PC and turn off key expiry.`,'small')]:[]),status,
     row(button('pill','Done',done),off)],{up:done});
 }
+
+// The owner's own programs: how they are doing, what they print, and stopping and starting them
+const PROGRAM={running:'Running',failing:'Keeps stopping',stopped:'Stopped'};
+async function ownPrograms(at){
+  const ok=still(),r=await api('programs',0,45),title='Your programs',done=()=>prefs('programs');if(!ok())return;
+  if(r.error)return tellView(title,r.error,done);
+  const list=el('div','list');
+  for(const p of r.programs){const b=setting('server',p.id,PROGRAM[p.state]||'',()=>ownProgram(p,()=>ownPrograms(p.id)));b.dataset.id=p.id;list.append(b)}
+  view(title,[...(r.programs.length?[list]:[say('A bot, a scanner or anything else you made can run here day and night, each in its own box, so one can’t break another.')]),
+    say('To add one, open a terminal on this PC and run: bash ~/duskbox/own.sh add mybot ~/mybot','small'),row(button('pill','Done',done))],{up:done,first:[...list.children].find(b=>b.dataset.id==at)});
+}
+async function ownProgram(p,up){
+  const status=say(''),log=el('pre','say small');status.setAttribute('role','status');log.style.cssText='font:1.35rem/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-width:110rem;max-height:24rem;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;margin:1.4rem 0';log.translate=false;
+  const act=(action,doing)=>button('pill',{start:'Start',stop:'Stop',restart:'Start again'}[action],async()=>{const mine=still();status.textContent=doing;const r=await api('programs',{action,id:p.id},95);if(!mine())return;r.error?tellView(p.id,r.error,up):up()});
+  view(p.id,[say({running:'It’s running.',failing:'It starts, but stops again each time. Its last words below usually say why.',stopped:'It’s stopped, and stays that way until you start it.'}[p.state]||''),...(p.port?[say(`Other devices at home can open it at port ${p.port} of this PC’s address.`,'small')]:[]),
+    status,say('What it printed last:','small'),log,row(...(p.state=='stopped'?[act('start','Starting…')]:[act('restart','Starting again…'),act('stop','Stopping…')]),button('pill','Look again',()=>ownProgram(p,up)),button('pill','Back',up))],{up});
+  const r=await api('programs',{action:'log',id:p.id},45);if(log.isConnected)log.append(el('span','',esc((r.error||r.text||'').trim()||'Nothing yet.')));
+}

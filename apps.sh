@@ -410,6 +410,36 @@ json() {
   echo ']'
 }
 
+# What own.sh started, for the TV. It can only look, and stop or start what is there: adding something needs a terminal and a password
+programs() {
+  local d n id state sep=""
+  printf '['
+  for d in "$root"/*/own; do
+    n=$(basename "$(dirname "$d")")
+    if [ ! -f "$d" ] || ! [[ "$n" =~ ^[a-z][a-z0-9-]{1,19}$ ]]; then continue; fi
+    state=stopped
+    for id in $(compose "$n" ps -aq 2>/dev/null); do   # the worst of its containers counts
+      case "$(docker inspect -f '{{.State.Status}}' "$id" 2>/dev/null)" in
+        restarting) state=failing; break ;;
+        running) state=running ;;
+      esac
+    done
+    printf '%s{"id": "%s", "state": "%s", "port": %s}' "$sep" "$n" "$state" "$(grep -oP '^port=\K[0-9]+$' "$d" || echo 0)"
+    sep=", "
+  done
+  echo ']'
+}
+program() {   # start, stop, restart or log, and its name
+  [[ "${2:-}" =~ ^[a-z][a-z0-9-]{1,19}$ ]] && [ -f "$root/$2/own" ] || die "There is no such program."
+  case "$1" in
+    start) compose "$2" up -d ;;
+    stop) compose "$2" stop ;;
+    restart) compose "$2" restart ;;
+    log) compose "$2" logs --no-color --no-log-prefix --tail 40 2>&1 | tail -c 6000 ;;
+    *) die "Use start, stop, restart or log." ;;
+  esac
+}
+
 main() {
   if [ "$(id -u)" -ne 0 ]; then exec sudo bash "$0" "$@"; fi
   owner=${SUDO_USER:-}
@@ -421,6 +451,8 @@ main() {
   case "${1:-list}" in
     list) list ;;
     json) json ;;
+    programs) programs ;;
+    program) program "${2:-}" "${3:-}" ;;
     add) add "${2:?Which one? See: bash apps.sh list}" ;;
     tailscale) tailscale_ "${2:-on}" ;;
     remove)

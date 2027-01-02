@@ -2,7 +2,7 @@
 import json, os, re, subprocess, threading, time
 from pathlib import Path
 
-from system import backup, disks, failing_drives, log, offsite, quiet
+from system import backup, disks, failing_drives, log, offsite, pool, quiet
 
 TOOL = "/usr/local/sbin/duskbox-storage"
 REPORT, PEOPLE = Path("/run/duskbox/mirror.json"), Path("/etc/samba/duskbox-people")
@@ -22,7 +22,7 @@ def pretend():
     now = int(time.time())
     days = [{"id": f"{n:064x}", "time": now - 5 * 3600 - n * 86400, "parts": ["Shared", "People", "Media/Phone photos", "Drives/Photos"]} for n in (0, 1, 2, 3, 10, 17, 45)]
     return {"choices": [{"name": "Backup", "kind": "new", "free": 36 * tb // 10, "used": 0}, {"name": "Films", "kind": "new", "free": 31 * tb // 10, "used": 49 * tb // 10}, {"name": "Photos", "kind": "old", "free": 18 * tb // 10, "used": 22 * tb // 10}],
-            "days": days, "restore": None, "offsite": None, "on": True, "backup": {"to": "Backup", "ok": True, "message": "", "last": now - 5 * 3600, "since": now - 90 * 86400, "damaged": False, "running": False}, "people": ["sam"], "unfinished": "", "copy": None,
+            "days": days, "restore": None, "offsite": None, "pool": {"ok": True, "message": "", "last": now - 4 * 3600}, "on": True, "backup": {"to": "Backup", "ok": True, "message": "", "last": now - 5 * 3600, "since": now - 90 * 86400, "damaged": False, "running": False}, "people": ["sam"], "unfinished": "", "copy": None,
             "mine": [mine("Films", 8 * tb, 31 * tb // 10, ["WD Red Plus", "WD Red Plus"]), mine("Photos", 4 * tb, 18 * tb // 10, ["Seagate IronWolf"], mirror=True, missing=True)],
             "found": [drive("a1", "files", 1 * tb, "Samsung T7", "USB", fs="exfat", label="Holiday"), drive("b2", "empty", 4 * tb, "Seagate IronWolf", "SATA"), drive("c3", "empty", 4 * tb, "Toshiba N300", "SATA"),
                       drive("d4", "no", 64 * 10**9, "SanDisk Ultra", "USB", why="It has partitions, so it isn't empty.")]}
@@ -53,7 +53,7 @@ class Storage:
             people = PEOPLE.read_text().split()
         except OSError:
             people = []
-        return {**out, "on": quiet("systemctl", "is-active", "smbd") == "active", "people": people, "copy": self.copy(), "backup": self.backup(), "offsite": offsite()}
+        return {**out, "on": quiet("systemctl", "is-active", "smbd") == "active", "people": people, "copy": self.copy(), "backup": self.backup(), "offsite": offsite(), "pool": pool()}
 
     @staticmethod
     def backup():

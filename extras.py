@@ -12,7 +12,7 @@ from storage import Storage
 from store import Store
 from bluetooth import Bluetooth
 from steam import Games, LAYER, OVERLAY
-from system import backup, care, Health, log, Updates, quiet
+from system import backup, care, Health, log, programs, Updates, quiet
 
 
 def fetch(url, body=None, headers=None, timeout=8, raw=False):
@@ -595,6 +595,28 @@ class Extras:
         except (ValueError, TypeError, AttributeError):
             return {"state": "off"}
 
+    def programs(self, act=None, name=None):
+        """The owner's own programs, which own.sh added in a terminal. From here they can be looked at, stopped and started"""
+        demo = self.demo_state.setdefault("programs", {"newsbot": "running", "scanner": "failing"}) if self.hub.demo else None
+        if act is None:
+            got = [{"id": n, "state": s, "port": 0} for n, s in demo.items()] if self.hub.demo else programs()
+            return {"error": "That couldn't be found out. Run the installer again, or look in a terminal: bash ~/duskbox/own.sh list"} if got is None else {"programs": got}
+        if act not in ("start", "stop", "restart", "log") or not re.fullmatch(r"[a-z][a-z0-9-]{1,19}", str(name or "")):
+            return {"error": "Unknown action."}
+        if self.hub.demo:
+            if act == "log":
+                return {"text": "Connected\n12 new stories" if demo.get(name) == "running" else 'Traceback (most recent call last):\n  File "scan.py", line 8\nKeyError: "TOKEN"'}
+            demo[name] = "stopped" if act == "stop" else "running"
+            return {"ok": True}
+        try:
+            r = subprocess.run(["sudo", "-n", "/usr/local/sbin/duskbox-apps", "program", act, name], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=90)
+        except (OSError, subprocess.TimeoutExpired):
+            r = None
+        if not r or r.returncode:
+            return {"error": "That didn't work. In a terminal, bash ~/duskbox/own.sh list says more."}
+        self.health.kept.pop("programs", None)  # so that a warning about it goes at the next look
+        return {"text": r.stdout} if act == "log" else {"ok": True}
+
     def overlay(self, choice=None):
         """The performance overlay in games. late: open launchers that still have the old choice"""
         if choice is not None:
@@ -671,6 +693,8 @@ class Extras:
             return self.homepage("status")
         if path == "away":
             return self.away()
+        if path == "programs":
+            return self.programs()
         if path == "store-details":
             return self.store.details(q)
         if path == "store-server":
@@ -779,6 +803,8 @@ class Extras:
             return self.adblock(act)
         if path == "homepage":
             return self.homepage(act)
+        if path == "programs":  # start, stop, restart, log
+            return self.programs(act, body.get("id"))
         if path == "away":  # on, off
             return self.away(act)
         if path == "alerts":  # on, off, test, new, server

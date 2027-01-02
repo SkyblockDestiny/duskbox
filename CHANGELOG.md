@@ -6,6 +6,8 @@ Duskbox is young and has no numbered versions yet. The newest version is always 
 
 ### Newest
 
+- **Your programs on the TV:** see whether your bot runs and what it says, stop or start it, and get a warning if it keeps crashing
+- **The drive pool on the TV:** how fresh its recovery data is
 - **Away from home:** turn on Tailscale from the TV and sign in with your phone
 - **Backups:** set up and brought back from the TV, and a second backup in another place
 - **Your own programs:** `own.sh` runs a bot or a scanner in its own container

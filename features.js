@@ -313,7 +313,7 @@ const SETTINGS=[
   ['Controllers and phones',['devices','bluetooth','Controllers and headphones','bluetooth pair xbox keyboard mouse speaker gamepad'],['controls','pad','What the buttons do','controls help keys shortcuts'],['phone','phone','Phone remote','type pair'],
     ['alerts','phone','Phone alerts','notifications messages'],['cast','cast','Cast to this TV','airplay chromecast mirror']],
   ['This PC',['update','update','Updates','new version'],['files','files','File sharing','network drives nas backup storage folders'],['homepage','browser','Home page','address links'],['away','antenna','Away from home','tailscale vpn remote access anywhere internet'],['ads','shield','Ad blocker','adblock'],
-    ['machines','server','Virtual machines','vm proxmox'],['overlay','pad','Performance overlay','fps frame rate']]
+    ['programs','server','Your programs','bot script docker container own'],['machines','server','Virtual machines','vm proxmox'],['overlay','pad','Performance overlay','fps frame rate']]
 ];
 $('#prefs').onclick=()=>prefs();
 async function prefs(at){
@@ -333,6 +333,7 @@ async function prefs(at){
   const far=add('away','',()=>awayFromHome());api('away').then(r=>far.value_(awayState(r)));
   add('controls','',()=>controls());
   add('cast','',()=>casting());
+  const mine=add('programs','',()=>ownPrograms());api('programs').then(r=>{const n=(r.programs||[]).filter(p=>p.state=='failing').length,up=(r.programs||[]).filter(p=>p.state=='running').length;mine.value_(r.error?'Not available':!r.programs.length?'None':n?'Needs a look':`${up} running`)});
   const boxes=add('machines','',()=>machines());
   const ads=add('ads','',async()=>{const r=await api('adblock',{action:ads.lastChild.was=='On'?'off':'on'});
     if(r.error)return tellView('Ad blocker',r.error,()=>prefs('ads'));ads.value_(r.state=='on'?'On':'Off')});

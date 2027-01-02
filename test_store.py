@@ -231,15 +231,42 @@ class CareTest(unittest.TestCase):
         for change, want in (({}, []), ({"ok": False, "message": "Full"}, ["backup"]), ({"last": now - 4 * 86400}, ["backup"]), ({"damaged": True}, ["backup-damaged"])):
             h = system.Health()
             with mock.patch.object(system, "backup", lambda: {**good, **change}), mock.patch.object(system, "disks", lambda: []), mock.patch.object(system, "temps", lambda: {}), \
-                    mock.patch.object(system, "restart_pending", lambda: False), mock.patch.object(system, "failing_drives", lambda d: []), mock.patch.object(system, "care", lambda: []), mock.patch.object(system, "offsite", lambda: None), mock.patch.object(system, "pool", lambda: None):
+                    mock.patch.object(system, "restart_pending", lambda: False), mock.patch.object(system, "failing_drives", lambda d: []), mock.patch.object(system, "care", lambda: []), mock.patch.object(system, "offsite", lambda: None), mock.patch.object(system, "pool", lambda: None), mock.patch.object(system, "programs", lambda: []):
                 h.step(1000)
             self.assertEqual([n["id"] for n in h.notices], want)
             with mock.patch.object(system, "offsite", lambda: {**good, **change}), mock.patch.object(system, "backup", lambda: None), mock.patch.object(system, "disks", lambda: []), mock.patch.object(system, "temps", lambda: {}), \
                     mock.patch.object(system, "restart_pending", lambda: False), mock.patch.object(system, "failing_drives", lambda d: []), mock.patch.object(system, "care", lambda: []), \
-                    mock.patch.object(system, "pool", lambda: {"ok": good["ok"], "message": "", "last": now, **change}):
+                    mock.patch.object(system, "programs", lambda: None), mock.patch.object(system, "pool", lambda: {"ok": good["ok"], "message": "", "last": now, **change}):
                 h = system.Health()
                 h.step(1000)
             self.assertEqual([n["id"] for n in h.notices], [w.replace("backup", "backup-offsite") for w in want] + ["pool"] * (want == ["backup"]))
+
+    def test_own_programs(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(system.programs(Path(d)), [])  # without any, nothing is asked
+            (Path(d) / "bot").mkdir()
+            (Path(d) / "bot/own").touch()
+            for said, want in (('[{"id": "bot", "state": "failing", "port": 0}]', [{"id": "bot", "state": "failing", "port": 0}]), ("", None), ('[{"id": "bot"}]', None)):
+                with mock.patch.object(system, "quiet", lambda *a, **k: said):
+                    self.assertEqual(system.programs(Path(d)), want)
+        h = system.Health()
+        names = ("backup", "offsite", "pool")
+        with mock.patch.multiple(system, disks=lambda: [], temps=lambda: {}, restart_pending=lambda: False, failing_drives=lambda d: [], care=lambda: [], **{n: lambda: None for n in names},
+                                 programs=lambda: [{"id": "bot", "state": "failing", "port": 0}, {"id": "ok", "state": "running", "port": 0}]):
+            h.step(1000)
+        self.assertEqual([(n["id"], n["title"]) for n in h.notices], [("program-bot", "bot keeps stopping")])
+
+    def test_what_the_tv_may_do_with_them(self):
+        import extras
+        from types import SimpleNamespace as S
+        x, ran = S(hub=S(demo=False), demo_state={}, health=S(kept={"programs": 1})), []
+        with mock.patch.object(extras.subprocess, "run", lambda cmd, **k: ran.append(cmd) or S(returncode=0, stdout="hello", stderr="")):
+            ask = lambda *a: extras.Extras.programs(x, *a)
+            self.assertEqual((ask("log", "bot"), ask("stop", "bot")), ({"text": "hello"}, {"ok": True}))
+            self.assertEqual(ran[-1][3:], ["program", "stop", "bot"])
+            for bad in (("remove", "bot"), ("stop", "../x"), ("stop", ""), ("stop", None), ("add", "bot"), ("log", "-f")):
+                self.assertIn("error", ask(*bad))
+        self.assertEqual(len(ran), 2)
 
     def test_report_reaches_the_tv(self):
         with tempfile.TemporaryDirectory() as d:
