@@ -1,0 +1,24 @@
+name: Pictures
+# Puts the pictures of every app from a finished test install on the test-pictures branch, to look through
+on:
+  push:
+    paths: [".github/workflows/pictures.yml"]
+permissions:
+  contents: write
+  actions: read
+env:
+  RUN: "53267381733"
+jobs:
+  sheets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends imagemagick
+          mkdir all out && gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n screenshots -D all && ls all
+          n=0; set --; for f in all/app-*.png; do set -- "$@" "$f"; if [ $# = 6 ]; then n=$((n + 1)); montage "$@" -tile 2x3 -geometry 960x540+6+6 -quality 82 "out/sheet-$n.jpg" || true; set --; fi; done
+          if [ $# -gt 0 ]; then montage "$@" -tile 2x3 -geometry 960x540+6+6 -quality 82 "out/sheet-$((n + 1)).jpg" || true; fi
+          cd out && ls -la && git init -q && git add . && git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Every app, from run $RUN"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" HEAD:refs/heads/test-pictures
