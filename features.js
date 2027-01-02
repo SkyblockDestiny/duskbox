@@ -175,11 +175,11 @@ function storeSearch(){
   split.append(t.wrap,out);view('Search apps',[split],{first:t.first,up:()=>library()});typing=t;hints();
 }
 function storeItem(a,kind,up){
-  const back=()=>up(a.id),again=()=>storeItem(a,kind,up),site=/^web-/.test(a.id),its=a.tile||'flat-'+a.id,tile=kind=='app'&&a.installed&&tileOf(its);
+  const back=()=>up(a.id),again=()=>storeItem(a,kind,up),site=/^web-/.test(a.id),its=a.tile||'flat-'+a.id,tile=a.installed&&tileOf(kind=='app'?its:a.id);
   const start=action=>async()=>{const r=await api('store',{action,kind,id:a.id});if(r.error)return tellView(a.name,r.error,again);storeWait(a,kind,action,up)};
   const remove=()=>confirmView(`Remove ${a.name}?`,a.id=='adguard'?'First set your router’s DNS back to automatic, or your devices lose the internet.':kind=='server'?'It stops running. Its data stays on this PC.':'Its tile goes away too.','Remove',start('remove'),again);
   const facts=el('p','say small'),text=el('div'),about=el('div','about plain');
-  text.append(say(a.sub),facts,row(...(tile?[button('pill','Open',()=>{closeView();launch(appList.find(x=>x.id==its),tile)})]:[]),
+  text.append(say(a.sub),facts,row(...(tile?[button('pill','Open',()=>{closeView();launch(appList.find(x=>x.id==tile.dataset.id),tile)})]:[]),
     a.installed?button('pill','Remove',remove):button('pill',site?'Add':'Install',start('install')),button('pill','Back',back)));
   about.append(text);view(a.name,[about],{up:back,first:a.installed&&!tile&&text.querySelector('.pill:last-child')}); // never starts on Remove
   // Someone may come back while it's still being installed, or after that went wrong
@@ -210,7 +210,7 @@ function storeWait(a,kind,action,up){
   const done=()=>(a.id=='adguard'||a.id=='seerr'||a.user)&&action=='install'?api('store-server').then(l=>{const now=Array.isArray(l)&&l.find(x=>x.id==a.id);now?.installed?storeItem(now,kind,up):up(a.id)}):up(a.id);
   const timer=setInterval(async()=>{const j=await api('store-status');if(!text.isConnected||j.error||j.id==a.id&&j.state=='working')return;
     clearInterval(timer);if(j.id!=a.id)return done(); // Duskbox started again in the meantime, so nobody knows how it went
-    if(kind=='app')await rebuild();
+    await rebuild(); // a server app can have a tile too
     const good=action=='remove'?'Removed.':action=='update'?'Everything is up to date.':site?'Added. You’ll find it under More apps.':kind=='app'?'Installed. You’ll find it under More apps.':a.id=='adguard'?'Installed. One step is left, in your router. Choose OK to see it.':a.user||a.id=='seerr'?'Installed. Choose OK to see how to sign in.':`Installed. Give it a minute, then open port ${a.port} of this PC’s address on a computer or phone.`;
     if(a.local&&action=='install'&&j.state=='done')return tellView(a.name,`Installed. To set it up, go to 127.0.0.1:${a.port} in the Browser app.`,done);
     const t=j.state=='done'&&action=='install'&&kind=='app'&&tileOf(a.tile||'flat-'+a.id);

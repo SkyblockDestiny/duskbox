@@ -6,6 +6,7 @@ Duskbox is young and has no numbered versions yet. The newest version is always 
 
 ### Newest
 
+- **Your own music, like a Spotify at home:** Navidrome gets a tile on the TV, and Duskbox makes its account for your phone
 - **Film requests:** family can ask for a film or show on their phone, and you approve it, with Seerr
 - **Radarr, Sonarr and Prowlarr** as server apps, already connected to each other. They come without download sources
 - **Your programs on the TV:** see whether your bot runs and what it says, stop or start it, and get a warning if it keeps crashing

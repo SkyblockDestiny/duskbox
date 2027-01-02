@@ -48,6 +48,7 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 | **Home page** | One page for every phone and computer at home, with Jellyfin, your server apps and how to open the shared folders |
 | **Choose your apps** | The setup asks which ones you want: Jellyfin, Steam, Immich, Uptime Kuma and more. Add or remove them on the TV at any time |
 | **Server apps** | Immich for phone photos, Home Assistant, AdGuard Home, Paperless-ngx, Kavita, Mealie, Uptime Kuma, Cockpit and more, installed from the TV. Each in its own container, so one can't break another. Plex too, if you like it better than Jellyfin |
+| **Your own music** | Put your songs in a folder and play them on the TV, on your phone and away from home, with Navidrome. No subscription and no ads |
 | **Film requests** | Anyone at home asks for a film or show on their phone, and you approve it, with Seerr. Radarr, Sonarr and Prowlarr can look for it and sort it for Jellyfin. They come without any download sources: what you add, and whether you may download it, is up to you |
 | **Your own programs** | Run a bot or a scanner day and night in its own container, with its data in the backup. The TV shows how each is doing and warns you if one keeps crashing |
 | **Phone alerts** | A failing drive, a backup that stopped or overheating reaches your phone through the free ntfy app. Off until you turn it on, and messages never contain names, files or addresses |
