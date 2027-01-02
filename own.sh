@@ -37,7 +37,7 @@ find_start() {   # sets kind, and run once it is clear what starts it
 
 bring() {   # copies the folder there, over what is there. As the owner, so that it reads nothing they couldn't read themselves
   as_owner tar -C "$from" --exclude=./.git --exclude=__pycache__ --exclude=./.venv --exclude=./venv --exclude=./node_modules -cf - . |
-    as_owner tar -C "$1" --no-same-owner -xf -
+    as_owner tar -C "$1" --no-same-owner --no-overwrite-dir -xf -   # the folder itself stays closed to others
 }
 
 base() {   # the image with the packages that the program needs. Made from a list, never from the program's own folder
@@ -115,6 +115,7 @@ add() {
     chown "$owner:$group" "$dir"
     bring "$dir"
     chown root:root "$dir"
+    [ ! -f "$dir/.env" ] || chmod 600 "$dir/.env"
     as_owner cat -- "$from/$file" > "$dir/compose.new"   # from here on only root can change what gets started
     mv -f -- "$dir/compose.new" "$dir/compose.yaml"
   else
