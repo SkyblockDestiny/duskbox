@@ -91,6 +91,11 @@ class StoreTest(unittest.TestCase):
             self.assertNotIn("navidrome", store.Store(Hub(), self.settings).hub.apps)  # its data is there, but it was removed
             (served / "navidrome" / "duskbox.json").write_text("{}")
             self.assertIn("navidrome", store.Store(Hub(), self.settings).hub.apps)  # also when it was added in the setup or a terminal
+        self.hub.apps = {"youtube": {}}
+        self.s.server_apps = lambda: [{"id": "audiomuse", "name": "AudioMuse-AI"}, {"id": "navidrome", "name": "Navidrome"}]
+        self.s.act("install", "server", "audiomuse")  # brings Navidrome along
+        self.s.act("remove", "server", "audiomuse")
+        self.assertEqual(list(self.hub.apps), ["youtube", "navidrome"])
         self.works = False
         self.s.act("remove", "server", "navidrome")
         self.assertIn("navidrome", self.hub.apps)
