@@ -209,7 +209,6 @@ In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add 
 | `freshrss` | News from the sites you choose |
 | `linkding` | Your bookmarks in one place |
 | `navidrome` | Your own music, on the TV and your phone |
-| `audiomuse` | Suggests music from your own songs. Needs 8 GB of memory |
 | `audiobookshelf` | Audiobooks and podcasts |
 | `syncthing` | Keeps folders the same on your devices |
 | `uptimekuma` | Tells you when a website or device is down |
@@ -233,19 +232,9 @@ Look at your photos in Media > Phone photos, but don't move, rename or delete th
 3. **On the TV**, open Navidrome under More apps and sign in once. Typing is easiest with the phone remote.
 4. **On your phone**, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it the same address, name and password. With Tailscale it also works away from home.
 
+**Playlists that make themselves:** every night at 4, Navidrome fills these from what you play, with an add-on called [NaviBeat Mixes](https://github.com/nenadjokic/navibeat-mixes). They show up on the TV and in every phone app, and nothing about you leaves the PC. New Music is there from the start, and the rest fill up as you listen: Daily Mix 1 to 3, On Repeat, Weekly Discovery (songs you have but hardly played), Rediscover, Your Loved Songs and a yearly Wrapped. More kinds can be turned on in Navidrome, under **Settings > Plugins**.
+
 To give everyone their own playlists, add more people in Navidrome's own settings. It only plays music files you have: songs from Spotify or Apple Music subscriptions can't be copied into it. If you added Navidrome before January 2027, it keeps the account you made.
-
-### Get music suggestions
-
-Install **AudioMuse-AI** under **More apps > Get apps > For the server**. It brings Navidrome along if you don't have it. Duskbox connects the two, so there is nothing to set up:
-
-- **Made for you:** a playlist that changes every morning at 6:40, with songs that fit what you played lately.
-- **By mood:** every Sunday night it makes playlists of songs that sound alike. Their names end in `_automatic`.
-- **Instant Mix:** in Navidrome, and in phone apps that support it, such as Substreamer, a song's menu can start a mix of similar songs.
-
-It works this out by listening to the songs on this PC, and sends nothing away. The first time takes hours with many songs, and it gives way when you play games. After that it only listens to new songs, at night. The PC has to be on then.
-
-**What it can't do:** suggest music you don't have. It follows what the account `duskbox` plays, so others with their own account don't get a playlist of their own. If you change that account's password in Navidrome, change it in AudioMuse-AI's settings too.
 
 ### Let others ask for films
 
