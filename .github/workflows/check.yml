@@ -41,9 +41,11 @@ jobs:
       options: --privileged
     timeout-minutes: 15
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl sudo gcc-mingw-w64-x86-64 xvfb xauth xdg-utils
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl sudo procps gcc-mingw-w64-x86-64 xvfb xauth xdg-utils
       - uses: actions/checkout@v5
       - run: |
+          # This computer is an Ubuntu, which forbids the box that Proton runs games in. Debian allows it
+          sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           useradd -m -s /bin/bash owner && echo 'owner ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/owner
           cp -r . /home/owner/duskbox && chown -R owner: /home/owner/duskbox
           sudo -u owner -H env USER=owner DEBIAN_FRONTEND=noninteractive bash /home/owner/duskbox/checks/windows-games.sh
