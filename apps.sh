@@ -9,7 +9,7 @@
 # is defined in this file or in /srv/duskbox, which only root can change.
 set -Eeuo pipefail
 root=/srv/duskbox
-names=(adguard immich homeassistant paperless mealie kavita navidrome audiomuse audiobookshelf stirlingpdf freshrss linkding syncthing uptimekuma plex seerr radarr sonarr ombi lidarr prowlarr qbittorrent cockpit)
+names=(adguard immich homeassistant paperless mealie kavita navidrome audiobookshelf stirlingpdf freshrss linkding syncthing uptimekuma plex seerr radarr sonarr ombi lidarr prowlarr qbittorrent cockpit)
 die() { echo "$*" >&2; exit 1; }
 compose() { docker compose -f "$root/$1/compose.yaml" "${@:2}"; }
 
@@ -21,9 +21,7 @@ about() {   # sets title, port and what; for apps that need them, user (Duskbox 
     navidrome) title="Navidrome" port=4533 what="your own music, on the TV and your phone"
       # Those from before Duskbox made the account have one that their owner chose
       if [ ! -d "$root/navidrome/data" ] || [ -f "$root/navidrome/password" ]; then user=duskbox; fi
-      tip="Put your songs in Media > Music, with a folder for each album. It gets a tile under More apps, where you sign in once. On your phone, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it this address, name and password." ;;
-    audiomuse) title="AudioMuse-AI" port=8095 what="music suggestions from your own songs" user=duskbox
-      tip="It listens to your songs on this PC, mostly at night, and sends nothing away. Every morning it fills the playlist Made for you, from what you played lately in Navidrome, and every Sunday it makes playlists by mood. It needs 8 GB of memory, and adds Navidrome if you don’t have it. The first time takes hours." ;;
+      tip="Put your songs in Media > Music, with a folder for each album. It gets a tile under More apps, where you sign in once, and makes playlists from what you play. On your phone, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it this address, name and password." ;;
     audiobookshelf) title="Audiobookshelf" port=13378 what="audiobooks and podcasts, remembering where you were" ;;
     immich) title="Immich" port=2283 what="backs up the photos on your phones" user=duskbox@home.local
       tip="Get the Immich app on your phone and give it this address. Photos are kept in Media > Phone photos: look, but don’t move or delete them there. Uses about 1 GB of memory. Finding people and things in photos is off, to leave room for games." ;;
@@ -61,8 +59,6 @@ about() {   # sets title, port and what; for apps that need them, user (Duskbox 
 definition() {
   local me; me="$(id -u "$owner"):$(id -g "$owner")"
   # Each app is on its own network. These names lead them to each other through this PC, whatever its address is
-  local muse=ghcr.io/neptunehub/audiomuse-ai:latest
-  grep -qw avx2 /proc/cpuinfo || muse+=-noavx2   # for older processors
   local films='"jellyfin:host-gateway", "radarr:host-gateway", "sonarr:host-gateway", "lidarr:host-gateway", "prowlarr:host-gateway", "qbittorrent:host-gateway"'
   case "$1" in
     adguard) cat <<S
@@ -91,54 +87,8 @@ services:
     image: deluan/navidrome:latest
     user: "$me"
     ports: ["\${LISTEN}:4533:4533"]
-    extra_hosts: ["audiomuse:host-gateway"]
-    environment:
-      TZ: "$(zone)"
-      ND_ENABLEINSIGHTSCOLLECTOR: "false"   # it would tell its makers how it is used
-      ND_AGENTS: "audiomuseai,deezer,listenbrainz"   # the first one is there once AudioMuse-AI is added
+    environment: {TZ: "$(zone)", ND_ENABLEINSIGHTSCOLLECTOR: "false"}   # it would tell its makers how it is used
     volumes: ["./data:/data", "$home/Media/Music:/music:ro"]
-    restart: unless-stopped
-S
-    ;;
-    # The worker does the listening. It gives way to everything else on this PC, such as games
-    audiomuse) cat <<S
-x-settings: &settings
-  TZ: "$(zone)"
-  POSTGRES_USER: audiomuse
-  POSTGRES_PASSWORD: "\${KEY}"
-  POSTGRES_DB: audiomusedb
-  POSTGRES_HOST: database
-  POSTGRES_PORT: "5432"
-  TEMP_DIR: /app/temp_audio
-  MEDIASERVER_TYPE: navidrome
-  NAVIDROME_URL: http://navidrome:4533
-  NAVIDROME_USER: duskbox
-  NAVIDROME_PASSWORD: "\${NAVIDROME}"
-  AUDIOMUSE_USER: duskbox
-  AUDIOMUSE_PASSWORD: "\${PASSWORD}"
-  API_TOKEN: "\${KEY}"
-  LYRICS_ENABLED: "false"   # writing down the words of every song would take days
-  SONIC_FINGERPRINT_CRON_PLAYLIST_NAME: "Made for you"
-services:
-  database:
-    image: postgres:15
-    user: "$me"
-    environment: {POSTGRES_USER: audiomuse, POSTGRES_PASSWORD: "\${KEY}", POSTGRES_DB: audiomusedb}
-    volumes: ["./postgres:/var/lib/postgresql/data"]
-    restart: unless-stopped
-  app:
-    image: $muse
-    depends_on: [database]
-    ports: ["\${LISTEN}:8095:8000"]
-    extra_hosts: ["navidrome:host-gateway"]
-    environment: {<<: *settings, SERVICE_TYPE: flask}
-    restart: unless-stopped
-  worker:
-    image: $muse
-    depends_on: [database]
-    extra_hosts: ["navidrome:host-gateway"]
-    environment: {<<: *settings, SERVICE_TYPE: worker}
-    cpu_shares: 64
     restart: unless-stopped
 S
     ;;
@@ -451,29 +401,24 @@ claim_navidrome() {
   send POST 4533/auth/createAdmin "$me" >/dev/null || true
   send POST 4533/auth/login "$me" >/dev/null
 }
-# muse METHOD PATH JSON: asks AudioMuse-AI something
-muse() { send "$1" "8095/api/$2" "${3:-}" "$(key_of audiomuse)"; }
-claim_audiomuse() { muse GET cron >/dev/null; }   # its account comes from its settings
-suggest_music() {
-  local plugin="$dir/audiomuseai.ndp" token key
-  # When it learns new songs, sorts them by mood, and makes the playlist. The backups are done by then
-  muse POST cron '{"name": "New songs", "task_type": "analysis", "cron_expr": "10 4 * * *", "enabled": true}' >/dev/null
-  muse POST cron '{"name": "Moods", "task_type": "clustering", "cron_expr": "40 4 * * 0", "enabled": true}' >/dev/null
-  muse POST cron '{"name": "Made for you", "task_type": "sonic_fingerprint", "cron_expr": "40 6 * * *", "enabled": true}' >/dev/null
-  muse POST analysis/start '{}' >/dev/null || true   # it may be busy with that already
-  # Instant Mix and artist radio, in Navidrome and its phone apps
-  curl -fsSL --retry 4 -m 120 -o "$plugin" https://github.com/NeptuneHub/AudioMuse-AI-NV-plugin/releases/download/v12/audiomuseai.ndp || return 1
-  echo "da8512c4f3b2d3a58fea611e3ab36c7ad53e7ddc7c9d9b16231101ae98809ed8  $plugin" | sha256sum -c --quiet || return 1
-  install -d -m700 -o "$owner" -g "$(id -g "$owner")" "$root/navidrome/data/plugins"
-  install -m600 -o "$owner" -g "$(id -g "$owner")" "$plugin" "$root/navidrome/data/plugins/audiomuseai.ndp"
-  key=$(key_of audiomuse)
-  token=$(send POST 4533/auth/login "{\"username\": \"duskbox\", \"password\": \"$(cat "$root/navidrome/password")\"}" | grep -oP '"token": ?"\K[^"]+') || return 1
-  navidrome_ POST plugin/rescan '{}' && navidrome_ PUT plugin/audiomuseai \
-    "{\"config\": \"{\\\"apiUrl\\\": \\\"http://audiomuse:8095\\\", \\\"apiToken\\\": \\\"$key\\\"}\", \"enabled\": true}"
+mixes() {   # NaviBeat Mixes makes playlists every night from what each person plays. It runs inside Navidrome and needs nothing from outside
+  local plugins="$root/navidrome/data/plugins" new="$root/navidrome/mixes.ndp" token me
+  [ ! -f "$plugins/navibeat-mixes.ndp" ] || return 0   # whoever turns it off keeps it off
+  me="{\"username\": \"$user\", \"password\": \"$(cat "$root/navidrome/password")\"}"
+  token=$(send POST 4533/auth/login "$me" | grep -oP '"token": ?"\K[^"]+') || return 1
+  curl -fsSL --retry 4 -m 120 -o "$new" https://github.com/nenadjokic/navibeat-mixes/releases/download/v0.9.37/navibeat-mixes.ndp || return 1
+  echo "a28423720a427313c364e97a30a2ce94ef72c9a5f91290512abdd71491d64a0c  $new" | sha256sum -c --quiet || return 1
+  install -d -m700 -o "$owner" -g "$(id -g "$owner")" "$plugins"
+  install -m600 -o "$owner" -g "$(id -g "$owner")" "$new" "$plugins/navibeat-mixes.ndp"
+  rm "$new"
+  # Only a few of the many it can make. It wants to know whose music it may look at before it can be turned on
+  if nd POST plugin/rescan '{}' && nd PUT plugin/navibeat-mixes '{"allUsers": true}' &&
+    nd PUT plugin/navibeat-mixes '{"config": "{\"prefix\": \"\", \"enableMorning\": false, \"enableAfternoon\": false, \"enableEvening\": false, \"enableNight\": false, \"enableEssentials\": false, \"enableGenreRadio\": false, \"enableArtistRadio\": false, \"enableDecade\": false}", "enabled": true}'
+  then return 0; fi
+  rm "$plugins/navibeat-mixes.ndp"
+  return 1
 }
-navidrome_() {
-  curl -sf -m 60 -o /dev/null -X "$1" -H 'Content-Type: application/json' -H @<(printf 'X-ND-Authorization: Bearer %s' "$token") --data-binary @<(printf '%s' "$3") "http://127.0.0.1:4533/api/$2"
-}
+nd() { curl -sf -m 60 -o /dev/null -X "$1" -H 'Content-Type: application/json' -H @<(printf 'X-ND-Authorization: Bearer %s' "$token") --data-binary @<(printf '%s' "$3") "http://127.0.0.1:4533/api/$2"; }
 mealie_token() { printf 'username=%s&password=%s' "$1" "$2" | curl -sf -m 20 --data-binary @- http://127.0.0.1:9925/api/auth/token | grep -oP '"access_token": ?"\K[^"]+'; }
 claim_mealie() {   # it always starts with this same public password
   local token
@@ -645,17 +590,10 @@ add() {
     echo "Your browser will warn once, because this PC made the certificate itself."
     return
   fi
-  if [ "$1" = audiomuse ]; then
-    [ -f "$root/navidrome/duskbox.json" ] || add navidrome
-    [ -f "$root/navidrome/password" ] && grep -q audiomuseai "$root/navidrome/compose.yaml" ||
-      die "Your Navidrome is from before Duskbox could connect it. Ask for help on the project page before you change it, so your playlists are kept."
-  fi
   [ -z "$user" ] || secrets
-  if [ "$1" = audiomuse ] && ! grep -q '^NAVIDROME=' "$dir/.env"; then echo "NAVIDROME=$(cat "$root/navidrome/password")" >> "$dir/.env"; fi
   case "$1" in
     homeassistant) hidden config ;;
     navidrome) mine data; theirs Media/Music ;;
-    audiomuse) mine postgres ;;
     audiobookshelf) mine config metadata; theirs Media/Audiobooks Media/Podcasts ;;
     syncthing) mine data; theirs Shared ;;
     uptimekuma) hidden data ;;
@@ -680,10 +618,10 @@ add() {
     [ "$try" -lt 3 ] || die "$title couldn't be downloaded or started. Check the internet connection and try again."
     sleep 10
   done
-  case "$1" in adguard) lock_adguard ;; immich|mealie|kavita|radarr|sonarr|ombi|lidarr|prowlarr|audiomuse) claim "$1" ;; navidrome) [ -z "$user" ] || claim "$1" ;; esac
+  case "$1" in adguard) lock_adguard ;; immich|mealie|kavita|radarr|sonarr|ombi|lidarr|prowlarr) claim "$1" ;; navidrome) [ -z "$user" ] || claim "$1" ;; esac
   printf '{"name": "%s", "port": %s}\n' "$title" "$port" > "$dir/duskbox.json"   # lets the TV's Server page show it
   case "$1" in radarr|sonarr|ombi|lidarr|prowlarr|qbittorrent) connect ;;
-    audiomuse) patiently claim_audiomuse && suggest_music || echo "It couldn't be connected to Navidrome completely. Add it again in a few minutes to retry." ;; esac
+    navidrome) [ -z "$user" ] || patiently mixes || echo "The playlists couldn't be set up. Add Navidrome again later to retry." ;; esac
   echo
   echo "$title is starting. Open http://$(hostname -I | cut -d' ' -f1):$port in a minute."
   if [ "$1" = adguard ]; then
