@@ -113,6 +113,8 @@ jobs:
             apps: navidrome audiobookshelf syncthing uptimekuma homeassistant adguard kavita freshrss linkding plex cockpit
           - part: big
             apps: immich paperless mealie stirlingpdf
+          - part: films
+            apps: seerr radarr sonarr prowlarr
     steps:
       - uses: actions/checkout@v5
       - run: bash checks/apps.sh ${{ matrix.apps }}

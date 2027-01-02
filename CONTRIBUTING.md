@@ -2,14 +2,16 @@
 
 Thank you for having a look. The most useful help right now is **trying it on real hardware** and telling us what happened, good or bad.
 
+**Pull requests are closed for now**, so the code only changes through the person who looks after this project. Problems, ideas and translations are welcome as an [issue](https://github.com/SkyblockDestiny/duskbox/issues/new/choose).
+
 ## Report a problem
 
 Open an [issue](https://github.com/SkyblockDestiny/duskbox/issues/new/choose). Say what you did, what you expected and what happened. On the PC, `duskbox doctor` checks the setup and says how to fix what it finds. `duskbox report` puts that and the latest messages in one file, without your name and addresses. Nothing is sent. Read it, and remove anything private before you post it.
 
-## Change something
+## Change your own copy
 
 1. Try the interface on any computer with Python 3: `python3 server.py --demo`, then open http://127.0.0.1:8484.
-2. Keep it small: one change per pull request, and a word on why.
+2. Keep it small: one change at a time.
 3. Run the tests: `python3 -m unittest`. With Node 22 and Chrome, also `node checks/ui.mjs` for the home screen and `node checks/navigate.mjs` for streaming sites.
 4. GitHub runs everything else, including drives, server apps and window switching on real Linux.
 
@@ -19,18 +21,18 @@ You don't have to be a programmer, and you can do it all on this website with a 
 
 **Improve a language that is already there**
 
-1. Open its file, for example [de.json](languages/de.json) for German, and choose the pencil (Edit). GitHub makes your own copy to work in.
-2. Each line has the English on the left and the translation on the right. Change only what is on the right, between the quotation marks. `""` means nobody has translated it yet, so the TV shows it in English.
-3. Choose **Commit changes**, then **Propose changes** and **Create pull request**. That's all. A check runs by itself and says in plain words if something is wrong.
+1. Open its file, for example [de.json](languages/de.json) for German.
+2. Each line has the English on the left and the translation on the right. Only what is on the right, between the quotation marks, is yours to change. `""` means nobody has translated it yet, so the TV shows it in English.
+3. Open an [issue](https://github.com/SkyblockDestiny/duskbox/issues/new/choose) with the lines you would change and your better translation. That's all.
 
-German and Spanish were translated by a computer. If you grew up with one of them, please read it through. When it's good, empty the `_note` at the top.
+German and Spanish were translated by a computer. If you grew up with one of them, please read it through, and say so if it's good.
 
 **Add a new language**
 
 1. Open [blank.json](languages/blank.json) and copy everything in it.
-2. In the languages folder, choose **Add file > Create new file**. Name it after the [two-letter code](https://en.wikipedia.org/wiki/List_of_ISO_639_language_codes) of the language, such as `fr.json` for French, and paste.
+2. Paste it into a new text file on your computer. Name it after the [two-letter code](https://en.wikipedia.org/wiki/List_of_ISO_639_language_codes) of the language, such as `fr.json` for French.
 3. At the top, fill in `_name` with the language's own name (`Français`) and `_english` with its English name (`French`). For a language that is written from right to left, change `_direction` to `rtl`.
-4. Translate as many lines as you like, and propose it as above. It doesn't have to be complete.
+4. Translate as many lines as you like, and attach the file to an issue, as a `.txt` or `.zip` if GitHub refuses it. It doesn't have to be complete.
 
 **Good to know**
 
@@ -52,7 +54,7 @@ German and Spanish were translated by a computer. If you grew up with one of the
 - **Few parts.** Python's standard library, plain JavaScript and Bash. A new dependency needs a good reason.
 - **Tools that run as root** must not trust anything a normal program can change.
 
-By contributing, you agree that your work is shared under the [MIT licence](LICENSE).
+By sending something in, you agree that your work is shared under the [MIT licence](LICENSE).
 
 ## Sending out an update
 

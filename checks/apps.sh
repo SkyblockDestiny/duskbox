@@ -22,6 +22,9 @@ signin() {   # APP USER PASSWORD
       curl -sf -m 20 -c "$jar" -o /dev/null http://127.0.0.1:9091/login/
       code=$(curl -s -m 20 -b "$jar" -o /dev/null -w '%{http_code}' -d "username=$2&password=$3&csrfmiddlewaretoken=$(awk '$6 ~ /csrftoken$/ {print $7}' "$jar")" http://127.0.0.1:9091/login/)
       [ "$code" = 302 ] ;;
+    radarr|sonarr|prowlarr)
+      local to; to=$(curl -s -m 20 -o /dev/null -w '%{redirect_url}' -d "username=$2&password=$3" "http://127.0.0.1:$(field "$1" port)/login")
+      [ -n "$to" ] && [[ "$to" != *loginFailed* ]] ;;
     *) return 1 ;;
   esac
 }
@@ -51,7 +54,7 @@ extra() {   # APP USER PASSWORD
 }
 
 all=$(bash apps.sh json | python3 -c 'import json, sys; print(*(a["id"] for a in json.load(sys.stdin)))')
-[ "$(wc -w <<<"$all")" = 15 ] || fail "the list isn't complete: $all"
+[ "$(wc -w <<<"$all")" = 19 ] || fail "the list isn't complete: $all"
 bash apps.sh list
 if bash apps.sh add ../../etc 2>/dev/null; then fail "it took a made-up name"; fi
 [ $# -gt 0 ] || read -ra all_names <<<"$all"
@@ -110,6 +113,25 @@ if has cockpit; then
   bash apps.sh remove cockpit
   if curl -sf -m 3 -o /dev/null http://127.0.0.1:9090/; then fail "Cockpit still runs"; fi
   echo "ok   Cockpit can be turned on and off"
+fi
+if has seerr; then
+  # It finds Jellyfin by this name. Jellyfin itself has its own check, so something else answers here
+  sudo docker run -d --name stand-in -p 8096:8000 python:3-alpine python -m http.server >/dev/null
+  for _ in $(seq 15); do if curl -sf -o /dev/null http://127.0.0.1:8096/; then break; fi; sleep 1; done
+  sudo docker compose -f /srv/duskbox/seerr/compose.yaml exec -T seerr wget -q -O /dev/null http://jellyfin:8096/ || fail "Seerr can't reach Jellyfin"
+  sudo docker rm -f stand-in >/dev/null
+  echo "ok   Seerr reaches Jellyfin"
+fi
+if has radarr && has sonarr && has prowlarr; then
+  ask() { curl -sf -m 20 -H "X-Api-Key: $(sudo sed -n 's/^KEY=//p' "/srv/duskbox/$1/.env")" "http://127.0.0.1:$2"; }
+  for name in prowlarr radarr sonarr; do bash apps.sh add "$name"; done
+  for name in prowlarr radarr sonarr; do signs_in "$name" duskbox "$(field "$name" password)" || fail "$name forgot its account"; done
+  ask prowlarr 9696/api/v1/applications | python3 -c 'import json, sys; assert sorted(a["name"] for a in json.load(sys.stdin)) == ["Radarr", "Sonarr"]' || fail "Prowlarr doesn't know Radarr and Sonarr"
+  ask radarr 7878/api/v3/rootfolder | grep /media/Movies >/dev/null || fail "Radarr has no folder"
+  ask sonarr 8989/api/v3/rootfolder | grep /media/Shows >/dev/null || fail "Sonarr has no folder"
+  [ "$(ask prowlarr 9696/api/v1/indexer)" = "[]" ] || fail "Prowlarr came with download sources"
+  if curl -sf -m 5 -o /dev/null http://127.0.0.1:7878/api/v3/rootfolder; then fail "Radarr answers anyone"; fi
+  echo "ok   Radarr, Sonarr and Prowlarr know each other, and have no download sources"
 fi
 if has uptimekuma; then
   bash apps.sh remove uptimekuma

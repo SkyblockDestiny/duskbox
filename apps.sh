@@ -9,7 +9,7 @@
 # is defined in this file or in /srv/duskbox, which only root can change.
 set -Eeuo pipefail
 root=/srv/duskbox
-names=(adguard immich homeassistant paperless mealie kavita navidrome audiobookshelf stirlingpdf freshrss linkding syncthing uptimekuma plex cockpit)
+names=(adguard immich homeassistant paperless mealie kavita navidrome audiobookshelf stirlingpdf freshrss linkding syncthing uptimekuma plex seerr radarr sonarr prowlarr cockpit)
 die() { echo "$*" >&2; exit 1; }
 compose() { docker compose -f "$root/$1/compose.yaml" "${@:2}"; }
 
@@ -35,6 +35,13 @@ about() {   # sets title, port and what; for apps that need them, user (Duskbox 
     syncthing) title="Syncthing" port=8384 what="keeps folders the same on your computers and phones" ;;
     uptimekuma) title="Uptime Kuma" port=3001 what="watches websites and devices, and tells you when one is down" ;;
     plex) title="Plex" port=32400 what="plays your films and shows, with the Plex app on any device" ;;
+    seerr) title="Seerr" port=5055 what="film and show requests you approve" ;;
+    radarr) title="Radarr" port=7878 what="finds and sorts the films you approve" user=duskbox
+      tip="Approved films arrive in Media > Movies. It comes without download sources or a download program: add your own, and only for films you’re allowed to download." ;;
+    sonarr) title="Sonarr" port=8989 what="finds and sorts the shows you approve" user=duskbox
+      tip="Approved shows arrive in Media > Shows. It comes without download sources or a download program: add your own, and only for shows you’re allowed to download." ;;
+    prowlarr) title="Prowlarr" port=9696 what="download sources for Radarr and Sonarr" user=duskbox
+      tip="It is empty at first. Add only sources you’re allowed to download from, and it passes them on to Radarr and Sonarr. Duskbox connects those by itself." ;;
     cockpit) title="Cockpit" port=9090 what="manages this PC from a browser: drives, logs, programs and a terminal" ;;
     *) die "There is no app called $1. See: bash apps.sh list" ;;
   esac
@@ -42,6 +49,8 @@ about() {   # sets title, port and what; for apps that need them, user (Duskbox 
 
 definition() {
   local me; me="$(id -u "$owner"):$(id -g "$owner")"
+  # Each app is on its own network. These names lead them to each other through this PC, whatever its address is
+  local films='"jellyfin:host-gateway", "radarr:host-gateway", "sonarr:host-gateway", "prowlarr:host-gateway"'
   case "$1" in
     adguard) cat <<S
 services:
@@ -229,6 +238,56 @@ services:
     restart: unless-stopped
 S
     ;;
+    seerr) cat <<S
+services:
+  seerr:
+    image: ghcr.io/seerr-team/seerr:latest
+    init: true
+    user: "$me"
+    ports: ["5055:5055"]
+    extra_hosts: [$films]
+    environment: ["TZ=$(zone)"]
+    volumes: ["./config:/app/config"]
+    restart: unless-stopped
+S
+    ;;
+    # Their folders have the same names as in Jellyfin
+    radarr) cat <<S
+services:
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    user: "$me"
+    ports: ["\${LISTEN}:7878:7878"]
+    extra_hosts: [$films]
+    environment: {TZ: "$(zone)", RADARR__AUTH__METHOD: Forms, RADARR__AUTH__REQUIRED: Enabled, RADARR__AUTH__APIKEY: "\${KEY}"}
+    volumes: ["./config:/config", "$home/Media:/media", "$home/Drives:/drives:rslave"]
+    restart: unless-stopped
+S
+    ;;
+    sonarr) cat <<S
+services:
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    user: "$me"
+    ports: ["\${LISTEN}:8989:8989"]
+    extra_hosts: [$films]
+    environment: {TZ: "$(zone)", SONARR__AUTH__METHOD: Forms, SONARR__AUTH__REQUIRED: Enabled, SONARR__AUTH__APIKEY: "\${KEY}"}
+    volumes: ["./config:/config", "$home/Media:/media", "$home/Drives:/drives:rslave"]
+    restart: unless-stopped
+S
+    ;;
+    prowlarr) cat <<S
+services:
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    user: "$me"
+    ports: ["\${LISTEN}:9696:9696"]
+    extra_hosts: [$films]
+    environment: {TZ: "$(zone)", PROWLARR__AUTH__METHOD: Forms, PROWLARR__AUTH__REQUIRED: Enabled, PROWLARR__AUTH__APIKEY: "\${KEY}"}
+    volumes: ["./config:/config"]
+    restart: unless-stopped
+S
+    ;;
   esac
 }
 
@@ -314,6 +373,51 @@ kavita_library() {
     \"folderWatchMode\": 1, \"includeInDashboard\": true, \"includeInSearch\": true, \"manageCollections\": true, \"manageReadingLists\": true, \"allowScrobbling\": false,
     \"allowMetadataMatching\": false, \"enableMetadata\": true, \"removePrefixForSortName\": false, \"inheritWebLinksFromFirstChapter\": false}" "$token" >/dev/null
 }
+# servarr NAME METHOD PATH: asks Radarr, Sonarr or Prowlarr something. What to send comes from stdin
+servarr() {
+  local at
+  case "$1" in radarr) at=7878/api/v3 ;; sonarr) at=8989/api/v3 ;; prowlarr) at=9696/api/v1 ;; esac
+  curl -sf -m 30 -X "$2" -H 'Content-Type: application/json' -H @<(printf 'X-Api-Key: %s' "$(key_of "$1")") --data-binary @- "http://127.0.0.1:$at/$3"
+}
+key_of() { sed -n 's/^KEY=//p' "$root/$1/.env"; }
+claim_servarr() {   # NAME PASSWORD
+  local new to
+  new=$(servarr "$1" GET config/host </dev/null | PASSWORD="$2" python3 -I -c 'import json, os, sys
+d, word = json.load(sys.stdin), os.environ["PASSWORD"]
+d.update(username="duskbox", password=word, passwordConfirmation=word, authenticationMethod="forms", authenticationRequired="enabled", analyticsEnabled=False)
+print(json.dumps(d))') || return 1
+  servarr "$1" PUT config/host/1 <<<"$new" >/dev/null || return 1
+  to=$(printf 'username=duskbox&password=%s' "$2" | curl -s -m 20 -o /dev/null -w '%{redirect_url}' --data-binary @- "http://127.0.0.1:$port/login")
+  [ -n "$to" ] && [[ "$to" != *loginFailed* ]]
+}
+claim_radarr() { claim_servarr radarr "$1"; }
+claim_sonarr() { claim_servarr sonarr "$1"; }
+claim_prowlarr() { claim_servarr prowlarr "$1"; }
+
+folder_for() {   # gives Radarr or Sonarr its folder, unless it has one
+  local have; have=$(servarr "$1" GET rootfolder </dev/null) || return 1
+  [[ "$have" == *'"path"'* ]] || servarr "$1" POST rootfolder <<<"{\"path\": \"$2\"}" >/dev/null
+}
+introduce() {   # lets Prowlarr pass its sources on. NAME TITLE PORT CATEGORIES
+  local have; have=$(servarr prowlarr GET applications </dev/null) || return 1
+  [[ "$have" != *"\"$2Settings\""* ]] || return 0
+  servarr prowlarr POST applications >/dev/null <<<"{\"name\": \"$2\", \"syncLevel\": \"fullSync\", \"implementation\": \"$2\", \"configContract\": \"$2Settings\", \"tags\": [],
+    \"fields\": [{\"name\": \"prowlarrUrl\", \"value\": \"http://prowlarr:9696\"}, {\"name\": \"baseUrl\", \"value\": \"http://$1:$3\"},
+      {\"name\": \"apiKey\", \"value\": \"$(key_of "$1")\"}, {\"name\": \"syncCategories\", \"value\": [$4]}]}"
+}
+patiently() { for _ in $(seq 30); do if "$@"; then return 0; fi; sleep 2; done; return 1; }   # they have just started
+connect_films() {   # whichever of them are there, in whatever order they were added
+  local good=1
+  there() { [ -f "$root/$1/duskbox.json" ]; }
+  if there radarr; then patiently folder_for radarr /media/Movies || good=0; fi
+  if there sonarr; then patiently folder_for sonarr /media/Shows || good=0; fi
+  if there prowlarr; then
+    if there radarr; then patiently introduce radarr Radarr 7878 "2000, 2010, 2020, 2030, 2040, 2045, 2050, 2060, 2070, 2080" || good=0; fi
+    if there sonarr; then patiently introduce sonarr Sonarr 8989 "5000, 5010, 5020, 5030, 5040, 5045, 5050" || good=0; fi
+  fi
+  [ "$good" = 1 ] || echo "These apps couldn't be connected to each other. Add $title again in a few minutes to retry."
+}
+
 claim() {   # makes the account, then opens the app to the network
   grep -q '^LISTEN=127' "$dir/.env" || return 0
   for _ in $(seq 90); do
@@ -352,6 +456,8 @@ add() {
     syncthing) mine data; theirs Shared ;;
     uptimekuma) hidden data ;;
     plex) mine config transcode; theirs Media Drives ;;
+    seerr|prowlarr) mine config ;;
+    radarr|sonarr) mine config; theirs Media/Movies Media/Shows Drives ;;
     adguard) hidden conf work ;;
     immich) mine thumbs encoded-video cache redis postgres; theirs "Media/Phone photos/thumbs" "Media/Phone photos/encoded-video" ;;
     paperless) mine data media export redis; theirs "Shared/Paperless inbox" ;;
@@ -367,8 +473,9 @@ add() {
     [ "$try" -lt 3 ] || die "$title couldn't be downloaded or started. Check the internet connection and try again."
     sleep 10
   done
-  case "$1" in adguard) lock_adguard ;; immich|mealie|kavita) claim "$1" ;; esac
+  case "$1" in adguard) lock_adguard ;; immich|mealie|kavita|radarr|sonarr|prowlarr) claim "$1" ;; esac
   printf '{"name": "%s", "port": %s}\n' "$title" "$port" > "$dir/duskbox.json"   # lets the TV's Server page show it
+  case "$1" in radarr|sonarr|prowlarr) connect_films ;; esac
   echo
   echo "$title is starting. Open http://$(hostname -I | cut -d' ' -f1):$port in a minute."
   if [ "$1" = adguard ]; then
@@ -377,6 +484,9 @@ add() {
     echo "While this PC is off, devices that use it have no internet. To undo it, set the router's DNS back to automatic."
   elif [ "$1" = syncthing ]; then
     echo "Only this PC can open its settings: go to http://127.0.0.1:$port in the browser on the TV."
+  elif [ "$1" = seerr ]; then
+    echo "Choose Jellyfin, with the address jellyfin and port 8096, and sign in with your Jellyfin name and password."
+    echo "Do it soon: whoever does this first is in charge of it."
   elif [ -n "$user" ]; then
     echo "Sign in as $user with the password $(cat "$dir/password")"
     [ -z "$tip" ] || echo "$tip"
