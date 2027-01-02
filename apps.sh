@@ -9,7 +9,7 @@
 # is defined in this file or in /srv/duskbox, which only root can change.
 set -Eeuo pipefail
 root=/srv/duskbox
-names=(adguard immich homeassistant paperless mealie kavita navidrome audiobookshelf stirlingpdf freshrss linkding syncthing uptimekuma plex seerr radarr sonarr ombi lidarr prowlarr qbittorrent cockpit)
+names=(adguard immich homeassistant paperless mealie kavita navidrome newfoundland audiobookshelf stirlingpdf freshrss linkding syncthing uptimekuma plex seerr radarr sonarr ombi lidarr prowlarr qbittorrent cockpit)
 die() { echo "$*" >&2; exit 1; }
 compose() { docker compose -f "$root/$1/compose.yaml" "${@:2}"; }
 
@@ -22,6 +22,9 @@ about() {   # sets title, port and what; for apps that need them, user (Duskbox 
       # Those from before Duskbox made the account have one that their owner chose
       if [ ! -d "$root/navidrome/data" ] || [ -f "$root/navidrome/password" ]; then user=duskbox; fi
       tip="Put your songs in Media > Music, with a folder for each album. It gets a tile under More apps, where you sign in once, and makes playlists from what you play. On your phone, get a free app such as Amperfy for iPhone or Ultrasonic for Android, and give it this address, name and password." ;;
+    newfoundland) title="Newfoundland" port=8097 what="suggests songs you don’t have yet"
+      if [ ! -d "$root/navidrome/data" ] || [ -f "$root/navidrome/password" ]; then user=duskbox; fi   # Navidrome's account
+      tip="Every day it makes a list of new songs that fit what you play, with a short preview of each. With Ombi, one press asks for the album. It brings Navidrome along if you don’t have it, and everyone signs in with their Navidrome name and password. It looks up artists at Deezer, without saying who you are." ;;
     audiobookshelf) title="Audiobookshelf" port=13378 what="audiobooks and podcasts, remembering where you were" ;;
     immich) title="Immich" port=2283 what="backs up the photos on your phones" user=duskbox@home.local
       tip="Get the Immich app on your phone and give it this address. Photos are kept in Media > Phone photos: look, but don’t move or delete them there. Uses about 1 GB of memory. Finding people and things in photos is off, to leave room for games." ;;
@@ -89,6 +92,25 @@ services:
     ports: ["\${LISTEN}:4533:4533"]
     environment: {TZ: "$(zone)", ND_ENABLEINSIGHTSCOLLECTOR: "false"}   # it would tell its makers how it is used
     volumes: ["./data:/data", "$home/Media/Music:/music:ro"]
+    restart: unless-stopped
+S
+    ;;
+    newfoundland) cat <<S
+services:
+  newfoundland:
+    image: python:3-alpine
+    command: python -u /newfoundland.py
+    user: "$me"
+    ports: ["8097:8097"]
+    extra_hosts: ["navidrome:host-gateway", "ombi:host-gateway"]
+    environment:
+      TZ: "$(zone)"
+      NEWFOUNDLAND_NAVIDROME: http://navidrome:4533
+      NEWFOUNDLAND_OMBI: "\${OMBI:-}"
+      NEWFOUNDLAND_OMBI_USER: duskbox
+      NEWFOUNDLAND_OMBI_PASSWORD: "\${OMBI_PASSWORD:-}"
+      NEWFOUNDLAND_DATA: /data
+    volumes: ["./newfoundland.py:/newfoundland.py:ro", "./data:/data"]
     restart: unless-stopped
 S
     ;;
@@ -419,6 +441,12 @@ mixes() {   # NaviBeat Mixes makes playlists every night from what each person p
   return 1
 }
 nd() { curl -sf -m 60 -o /dev/null -X "$1" -H 'Content-Type: application/json' -H @<(printf 'X-ND-Authorization: Bearer %s' "$token") --data-binary @<(printf '%s' "$3") "http://127.0.0.1:4533/api/$2"; }
+get_newfoundland() {   # Duskbox's own finder for new songs, from its own project. Exactly this version, whatever happens there
+  local new="$root/newfoundland/newfoundland.new" at="$root/newfoundland/newfoundland.py" sum=89605df7cd0183f5376a854423c3ab13af0a2e21c38595abe7511fc1c4b6b00f
+  if echo "$sum  $at" | sha256sum -c --status 2>/dev/null; then return 0; fi
+  curl -fsSL --retry 4 -m 120 -o "$new" https://raw.githubusercontent.com/SkyblockDestiny/newfoundland/c5b4435cc48418bb3272243ec635b0d922dcab09/newfoundland.py &&
+    echo "$sum  $new" | sha256sum -c --quiet && chmod 644 "$new" && mv "$new" "$at"
+}
 mealie_token() { printf 'username=%s&password=%s' "$1" "$2" | curl -sf -m 20 --data-binary @- http://127.0.0.1:9925/api/auth/token | grep -oP '"access_token": ?"\K[^"]+'; }
 claim_mealie() {   # it always starts with this same public password
   local token
@@ -546,6 +574,10 @@ connect() {   # whichever of them are there, in whatever order they were added
     patiently folder_for lidarr /media/Music ', "name": "Music", "defaultQualityProfileId": 1, "defaultMetadataProfileId": 1, "defaultMonitorOption": "all", "defaultNewItemMonitorOption": "all", "defaultTags": []' || good=0
     if there ombi; then patiently introduce_ombi || good=0; fi
   fi
+  if there newfoundland && there ombi && ! grep -q '^OMBI=' "$root/newfoundland/.env"; then
+    printf 'OMBI=http://ombi:3579\nOMBI_PASSWORD=%s\n' "$(cat "$root/ombi/password")" >> "$root/newfoundland/.env"
+    compose newfoundland up -d || good=0
+  fi
   if there qbittorrent; then
     if there radarr; then patiently give_downloader radarr movieCategory || good=0; fi
     if there sonarr; then patiently give_downloader sonarr tvCategory || good=0; fi
@@ -590,10 +622,16 @@ add() {
     echo "Your browser will warn once, because this PC made the certificate itself."
     return
   fi
-  [ -z "$user" ] || secrets
+  if [ "$1" = newfoundland ]; then
+    [ -f "$root/navidrome/duskbox.json" ] || add navidrome
+    [ ! -f "$root/navidrome/password" ] || install -m600 "$root/navidrome/password" "$dir/password"   # the same account
+    [ -f "$dir/.env" ] || (umask 077; touch "$dir/.env")
+    get_newfoundland || die "$title couldn't be downloaded. Check the internet connection and try again."
+  elif [ -n "$user" ]; then secrets; fi
   case "$1" in
     homeassistant) hidden config ;;
     navidrome) mine data; theirs Media/Music ;;
+    newfoundland) mine data ;;
     audiobookshelf) mine config metadata; theirs Media/Audiobooks Media/Podcasts ;;
     syncthing) mine data; theirs Shared ;;
     uptimekuma) hidden data ;;
@@ -620,7 +658,7 @@ add() {
   done
   case "$1" in adguard) lock_adguard ;; immich|mealie|kavita|radarr|sonarr|ombi|lidarr|prowlarr) claim "$1" ;; navidrome) [ -z "$user" ] || claim "$1" ;; esac
   printf '{"name": "%s", "port": %s}\n' "$title" "$port" > "$dir/duskbox.json"   # lets the TV's Server page show it
-  case "$1" in radarr|sonarr|ombi|lidarr|prowlarr|qbittorrent) connect ;;
+  case "$1" in radarr|sonarr|ombi|lidarr|prowlarr|qbittorrent|newfoundland) connect ;;
     navidrome) [ -z "$user" ] || patiently mixes || echo "The playlists couldn't be set up. Add Navidrome again later to retry." ;; esac
   echo
   echo "$title is starting. Open http://$(hostname -I | cut -d' ' -f1):$port in a minute."
@@ -725,7 +763,10 @@ main() {
         # One that was removed keeps its file, and must not come back. Programs from own.sh are updated there
         if [ ! -f "$n" ] || [ ! -f "$(dirname "$n")/duskbox.json" ] || [ -f "$(dirname "$n")/own" ]; then continue; fi
         n=$(basename "$(dirname "$n")")
-        if [ -z "${2:-}" ] || [ "$2" = "$n" ]; then echo "== $n"; compose "$n" pull; compose "$n" up -d; fi
+        if [ -z "${2:-}" ] || [ "$2" = "$n" ]; then
+          echo "== $n"; compose "$n" pull
+          if [ "$n" = newfoundland ] && get_newfoundland; then compose "$n" up -d --force-recreate; else compose "$n" up -d; fi
+        fi
       done ;;
     *) sed -n '2,7p' "$0" ;;
   esac
