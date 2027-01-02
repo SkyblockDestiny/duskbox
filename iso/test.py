@@ -188,6 +188,36 @@ screenshot("4-vlc")
 ssh(api + "home", check=False)
 time.sleep(5)
 screenshot("5-home-again")
+
+
+say("opening every app from the couch")   # only the TV's own ways are used: no desktop, mouse or terminal
+SLOW = {"steam": 150, "epic": 100, "claude": 60, "youtube": 50, "jellyfin": 50, "retroarch": 50, "fcast": 50}
+got = json.loads(ssh("curl -sf http://127.0.0.1:8484/api/apps", quiet=True).stdout)
+state = lambda: json.loads(ssh("curl -s http://127.0.0.1:8484/api/state", check=False, quiet=True).stdout or "{}")
+tour, lines = [], [ssh("df -h / | tail -n 1; free -m | head -n 2; ~/.local/bin/duskbox doctor", check=False, quiet=True).stdout]
+for a in got:
+    if a.get("action") or a["id"] in ("rocketleague", "windows"):   # pages of Duskbox, and two that need a game first
+        continue
+    told = ssh(api.replace("{}", json.dumps({"id": a["id"]})) + "open", check=False, quiet=True).stdout.strip()
+    time.sleep(SLOW.get(a["id"], 30))
+    screenshot(f"app-{len(tour) + 10}-{a['id']}")
+    s = state()
+    open_ = a["id"] in s.get("running", []) and s.get("front", a["id"]) == a["id"]
+    ssh(api + "home", check=False, quiet=True)
+    ssh(api.replace("{}", json.dumps({"id": a["id"]})) + "close", check=False, quiet=True)
+    end, gone = time.time() + 40, False
+    while time.time() < end and not gone:
+        time.sleep(2)
+        gone = a["id"] not in state().get("running", [])
+    tour.append(a["id"])
+    lines.append(f"{'ok  ' if open_ and gone else 'LOOK'} {a['name']:<18} {'opened' if open_ else 'did not stay open'}, {'closed' if gone else 'did not close'}  {told[:90]}  {str(s.get('error') or '')[:120]}")
+    print(lines[-1], flush=True)
+lines.append(ssh("tail -n 60 ~/.local/share/duskbox-data/apps.log", check=False, quiet=True).stdout)
+(work / "results.txt").write_text("\n".join(lines))
+pictures = sorted(work.glob("app-*.png"))
+for n in range(0, len(pictures), 6):   # a few sheets are easier to go through than thirty pictures
+    run("montage", "-label", "%t", *pictures[n:n + 6], "-tile", "2x3", "-geometry", "960x540+6+6", "-quality", "82", work / f"sheet-{n // 6 + 1}.jpg")
+
 p.kill()
 if failed:
     raise SystemExit("FAIL: " + ", ".join(failed))
