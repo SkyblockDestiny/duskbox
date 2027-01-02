@@ -5,28 +5,35 @@
 #   bash backup.sh restore    get files back from any day, into a new folder
 #   bash backup.sh status     when the last backup was, and whether it worked
 #   bash backup.sh off        stop the nightly backups (the ones you have stay)
+# For a second backup beside the first, such as one away from home, put "offsite" in front: bash backup.sh offsite setup
 # setup installs this as /usr/local/sbin/duskbox-backup, which runs as root at night. The owner can change most folders it works with,
 # so it never trusts their paths: it holds on to each folder, checks that it is the real one, and works in a private view of the PC
 # that nobody else can change (see hold and backup).
 set -Eeuo pipefail
 umask 022
 tool=/usr/local/sbin/duskbox-backup
+name=duskbox-backup shown=backup.json cmd="bash backup.sh" at=02:30 day=15 mode=()
 etc=/etc/duskbox-backup        # the key and the settings, for root only
 state=/var/lib/duskbox-backup  # what happened last
 work=/run/duskbox-backup       # the private view goes here
-paused=/run/duskbox-backup.paused why=/run/duskbox-backup.why lock=/run/duskbox-backup.lock
+paused=/run/duskbox-backup.paused why=/run/duskbox-backup.why lock=/run/duskbox-backup.lock   # both backups use this lock, so they take turns
+cache=/var/cache/duskbox-backup
+offsite() {   # the second one has its own key, settings and hour
+  name=duskbox-backup-offsite shown=backup-offsite.json cmd="bash backup.sh offsite" at=03:30 day=16 mode=(offsite)
+  etc=/etc/$name state=/var/lib/$name work=/run/$name paused=/run/$name.paused why=/run/$name.why cache=/var/cache/$name
+}
 apps=/srv/duskbox
 junk=(Temp CrashDumps D3DSCache NVIDIA)   # what Windows programs keep in AppData/Local that nobody needs back
 names=(--host duskbox --tag duskbox)   # the same after a reinstall or a new PC name
 die() { echo "$*" >&2; [ -z "${inside:-}" ] || echo "$*" > "$why"; exit "${refuse:-1}"; }
 r() { restic --retry-lock 5m "${options[@]}" "$@"; }
-in_private() { unshare --mount --propagation private -- bash "$self" inside "$@"; }
+in_private() { unshare --mount --propagation private -- bash "$self" "${mode[@]}" inside "$@"; }
 
 # ---------- telling the TV ----------
 
 report() {   # /run is empty after a restart, so the copy in $state is put back at boot
   install -d -m755 /run/duskbox
-  python3 -I - "$state" "$to" <<'P'
+  python3 -I - "$state" "$to" "/run/duskbox/$shown" <<'P'
 import json, sys
 from pathlib import Path
 state = Path(sys.argv[1])
@@ -36,13 +43,13 @@ def read(name):
 message = read("message")
 out = json.dumps({"to": sys.argv[2], "ok": not message, "message": message, "last": int(read("last") or 0),
                   "since": int(read("since") or 0), "damaged": (state / "damaged").exists()})
-for f in state / "report.json", Path("/run/duskbox/backup.json"):
+for f in state / "report.json", Path(sys.argv[3]):
     new = f.with_suffix(".new")
     new.write_text(out)
     new.chmod(0o644)
     new.replace(f)
 P
-  systemctl is-enabled -q duskbox-backup.timer || rm -f /run/duskbox/backup.json   # turned off, so nothing to warn about
+  systemctl is-enabled -q $name.timer || rm -f "/run/duskbox/$shown"   # turned off, so nothing to warn about
 }
 
 # ---------- drives and folders ----------
@@ -60,7 +67,7 @@ extra_drives() {   # the mounted drives in ~/Drives
   local d
   for d in "$home"/Drives/*/; do
     d=${d%/}
-    if [[ "${d##*/}" =~ ^[A-Za-z0-9_-]{1,16}$ ]] && [ ! -L "$d" ] && mountpoint -q "$d"; then echo "${d##*/}"; fi
+    if [[ "${d##*/}" =~ ^[A-Za-z0-9_-]{1,16}$ ]] && [ ! -L "$d" ] && mountpoint -q "$d" && [ "$(findmnt -nvo FSTYPE -M "$d" | head -n1)" != fuse.mergerfs ]; then echo "${d##*/}"; fi   # a pool only shows what is on other drives
   done
 }
 unixy() { case "$(findmnt -nvo FSTYPE --target "$1" | head -n1)" in ext4 | xfs | btrfs) ;; *) return 1 ;; esac; }   # these know what belongs to root
@@ -99,11 +106,11 @@ saves_size() {   # of what is in $found, in bytes
 large() { [ "$1" -gt 5000000000 ]; }
 
 settings() {
-  [ -f "$etc/config" ] || die "Backups aren't set up yet. Run: bash backup.sh setup"
+  [ -f "$etc/config" ] || die "Backups aren't set up yet. Run: $cmd setup"
   games=yes   # for a setup from before there was a choice
   # shellcheck disable=SC1090,SC1091
   source "$etc/config"   # only root can write it. Sets owner, home, to, uuid, folder, media, games and drives
-  export RESTIC_PASSWORD_FILE="$etc/key" RESTIC_CACHE_DIR=/var/cache/duskbox-backup
+  export RESTIC_PASSWORD_FILE="$etc/key" RESTIC_CACHE_DIR=$cache
   options=()
 }
 
@@ -211,7 +218,7 @@ backup() {
   done
   if [ "$games" = yes ]; then
     saves
-    if large "$(saves_size)"; then echo "The game saves take more than 5 GB. To leave them out, run: bash backup.sh setup"; fi
+    if large "$(saves_size)"; then echo "The game saves take more than 5 GB. To leave them out, run: $cmd setup"; fi
     for src in "${found[@]}"; do   # one that turned into a link is left out. That is no reason to go without a backup
       if hold "$src" "$view$src" && { [ -z "$uuid" ] || [ "$(uuid_of "$view$src")" != "$uuid" ]; }; then paths+=("$src"); else cd /; echo "Left out: $src"; fi
     done
@@ -420,7 +427,7 @@ finish() {
   rm -f "${state:?}/last" "${state:?}/message" "${state:?}/damaged"; date +%s > "$state/since"
   units; report
   trap - EXIT; rm -rf "${etc:?}.before"
-  systemctl start --no-block duskbox-backup.service
+  systemctl start --no-block $name.service
 }
 
 setup() {
@@ -456,6 +463,10 @@ S
   begin
   if [ "$n" -eq "$most" ]; then other_computer
   else to=${spots[$((n - 1))]}; uuid=$(uuid_of "$home/Drives/$to"); [ -n "$uuid" ] || die "This drive has no id, so it can't be used safely."; fi
+  d=/etc/duskbox-backup; [ "${#mode[@]}" -gt 0 ] || d=/etc/duskbox-backup-offsite
+  if [ -f "$d/config" ] && [ "$(grep -E '^(to|uuid|folder)=' "$d/config")" = "$(declare -p to uuid folder | sed -E 's/^declare -[-a-zA-Z]+ //')" ]; then
+    die "Your other backup goes there already. Choose another place, or one broken drive could take both."
+  fi
 
   read -rp "Include all of the Media folder? Movies need a lot of room. Photos from your phones are always included. [y/N] " yes
   if [[ "$yes" =~ ^[Yy] ]]; then media=yes; fi
@@ -478,10 +489,10 @@ S
   finish
   cat <<S
 
-Done. The first backup has started, and can take hours. After that it runs every night at 2:30, or when the PC is next on.
+Done. The first backup has started, and can take hours. After that it runs every night at ${at#0}, or when the PC is next on.
 If it fails, or there is no new backup for 3 days, the TV tells you.
-  See how it went:   bash backup.sh status
-  Get files back:    bash backup.sh restore    (try it once, so you know how)
+  See how it went:   $cmd status
+  Get files back:    $cmd restore    (try it once, so you know how)
 S
 }
 
@@ -495,7 +506,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
-ExecStart=$tool $2
+ExecStart=$tool ${mode[*]} $2
 Nice=15
 CPUWeight=20
 IOSchedulingClass=idle
@@ -503,15 +514,15 @@ S
 }
 
 units() {
-  { unit "every night" run; echo "ExecStopPost=$tool resume"; } > /etc/systemd/system/duskbox-backup.service   # even if it gets killed, no app stays paused
-  unit "monthly check" check > /etc/systemd/system/duskbox-backup-check.service
+  { unit "every night" run; echo "ExecStopPost=$tool ${mode[*]} resume"; } > "/etc/systemd/system/$name.service"   # even if it gets killed, no app stays paused
+  unit "monthly check" check > "/etc/systemd/system/$name-check.service"
   local timer='[Unit]\nDescription=Duskbox backup, %s\n\n[Timer]\nOnCalendar=%s\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n'
   # shellcheck disable=SC2059
-  { printf "$timer" "every night" "*-*-* 02:30" > /etc/systemd/system/duskbox-backup.timer
-    printf "$timer" "monthly check" "*-*-15 05:00" > /etc/systemd/system/duskbox-backup-check.timer; }
-  printf 'd /run/duskbox 0755 root root -\nC /run/duskbox/backup.json 0644 root root - %s/report.json\n' "$state" > /etc/tmpfiles.d/duskbox-backup.conf
+  { printf "$timer" "every night" "*-*-* $at" > "/etc/systemd/system/$name.timer"
+    printf "$timer" "monthly check" "*-*-$day 05:00" > "/etc/systemd/system/$name-check.timer"; }
+  printf 'd /run/duskbox 0755 root root -\nC /run/duskbox/%s 0644 root root - %s/report.json\n' "$shown" "$state" > "/etc/tmpfiles.d/$name.conf"
   systemctl daemon-reload
-  systemctl enable --now duskbox-backup.timer duskbox-backup-check.timer
+  systemctl enable --now $name.timer $name-check.timer
 }
 
 # ---------- the same from the TV ----------
@@ -544,7 +555,7 @@ tv_setup() {   # owner, drive, all of Media, game saves, the other drives. The k
   IFS= read -r typed || true
   typed=$(printf '%s' "$typed" | tidy_key)
   [[ "$typed" =~ ^([a-z0-9]{5}-){4}[a-z0-9]{5}$ ]] || die "A key has 25 letters and numbers. Look at your note again."
-  if systemctl is-enabled -q duskbox-backup.timer 2>/dev/null; then die "Backups are already on. In a terminal, bash ~/duskbox/backup.sh setup can change them."; fi
+  if systemctl is-enabled -q $name.timer 2>/dev/null; then die "Backups are already on. In a terminal, bash ~/duskbox/backup.sh setup can change them."; fi
   for d in "$to" "$@"; do has "$d" || die "The drive $d isn't connected any more. Nothing was changed."; done
   unixy "$home/Drives/$to" || die "$to can't be used, because of how it is formatted."
   if same_disk "$home/Drives/$to" "$home"; then die "$to can't be used, because it's on the same disk as your files."; fi
@@ -611,16 +622,16 @@ tv_restore() {   # id, part. Runs by itself, so every answer goes through progre
   return "$rc"
 }
 tv_restore_inside() {
-  local id=$1 part=$2 day old p dir parts=() args=() need free size left rc=0
+  local id=$1 part=$2 from old p dir parts=() args=() need free size left rc=0
   open_to; unlock
-  day=$(days "$id")
-  old=$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])[0]["old"])' "$day") || die "That backup isn't there any more. Look at the list again."
+  from=$(days "$id")
+  old=$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])[0]["old"])' "$from") || die "That backup isn't there any more. Look at the list again."
   mapfile -t parts < <(python3 -I -c '
 import json, sys
 have, want = json.loads(sys.argv[1])[0]["parts"], {"Photos": "Media/Phone photos"}.get(sys.argv[2], sys.argv[2])
 for p in have:
     if want in ("all", p) or p == "Media" and want == "Media/Phone photos":
-        print(want if want != "all" else p)' "$day" "$part")
+        print(want if want != "all" else p)' "$from" "$part")
   [ "${#parts[@]}" -gt 0 ] || die "That isn't in this backup."
   need=$(r ls --json --recursive "$id" "${parts[@]/#/$old/}" | python3 -I -c '
 import json, sys
@@ -674,18 +685,19 @@ P
 
 status() {
   local last
-  if systemctl is-enabled -q duskbox-backup.timer 2>/dev/null; then echo "Backups go to $to every night."
-  else echo "Nightly backups are off. Turn them on with: bash backup.sh setup"; fi
+  if systemctl is-enabled -q $name.timer 2>/dev/null; then echo "Backups go to $to every night."
+  else echo "Nightly backups are off. Turn them on with: $cmd setup"; fi
   if [ -f "$state/last" ]; then read -r last < "$state/last"; echo "The last good one: $(date -d "@$last" '+%A %e %B, %H:%M')"; else echo "There is no finished backup yet."; fi
-  if [ "$(systemctl show -P ActiveState duskbox-backup.service)" = activating ]; then echo "One is running now."
+  if [ "$(systemctl show -P ActiveState $name.service)" = activating ]; then echo "One is running now."
   elif [ -s "$state/message" ]; then echo "The latest try failed: $(cat "$state/message")"; fi
-  if [ -e "$state/damaged" ]; then echo "The monthly check found a problem. Details: journalctl -u duskbox-backup-check"; fi
+  if [ -e "$state/damaged" ]; then echo "The monthly check found a problem. Details: journalctl -u $name-check"; fi
 }
 
 main() {
   self=$(realpath "$0")
+  if [ "${1:-}" = offsite ]; then offsite; shift; fi
   if [ "$(id -u)" -ne 0 ]; then
-    case "${1:-status}" in setup | now | restore | status | off) exec sudo bash "$self" "$@" ;; *) sed -n '2,7p' "$self"; exit ;; esac
+    case "${1:-status}" in setup | now | restore | status | off) exec sudo bash "$self" "${mode[@]}" "$@" ;; *) sed -n '2,7p' "$self"; exit ;; esac
   fi
   # Restic, docker and ssh obey files in $HOME, so it must never be the owner's here
   export HOME=/root DOCKER_CONFIG=/root/.docker PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -699,17 +711,17 @@ main() {
   case "${1:-status}" in
     now)
       echo "Backing up to $to. You can close this; it carries on by itself."
-      systemctl start duskbox-backup.service || rc=1
+      systemctl start $name.service || rc=1
       status; return "$rc" ;;
     status) status ;;
     restore)
       exec 9>"$lock"
-      flock -n 9 || die "A backup is running. Try again when it's done: bash backup.sh status"
+      flock -n 9 || die "A backup is running. Try again when it's done: $cmd status"
       in_private restore ;;
     off)
-      systemctl disable --now duskbox-backup.timer duskbox-backup-check.timer
-      rm -f /etc/tmpfiles.d/duskbox-backup.conf /run/duskbox/backup.json
-      echo "Nightly backups are off. The ones you have are still on $to, and bash backup.sh restore still works." ;;
+      systemctl disable --now $name.timer $name-check.timer
+      rm -f "/etc/tmpfiles.d/$name.conf" "/run/duskbox/$shown"
+      echo "Nightly backups are off. The ones you have are still on $to, and $cmd restore still works." ;;
     # The rest is only for this tool itself
     run) run ;;
     check) check ;;

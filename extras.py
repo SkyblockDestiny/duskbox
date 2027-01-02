@@ -1,6 +1,6 @@
 """Everything beyond opening apps: Jellyfin, sound, weather, photos, the sleep timer and home screen layout."""
-import json, os, re, shutil, socket, threading, time, urllib.error, urllib.parse, urllib.request
-from datetime import date, timedelta
+import json, os, re, shutil, socket, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from alerts import Alerts
@@ -371,7 +371,7 @@ class Extras:
         self.storage = Storage(hub.demo)
         self.steam, self.bt = Games(), Bluetooth()
         self.library = AllGames(hub, self.profiles, self.steam)
-        self.updates = Updates(Path(__file__).resolve().parent, busy=lambda: bool(hub.running), auto=lambda: self.settings.get("autoupdate") is not False)
+        self.updates = Updates(Path(__file__).resolve().parent, busy=lambda: bool(hub.running), auto=lambda: self.settings.get("autoupdate") is True)
         has_server = lambda: bool(self.jellyfin.login) or (Path.home() / "server/jellyfin/compose.yaml").exists()
         self.health = Health(self.jellyfin.url, has_server, self.updates)
         self.alerts = Alerts(self.settings, self.health, hub.demo)
@@ -552,6 +552,49 @@ class Extras:
         # The QR code has the numbers, because older Android phones can't find names that end in .local
         return {"state": state, "port": int(port), "name": url(me + ".local"), "address": ip and url(ip), "qr": quiet("qrencode", "-t", "SVG", "-m", "1", "-o", "-", url(ip or me + ".local") + "/")}
 
+    def away(self, act="status"):
+        """Tailscale: reaching this PC from anywhere. Signing in happens on a phone, at an address that Tailscale gives"""
+        if act not in ("status", "on", "off"):
+            return {"error": "Unknown action."}
+        if self.hub.demo:
+            now = self.demo_state.get("away", "off")
+            if act != "status":
+                self.demo_state["away"] = now = act
+            return {"state": "off"} if now == "off" else {"state": "on", "address": "100.101.102.103", "name": "duskbox.example.ts.net", "expires": int(time.time()) + 180 * 86400}
+        if not shutil.which("tailscale"):
+            return {"error": "Tailscale isn't installed on this PC. Run the installer again."}
+        if act != "status":
+            r = None
+            try:
+                r = subprocess.run(["sudo", "-n", "/usr/local/sbin/duskbox-apps", "tailscale", act], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=50)
+            except (OSError, subprocess.TimeoutExpired) as err:
+                log(f"tailscale: {type(err).__name__}")
+            if not r or r.returncode:
+                log(f"tailscale: {r and r.stderr.strip()[-300:]}")
+                return {"error": "That didn't work. Try again, or run the installer again."}
+            for _ in range(20):  # the page to sign in on takes a moment
+                got = self.away()
+                if act == "off" or got["state"] != "off" and (got["state"] != "starting"):
+                    break
+                time.sleep(.5)
+            return got
+        try:
+            s = json.loads(quiet("tailscale", "status", "--json") or "{}")
+            state, me = str(s.get("BackendState") or ""), s.get("Self") or {}
+            busy = quiet("systemctl", "is-active", "duskbox-tailscale") in ("active", "activating")
+            if state == "Running":
+                ends = me.get("KeyExpiry")
+                ends = int(datetime.fromisoformat(ends[:19] + "+00:00").timestamp()) if ends else 0
+                return {"state": "on", "address": next((ip for ip in s.get("TailscaleIPs") or () if ":" not in ip), ""), "name": str(me.get("DNSName") or "").rstrip("."), "expires": ends}
+            if state == "NeedsMachineAuth":
+                return {"state": "approve"}
+            url = str(s.get("AuthURL") or "")
+            if busy and url.startswith("https://"):
+                return {"state": "signin", "url": url, "qr": quiet("qrencode", "-t", "SVG", "-m", "1", "-o", "-", url)}
+            return {"state": "starting" if busy or state == "Starting" else "off"}
+        except (ValueError, TypeError, AttributeError):
+            return {"state": "off"}
+
     def overlay(self, choice=None):
         """The performance overlay in games. late: open launchers that still have the old choice"""
         if choice is not None:
@@ -566,7 +609,7 @@ class Extras:
     def update(self):
         if self.hub.demo:
             return {"current": "29 Dec 2026", "latest": "2 Jan 2027", "available": True, "notes": ["Steam games on the home screen", "Pair controllers from the couch"],
-                    "state": self.demo_state.get("update", "idle"), "message": "", "auto": self.settings.get("autoupdate") is not False}
+                    "state": self.demo_state.get("update", "idle"), "message": "", "auto": self.settings.get("autoupdate") is True}
         return self.updates.status()
 
     def get(self, path, query):
@@ -626,6 +669,8 @@ class Extras:
             return self.adblock("status")
         if path == "homepage":
             return self.homepage("status")
+        if path == "away":
+            return self.away()
         if path == "store-details":
             return self.store.details(q)
         if path == "store-server":
@@ -734,6 +779,8 @@ class Extras:
             return self.adblock(act)
         if path == "homepage":
             return self.homepage(act)
+        if path == "away":  # on, off
+            return self.away(act)
         if path == "alerts":  # on, off, test, new, server
             return self.alerts.act(act, body.get("server"))
         if path == "overlay":  # off, fps, details

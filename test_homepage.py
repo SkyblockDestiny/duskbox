@@ -238,6 +238,27 @@ class LookTest(unittest.TestCase):
         self.assertEqual(set(re.findall(r"https?://[^\s'\"<]+", text)) - {"http://www.w3.org/2000/svg", "http://%host%:8485/"}, set())
 
 
+class AwayTest(unittest.TestCase):
+    """Tailscale, from what it says about itself"""
+
+    def look(self, status, unit="inactive"):
+        import extras
+        from types import SimpleNamespace as S
+        said = lambda *a, **k: json.dumps(status) if a[0] == "tailscale" else unit if a[0] == "systemctl" else "<svg/>"
+        with mock.patch.object(extras, "quiet", said), mock.patch.object(extras.shutil, "which", lambda n: "/usr/bin/" + n):
+            return extras.Extras.away(S(hub=S(demo=False)))
+
+    def test_states(self):
+        url = "https://login.tailscale.com/a/123"
+        self.assertEqual(self.look({"BackendState": "NeedsLogin", "AuthURL": url}, "active"), {"state": "signin", "url": url, "qr": "<svg/>"})
+        self.assertEqual(self.look({"BackendState": "NeedsLogin", "AuthURL": "javascript:x"}, "active"), {"state": "starting"})
+        for state, unit, want in (("NeedsLogin", "inactive", "off"), ("Stopped", "inactive", "off"), ("Starting", "inactive", "starting"), ("NeedsMachineAuth", "active", "approve"), ("", "inactive", "off")):
+            self.assertEqual(self.look({"BackendState": state}, unit)["state"], want)
+        on = self.look({"BackendState": "Running", "TailscaleIPs": ["fd7a::1", "100.64.1.2"], "Self": {"DNSName": "duskbox.tail1.ts.net.", "KeyExpiry": "2027-06-01T10:00:00Z"}})
+        self.assertEqual((on["state"], on["address"], on["name"], on["expires"]), ("on", "100.64.1.2", "duskbox.tail1.ts.net", 1811844000))
+        self.assertEqual(self.look({"BackendState": "Running", "TailscaleIPs": None, "Self": {}})["expires"], 0)
+
+
 class SwitchTest(unittest.TestCase):
     """Turning it on and off, with a pretend systemctl"""
 

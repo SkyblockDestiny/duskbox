@@ -861,7 +861,7 @@ class HealthTest(TempTest):
             self.assertEqual(system_failing_drives([{"dev": "/dev/sdb1", "name": "Media"}], self.dir), ["Media", "Bad disk"])
 
 
-system_restart_pending, system_failing_drives = system.restart_pending, system.failing_drives
+system_restart_pending, system_failing_drives, system_tested = system.restart_pending, system.failing_drives, system.tested
 
 
 # ---------- updates ----------
@@ -1035,6 +1035,24 @@ class UpdatesTest(TempTest):
             self.u.news(time.monotonic() + 7 * 3600, unused=True)
             act.assert_called_with("install")
 
+    def test_what_is_new_comes_from_the_changelog(self):
+        self.put("repo/CHANGELOG.md", "# Changes\n- **Old** thing\n"), self.release(self.installer("one"), "One")
+        self.install()
+        self.put("repo/CHANGELOG.md", "# Changes\n- **Away from home:** turn on `Tailscale`\n- Second\n- **Old** thing\n"), self.release(self.installer("two"), "Commit text nobody should read")
+        u = system.Updates(self.here, self.dir / "data")
+        got = u.status()
+        self.assertEqual((got["available"], got["notes"], got["auto"]), (True, ["Away from home: turn on Tailscale", "Second"], False))
+        self.assertEqual(u.news(time.monotonic(), unused=True)["title"], "A Duskbox update is ready")
+        self.assertEqual(u.state, "idle")  # nothing is installed without asking
+        self.u = u
+        self.assertEqual(self.install()["last"], ["Away from home: turn on Tailscale", "Second"])
+
+    def test_nothing_sent_out_yet(self):
+        with mock.patch.object(system, "tested", lambda: ""):
+            self.release(self.installer("new"), "Not sent")
+            got = self.u.status()
+        self.assertEqual((got["available"], got["message"]), (False, ""))
+
     def test_restart_waits_for_open_apps(self):
         self.u.busy = lambda: True
         self.assertIn("error", self.u.act("restart"))
@@ -1075,10 +1093,17 @@ class RootUpdateTest(TempTest):
             tried.append(tool.SOURCE.exists())
             if tried[-1]:
                 raise subprocess.CalledProcessError(128, "git")
-        answer = io.BytesIO(json.dumps({"workflow_runs": [{"head_sha": "a" * 40}]}).encode())
+        sent = [{"tag_name": t, "draft": False, "prerelease": False, "created_at": at, "target_commitish": c * 40} for t, at, c in (("usb-image", "2027-03", "c"), ("v2027.01.02", "2027-01", "b"), ("v2027.02.03", "2027-02", "a"))]
+        said = lambda req, timeout: io.BytesIO(json.dumps(sent if "/releases" in req.full_url else {"workflow_runs": [{"head_sha": "a" * 40}]}).encode())
         with mock.patch.object(tool, "fetch", fetch), mock.patch.object(tool.os, "geteuid", lambda: 0), mock.patch.object(tool.os, "umask"), \
-                mock.patch.object(tool.sys, "argv", ["x"]), mock.patch.object(tool.urllib.request, "urlopen", return_value=answer):
+                mock.patch.object(tool.sys, "argv", ["x"]), mock.patch.object(tool.urllib.request, "urlopen", said):
             tool.main()
+            self.assertEqual((tool.newest(), system_tested()), ("a" * 40, "a" * 40))  # both choose the same
+            sent.append({**sent[1], "created_at": "2027-04"})  # newer, but its checks didn't pass
+            self.assertEqual(system_tested(), "")
+            self.assertRaises(SystemExit, tool.newest)
+            sent.clear()
+            self.assertEqual(system_tested(), "")
         self.assertEqual(tried, [True, False])
 
 

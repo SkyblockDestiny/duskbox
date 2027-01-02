@@ -467,6 +467,13 @@ add_machines() {
   [ -e /dev/kvm ] || warn "Virtual machines will be very slow until you turn on SVM (AMD) or VT-x (Intel) in the PC's BIOS."
   bash "$here/vm.sh" setup
 }
+add_apps() {   # the ones that were chosen. One that fails doesn't stop the rest
+  local app
+  for app in $apps; do
+    add_app "$app" || warn "The app $app didn't install. Add it later on the TV, under Get apps."
+  done
+}
+add_app() { bash "$here/apps.sh" add "$1"; }
 address() { ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1; }
 
 ask_everything() {
@@ -490,6 +497,10 @@ S
   if [ "$films_state" != old ]; then
     question "Films and shows"
     printf '  Jellyfin plays your own films on the TV and your other devices. It gets an\n  account named "%s", which needs a password. Family who only open the shared\n  folders do not need to know this one.\n\n' "$USER"
+    ask_yes "Install Jellyfin?" yes
+    if [ "$answer" = no ]; then films_state=none; fi
+  fi
+  if [ -z "$films_state" ]; then
     answer=no
     if [ -n "$files" ]; then ask_yes "Use the same password as for the shared folders?" no; fi
     if [ "$answer" = yes ]; then films=$files; else echo; ask_password "Jellyfin" || exit 1; films=$password; fi
@@ -504,13 +515,41 @@ S
   printf "  These let this PC run other systems, such as Windows, in a window. Most people\n  don't need them, and you can add them later.\n\n"
   ask_yes "Add virtual machines?" no
   machines=$answer
+
+  question "More apps for your home"
+  choose_apps
+}
+
+choose_apps() {   # leaves their names in $apps
+  local name n line word title port what user tip all=()
+  while read -r line; do all+=("$line"); done < <(source "$here/apps.sh"; for name in "${names[@]}"; do about "$name"; echo "$name|$title|$what"; done)
+  printf "  These run in the background for every phone and computer at home. You can add\n  and remove them on the TV at any time, so choosing none is fine.\n\n"
+  n=0
+  for line in "${all[@]}"; do
+    n=$((n + 1)); IFS='|' read -r name title what <<<"$line"
+    printf '  %2s) %s: %s\n' "$n" "$title" "$what" | fold -s -w 78 | sed '2,$s/^/      /'
+  done
+  while :; do
+    printf '\n  Type the numbers you want, with spaces between them (Enter = none): '
+    hear
+    apps=""
+    for word in ${reply//,/ }; do
+      if ! [[ "$word" =~ ^[0-9]{1,2}$ ]] || [ "$((10#$word))" -lt 1 ] || [ "$((10#$word))" -gt "$n" ]; then
+        echo "  There is no app with the number $word. Try again."; continue 2
+      fi
+      name=${all[$((10#$word - 1))]%%|*}
+      case " $apps " in *" $name "*) ;; *) apps+="${apps:+ }$name" ;; esac
+    done
+    return
+  done
 }
 
 summary() {
   local shared='no' account="already set up, stays as it is" same="with its own password"
   if [ -n "$files" ]; then shared='yes. Name to sign in with: family'; fi
   if [ "$films" = "$files" ]; then same="same password as the shared folders"; fi
-  if [ "$films_state" != old ]; then account="name $USER, $same"; fi
+  if [ -z "$films_state" ]; then account="name $USER, $same"; fi
+  if [ "$films_state" = none ]; then account="no Jellyfin"; fi
   cat <<S
 
 ${bold}Your choices${plain}
@@ -518,10 +557,11 @@ ${bold}Your choices${plain}
   Jellyfin account:   $account
   Steam:              $steam
   Virtual machines:   $machines
+  More apps:          ${apps:-none}
 
 ${bold}Also good to know${plain}
-  - You also get a desktop, Chrome, Epic Games, YouTube, RetroArch, a Jellyfin
-    server and tools to reach this PC from elsewhere.
+  - You also get a desktop, Chrome, Epic Games, YouTube, RetroArch and
+    tools to reach this PC from elsewhere.
   - When this PC turns on, it signs in as "$USER" by itself, with no password and
     no lock screen. Anyone who can use the TV can use your account.
   - It no longer goes to sleep by itself, so it can always serve your files.
@@ -561,7 +601,8 @@ ${bold}It worked: Duskbox is installed.${plain}
 ${bold}What to do next, in this order${plain}
   1. Restart the PC. The home screen then opens on the TV by itself.
 S
-  if [ -n "$films_state" ]; then
+  if [ "$films_state" = none ]; then printf "  2. Without Jellyfin, there is nothing to do for films. Run this setup again to\n     add it later.\n"
+  elif [ -n "$films_state" ]; then
     printf '  2. For films: on a phone or computer at home, open http://%s:8096\n     and sign in as %s with ' "$at" "$USER"
     if [ "$films_state" = new ]; then echo "the Jellyfin password you chose."; else echo "the Jellyfin password you already had."; fi
   else
@@ -571,11 +612,15 @@ S
     printf '  3. For your files, sign in as family with the password for the shared folders.\n     Windows: type \\\\%s in File Explorer, at the top\n     Mac: Finder > Go > Connect to Server > smb://%s\n' "$at" "$at"
   else echo "  3. To share folders later, type: bash $folder/nas.sh setup"; fi
   cat <<S
-  4. Only if you want to reach this PC when you're away: sudo tailscale up
+  4. Only if you want to reach this PC when you're away, on the TV:
+     Settings > Away from home
   5. To back up your files every night to a second drive, on the TV:
      Settings > File sharing > Drives and people > Backups
 
-  If anything seems off, type: duskbox doctor
+${apps:+  The apps you chose show their address and password on the TV, under
+  More apps > Get apps > For the server.
+
+}  If anything seems off, type: duskbox doctor
 S
 }
 
@@ -593,7 +638,7 @@ main() {
   if [ -n "$only" ]; then install_ui; exit; fi
   [ -z "$no_root" ] || die "--no-root only works together with --ui-only."
 
-  local files="" films="" films_state="" steam=yes machines=no answer="" reply="" asked=0 questions=4 now=0 steps=9 bold="" plain="" run
+  local files="" films="" films_state="" steam=yes machines=no apps="" answer="" reply="" asked=0 questions=5 now=0 steps=9 bold="" plain="" run
   exec 3>&1
   screen=3 level=$BASH_SUBSHELL
   if [ -t 1 ]; then bold=$'\033[1m' plain=$'\033[0m'; fi
@@ -601,7 +646,7 @@ main() {
   trap interrupted INT
   check_space
   wait_for_internet
-  if jellyfin_ready; then films_state=old questions=3; fi   # a second run. Its password can't be chosen again here
+  if jellyfin_ready; then films_state=old questions=4; fi   # a second run. Its password can't be chosen again here
   if [ -z "$unattended" ]; then
     source "$here/nas.sh"   # for ask_password
     ask_everything
@@ -622,6 +667,8 @@ main() {
   fi
   if [ -n "$files" ]; then steps=$((steps + 1)); fi
   if [ "$machines" = yes ]; then steps=$((steps + 1)); fi
+  if [ -n "$apps" ]; then steps=$((steps + 1)); fi
+  if [ "$films_state" = none ]; then steps=$((steps - 1)); fi
 
   local big="This is a big download, so it can take a while."
   step "Desktop, sound and Bluetooth" "$big" install_base
@@ -630,10 +677,11 @@ main() {
   run="Steam and games"; if [ "$steam" = no ]; then run="Games"; fi
   step "$run" "$big" install_games
   step "Jellyfin, YouTube, retro games and casting" "$big" install_media
-  step "Film server" "$big" films_server
+  if [ "$films_state" != none ]; then step "Film server" "$big" films_server; fi
   step "Reaching this PC from elsewhere" "" install_remote
   if [ -n "$files" ]; then step "Shared folders" "" share_files; fi
   if [ "$machines" = yes ]; then step "Virtual machines" "$big" add_machines; fi
+  if [ -n "$apps" ]; then step "Your apps" "$big" add_apps; fi
   step "The TV home screen" "" install_ui
   step "Starting by itself" "" configure_system   # last, so the PC only signs in by itself once everything is there
   rm -f "$unfinished"

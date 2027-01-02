@@ -120,6 +120,7 @@ const backupState=b=>!b?'Off':b.running?'Running now':b.damaged||!b.ok||backupLa
 async function backups(up){
   const s=await storageNow('Backups',up);if(!s)return;
   const b=s.backup,late=b&&backupLate(b),small=t=>say(t,'small');
+  const two=s.offsite,also=two?[small(`A second copy goes to: ${two.to}`),small(!two.ok?two.message:two.last?`Last one that worked: ${when(two.last)}`:'None has worked yet.')]:[small('For a second copy, such as one away from home, open a terminal and run: bash ~/duskbox/backup.sh offsite setup')];
   if(!b)return view('Backups',[say('They’re off. A backup keeps an encrypted copy of your files on another drive or computer, new every night, so a broken drive doesn’t cost you your photos.'),
     small('It needs a drive of its own in this PC. To use another computer instead, open a terminal and run: bash ~/duskbox/backup.sh setup'),
     row(button('pill','Set up backups',()=>backupWhere(()=>backups(up))),button('pill','Back',up))],{up});
@@ -131,6 +132,7 @@ async function backups(up){
       [say(b.last?'All good. What you chose during setup is copied every night.':'They’re on, but the first one isn’t finished yet.')]),
     small(`They go to: ${b.to}`),small(b.last?`Last one that worked: ${when(b.last)}`:'None has worked yet.'),
     ...(!b.running&&(late||!b.ok)?[small('It tries again tonight, or right away with “Back up now”.')]:[]),
+    ...also,
     row(...(b.running||b.damaged?[]:[button('pill','Back up now',()=>storageDo('Backups',{action:'backup'},'Starting the backup…',()=>backups(up),()=>backups(up)))]),...(b.last&&!b.running?[button('pill','Get files back',()=>backupDays(()=>backups(up)))]:[]),button('pill','Back',up),button('pill','Look again',()=>backups(up)))],{up});
 }
 

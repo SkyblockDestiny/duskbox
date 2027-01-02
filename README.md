@@ -42,14 +42,18 @@ Duskbox turns an ordinary PC into a TV box you control from the couch, and a ser
 | For the home | |
 |---|---|
 | **File sharing** | Shared and private folders for Windows, Mac, iPhone and Android, and Time Machine for Macs |
+| **Drive pooling** | Drives of different sizes as one big folder, with recovery data that brings files back when one breaks |
 | **Safe storage** | Mirrored drives, repair when one breaks, and hourly snapshots. Get deleted files back from the TV, with the controller |
-| **Backups** | An encrypted copy every night on another drive or computer, set up and brought back from the TV, and a warning if one fails. Game saves are in it too, never whole games |
+| **Backups** | An encrypted copy every night on another drive, and a second one away from home if you like, set up and brought back from the TV, and a warning if one fails. Game saves are in it too, never whole games |
 | **Home page** | One page for every phone and computer at home, with Jellyfin, your server apps and how to open the shared folders |
-| **Server apps** | Immich for phone photos, Home Assistant, AdGuard Home, Paperless-ngx, Kavita, Mealie and more, installed from the TV |
+| **Choose your apps** | The setup asks which ones you want: Jellyfin, Steam, Immich, Uptime Kuma and more. Add or remove them on the TV at any time |
+| **Server apps** | Immich for phone photos, Home Assistant, AdGuard Home, Paperless-ngx, Kavita, Mealie, Uptime Kuma, Cockpit and more, installed from the TV. Each in its own container, so one can't break another. Plex too, if you like it better than Jellyfin |
+| **Your own programs** | Run a bot or a scanner day and night in its own container, with its data in the backup |
 | **Phone alerts** | A failing drive, a backup that stopped or overheating reaches your phone through the free ntfy app. Off until you turn it on, and messages never contain names, files or addresses |
 | **Ad blocking** | In the browser, and for every device on your Wi-Fi |
 | **Virtual machines** | Run Windows or another Linux beside it, with a web control panel and nightly backups |
-| **Remote access** | SSH, Tailscale, and game streaming with Sunshine and Moonlight |
+| **Away from home** | Turn on Tailscale on the TV, scan a code with your phone, and reach your films and files from anywhere. Nothing on your router is opened |
+| **Remote access** | SSH, and game streaming with Sunshine and Moonlight |
 | **Looks after itself** | Security updates, warnings about heat and failing drives, and updates that undo themselves if something goes wrong |
 
 <table>
@@ -166,7 +170,7 @@ Open the control panel, then **Settings**:
 - **File sharing:** shows how to open the shared folders from your other devices. **Drives and people** adds drives and mirrors, replaces a broken drive, turns sharing on and gives people their own login. `bash nas.sh` does the same in a terminal, and Time Machine: see the [guide](docs/INSTALL.md#5-share-files-at-home).
 - **Cast to this TV:** how to send things here from each kind of phone.
 - **Virtual machines:** start, stop and open them on the TV. Set them up with `bash vm.sh setup`.
-- **Updates:** Duskbox updates itself while nobody uses the TV, and tells you what changed. It only installs versions that passed every test on GitHub, and goes back to the old one if something goes wrong. You can turn this off.
+- **Updates:** the TV says when there is a new version and shows what is new. You decide when to install it, or let it update by itself while nobody uses the TV. Only versions that passed every test on GitHub are offered, and the old one comes back if something goes wrong.
 - **Your own wallpapers:** put pictures in `Pictures/Duskbox`, then choose Your photos under Wallpaper.
 
 The control panel also has a sleep timer, what's playing, and a switch between sound outputs.
@@ -225,7 +229,9 @@ Edit that copy, then restart. The first five apps go in the dock.
 | `recover.py` | Getting deleted files back from the TV |
 | `nas.sh`, `nas-care` | File sharing, drives, mirrors and people in a terminal; hourly snapshots and drive checks |
 | `storage.js`, `storage.py`, `nas-tool` | The same from the TV. `nas-tool` is the part that runs as root, for both |
-| `backup.sh` | Encrypted nightly backups with restic, and getting files back |
+| `backup.sh` | Encrypted nightly backups with restic, to one or two places, and getting files back |
+| `pool.sh` | Drives of different sizes as one folder, with recovery data |
+| `own.sh` | Your own programs, each in its own container |
 | `vm.sh`, `vm-backup.sh`, `machines.py` | Virtual machines, containers and their backups |
 | `controller/` | Chrome extension that adds TV navigation to streaming sites. It sends nothing anywhere |
 | `install.sh` | Sets up Debian |

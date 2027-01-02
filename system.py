@@ -5,7 +5,8 @@ from pathlib import Path
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "duskbox-data"
 REPO = "https://github.com/SkyblockDestiny/duskbox.git"
 SERVICE = "duskbox.service"
-TESTED = "https://api.github.com/repos/SkyblockDestiny/duskbox/actions/workflows/check.yml/runs?branch=main&event=push&status=success&per_page=1"
+RELEASES = "https://api.github.com/repos/SkyblockDestiny/duskbox/releases?per_page=30"
+TESTED = "https://api.github.com/repos/SkyblockDestiny/duskbox/actions/workflows/check.yml/runs?branch=main&event=push&status=success&per_page=1&head_sha="
 ROOT_UPDATE = "/usr/local/sbin/duskbox-root-update"
 
 
@@ -187,6 +188,20 @@ def backup(path=Path("/run/duskbox/backup.json")):
         return None
 
 
+def offsite():
+    """The same about the second backup, for which backup.sh has the word offsite"""
+    return backup(Path("/run/duskbox/backup-offsite.json"))
+
+
+def pool(path=Path("/var/lib/duskbox-pool/report.json")):
+    """What pool.sh last reported about the recovery data of the drives that are shown as one, or nothing without a pool"""
+    try:
+        p = json.loads(path.read_text())
+        return {"ok": bool(p["ok"]), "message": str(p["message"]), "last": int(p["last"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def failing_drives(mounted, ext4=Path("/sys/fs/ext4")):
     """Names of drives with errors: from the filesystem itself, and from UDisks, which reads SMART data for us"""
     names = {os.path.basename(os.path.realpath(d["dev"])): d["name"] for d in mounted}
@@ -271,6 +286,18 @@ class Health:
                 out.append({"id": "backup", "title": "The last backup didn't work", "text": b["message"]})
             elif b and time.time() - max(b["last"], b["since"]) > 3 * 86400:
                 out.append({"id": "backup", "title": "No new backup for 3 days", "text": f"Check that {b['to']} is connected, then choose Back up now under Settings > File sharing > Drives and people > Backups."})
+            b = self.every("offsite", 600, offsite, now)
+            if b and b["damaged"]:
+                out.append({"id": "backup-offsite-damaged", "title": "Your second backup may be damaged", "text": f"The monthly check found a problem with the backup on {b['to']}. Look at it soon: bash backup.sh offsite status"})
+            if b and not b["ok"]:
+                out.append({"id": "backup-offsite", "title": "The second backup didn't work", "text": b["message"]})
+            elif b and time.time() - max(b["last"], b["since"]) > 3 * 86400:
+                out.append({"id": "backup-offsite", "title": "No new second backup for 3 days", "text": f"Check that {b['to']} is on and connected. It tries again every night."})
+            p = self.every("pool", 600, pool, now)
+            if p and not p["ok"]:
+                out.append({"id": "pool", "title": "The drive pool needs a look", "text": p["message"]})
+            elif p and time.time() - p["last"] > 3 * 86400:
+                out.append({"id": "pool", "title": "The drive pool needs a look", "text": "Its recovery data wasn't updated for 3 days. In a terminal, bash ~/duskbox/pool.sh status says more."})
             # The page asks for news every few seconds, except while the screensaver is on
             told = self.updates and self.updates.news(now, unused=now - self.asked > 180)
             if told:
@@ -334,14 +361,26 @@ def starts(folder):
 
 
 def tested():
-    """The newest version that passed every check on GitHub, or None"""
+    """The newest version that was sent out as an update and passed every check on GitHub. None when GitHub doesn't answer, "" when there is none"""
+    def ask(url):
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Duskbox"}), timeout=20) as r:
+            return json.load(r)
     try:
-        req = urllib.request.Request(TESTED, headers={"User-Agent": "Duskbox"})
-        with urllib.request.urlopen(req, timeout=20) as r:
-            sha = json.load(r)["workflow_runs"][0]["head_sha"]
-        return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None
+        sent = [r for r in ask(RELEASES) if re.fullmatch(r"v\d{4}\.\d\d\.\d\d(\.\d+)?", r["tag_name"]) and not r["draft"] and not r["prerelease"]]
+        for r in sorted(sent, key=lambda r: r["created_at"], reverse=True)[:1]:
+            sha = r["target_commitish"]
+            if re.fullmatch(r"[0-9a-f]{40}", sha) and [w for w in ask(TESTED + sha)["workflow_runs"] if w["head_sha"] == sha]:
+                return sha
+        return ""
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         return None
+
+
+def changes(new, old=""):
+    """What CHANGELOG.md says now and didn't before, one line for each"""
+    lines = lambda t: [re.sub(r"\*\*|`", "", line[2:]).strip() for line in (t or "").splitlines() if line.startswith("- ")]
+    had = set(lines(old))
+    return [line for line in lines(new) if line not in had]
 
 
 class Updates:
@@ -402,16 +441,16 @@ class Updates:
             marker.unlink(missing_ok=True)
 
     def check(self):
-        """Look for a newer version. Only the public address of the project is contacted."""
+        """Look for a newer version. Only the project's own pages on GitHub are contacted."""
         self.checked = time.monotonic()
         self.tidy()
         problem = self.trouble(changes=False)
         if not problem:
             new = tested()
-            if not new or self.git("fetch", "--quiet", "origin", "main", timeout=60) is None:
+            if new is None or self.git("fetch", "--quiet", "origin", "main", timeout=60) is None:
                 problem = "Couldn't look for updates. Check the internet connection."
             else:  # only what is really part of the main version
-                self.target = new if self.git("merge-base", "--is-ancestor", new, "refs/remotes/origin/main") is not None else None
+                self.target = new if new and self.git("merge-base", "--is-ancestor", new, "refs/remotes/origin/main") is not None else None
             self.compare()
         if self.state == "idle":
             self.message = problem
@@ -423,6 +462,8 @@ class Updates:
             return
         behind = not now or now != new and self.git("rev-list", "--count", f"{now}..{new}") not in ("0", None)
         subjects = (self.git("log", "--no-merges", "--format=%s", "-20", f"{now}..{new}" if now else new) or "").splitlines() if behind else []
+        if behind and now:
+            subjects = changes(self.git("show", f"{new}:CHANGELOG.md"), self.git("show", f"{now}:CHANGELOG.md")) or subjects
         date = lambda c: day(self.git("log", "-1", "--format=%ct", c) or 0)
         self.info = {"current": date(now) if now else "", "latest": date(new), "available": behind,
                      "notes": list(dict.fromkeys(s.replace("[skip ci]", "").strip() for s in subjects))[:10]}
@@ -451,7 +492,7 @@ class Updates:
         if self.auto() and self.wait_until > now:
             return {"id": "update-failed", "title": "Duskbox couldn't update itself", "text": self.message or "The old version is still in use. It tries again later."}
         if not self.auto() and self.info["available"] and self.state != "done":
-            return {"title": "A Duskbox update is ready", "text": "You can install it from Settings."}
+            return {"title": "A Duskbox update is ready", "text": "See what’s new and install it whenever you like, under Settings > Updates."}
         try:
             last = json.loads((self.data / "updated.json").read_text())
             if self.state != "done" and abs(time.time() - last["at"]) < 86400:
@@ -463,7 +504,11 @@ class Updates:
     def status(self):
         if self.checked is None or time.monotonic() - self.checked > 600:
             self.look(6)  # usually long enough for the first answer to be the real one
-        return {**self.info, "state": self.state, "message": self.message, "auto": self.auto()}
+        try:
+            last = [str(n) for n in json.loads((self.data / "updated.json").read_text())["notes"]][:10]
+        except (OSError, ValueError, KeyError, TypeError):
+            last = []
+        return {**self.info, "last": last, "state": self.state, "message": self.message, "auto": self.auto()}
 
     def act(self, action):
         if action == "restart":

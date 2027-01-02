@@ -3,12 +3,13 @@
 #   bash apps.sh list            what there is, and what is running
 #   bash apps.sh add NAME        install and start one
 #   bash apps.sh update [NAME]   get the newest version of one, or of all
+#   bash apps.sh tailscale on|off   reach this PC from anywhere, without opening your router
 #   bash apps.sh remove NAME     stop one (its data stays in /srv/duskbox/NAME)
 # The TV uses it too, as /usr/local/sbin/duskbox-apps. It runs as root there without asking for a password, so everything it starts
 # is defined in this file or in /srv/duskbox, which only root can change.
 set -Eeuo pipefail
 root=/srv/duskbox
-names=(adguard immich homeassistant paperless mealie kavita navidrome audiobookshelf stirlingpdf freshrss linkding syncthing uptimekuma)
+names=(adguard immich homeassistant paperless mealie kavita navidrome audiobookshelf stirlingpdf freshrss linkding syncthing uptimekuma plex cockpit)
 die() { echo "$*" >&2; exit 1; }
 compose() { docker compose -f "$root/$1/compose.yaml" "${@:2}"; }
 
@@ -33,6 +34,8 @@ about() {   # sets title, port and what; for apps that need them, user (Duskbox 
     linkding) title="linkding" port=9091 what="keeps your bookmarks in one place" user=duskbox ;;
     syncthing) title="Syncthing" port=8384 what="keeps folders the same on your computers and phones" ;;
     uptimekuma) title="Uptime Kuma" port=3001 what="watches websites and devices, and tells you when one is down" ;;
+    plex) title="Plex" port=32400 what="plays your films and shows, with the Plex app on any device" ;;
+    cockpit) title="Cockpit" port=9090 what="manages this PC from a browser: drives, logs, programs and a terminal" ;;
     *) die "There is no app called $1. See: bash apps.sh list" ;;
   esac
 }
@@ -215,6 +218,41 @@ services:
     restart: unless-stopped
 S
     ;;
+    # A server without an account can only be set up from the home network, and Plex sees that only on the host's own network
+    plex) cat <<S
+services:
+  plex:
+    image: plexinc/pms-docker:latest
+    network_mode: host
+    environment: {TZ: "$(zone)", PLEX_UID: "${me%:*}", PLEX_GID: "${me#*:}", CHANGE_CONFIG_DIR_OWNERSHIP: "false"}
+    volumes: ["./config:/config", "./transcode:/transcode", "$home/Media:/media:ro", "$home/Drives:/drives:ro,rslave"]
+    restart: unless-stopped
+S
+    ;;
+  esac
+}
+
+panel_on() {   # Cockpit belongs to the system itself, so it is a package and not a container
+  local drop=/etc/systemd/system/cockpit.socket.d
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends cockpit cockpit-storaged </dev/null ||
+    die "Cockpit couldn't be installed. Check the internet connection and try again."
+  install -d "$drop"
+  printf '[Socket]\n# Only home networks and Tailscale\nIPAddressDeny=any\nIPAddressAllow=%s\n' \
+    "localhost link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7" > "$drop/duskbox.conf"
+  systemctl daemon-reload
+  systemctl enable cockpit.socket
+  systemctl restart cockpit.socket
+}
+
+tailscale_() {   # signing in happens on a page whose address the TV shows. Nothing of your network is offered to others
+  command -v tailscale >/dev/null || die "Tailscale isn't installed. Run the installer again."
+  systemctl stop duskbox-tailscale 2>/dev/null || true
+  case "$1" in
+    on)
+      systemctl enable --now tailscaled
+      systemd-run --quiet --collect --unit=duskbox-tailscale --property=RuntimeMaxSec=900 tailscale up ;;   # waits until someone has signed in
+    off) tailscale down || true ;;
+    *) die "Use on or off." ;;
   esac
 }
 
@@ -299,6 +337,13 @@ add() {
   local title port what user tip dir="$root/$1"
   about "$1"
   install -d -m755 "$root" "$dir"
+  if [ "$1" = cockpit ]; then
+    panel_on
+    printf '{"name": "%s", "port": %s}\n' "$title" "$port" > "$dir/duskbox.json"
+    echo "Open https://$(hostname -I | cut -d' ' -f1):$port and sign in with your Linux name and password."
+    echo "Your browser will warn once, because this PC made the certificate itself."
+    return
+  fi
   [ -z "$user" ] || secrets
   case "$1" in
     homeassistant) hidden config ;;
@@ -306,6 +351,7 @@ add() {
     audiobookshelf) mine config metadata; theirs Media/Audiobooks Media/Podcasts ;;
     syncthing) mine data; theirs Shared ;;
     uptimekuma) hidden data ;;
+    plex) mine config transcode; theirs Media Drives ;;
     adguard) hidden conf work ;;
     immich) mine thumbs encoded-video cache redis postgres; theirs "Media/Phone photos/thumbs" "Media/Phone photos/encoded-video" ;;
     paperless) mine data media export redis; theirs "Shared/Paperless inbox" ;;
@@ -376,19 +422,24 @@ main() {
     list) list ;;
     json) json ;;
     add) add "${2:?Which one? See: bash apps.sh list}" ;;
+    tailscale) tailscale_ "${2:-on}" ;;
     remove)
       about "${2:?Which one? See: bash apps.sh list}"
-      [ -f "$root/$2/compose.yaml" ] || die "$2 isn't installed."
-      compose "$2" down
+      if [ "$2" = cockpit ]; then systemctl disable --now cockpit.socket; systemctl stop cockpit
+      else
+        [ -f "$root/$2/compose.yaml" ] || die "$2 isn't installed."
+        compose "$2" down
+      fi
       rm -f -- "${root:?}/${2:?}/duskbox.json"
       echo "Stopped. Its data is still in $root/$2." ;;
     update)
       for n in "$root"/*/compose.yaml; do
-        [ -f "$n" ] || continue
+        # One that was removed keeps its file, and must not come back. Programs from own.sh are updated there
+        if [ ! -f "$n" ] || [ ! -f "$(dirname "$n")/duskbox.json" ] || [ -f "$(dirname "$n")/own" ]; then continue; fi
         n=$(basename "$(dirname "$n")")
         if [ -z "${2:-}" ] || [ "$2" = "$n" ]; then echo "== $n"; compose "$n" pull; compose "$n" up -d; fi
       done ;;
-    *) sed -n '2,6p' "$0" ;;
+    *) sed -n '2,7p' "$0" ;;
   esac
 }
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

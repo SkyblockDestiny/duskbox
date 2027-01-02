@@ -224,7 +224,8 @@ class Store:
                 ("navidrome", "Navidrome", "Streams your own music", 4533), ("audiobookshelf", "Audiobookshelf", "Audiobooks and podcasts", 13378),
                 ("stirlingpdf", "Stirling PDF", "Merges, splits, signs and converts PDFs", 8085), ("freshrss", "FreshRSS", "News from the sites you choose", 8086),
                 ("linkding", "linkding", "Keeps your bookmarks in one place", 9091), ("syncthing", "Syncthing", "Keeps folders the same on your devices", 8384),
-                ("uptimekuma", "Uptime Kuma", "Tells you when a website is down", 3001))]
+                ("uptimekuma", "Uptime Kuma", "Tells you when a website is down", 3001),
+                ("plex", "Plex", "Plays your films and shows on any device", 32400), ("cockpit", "Cockpit", "Manages this PC from a browser", 9090))]
         try:
             r = subprocess.run(["sudo", "-n", TOOL, "json"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
             apps = json.loads(r.stdout)
