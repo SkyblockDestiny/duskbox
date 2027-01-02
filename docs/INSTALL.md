@@ -215,7 +215,9 @@ In a terminal, `bash apps.sh list` shows the server apps, and `bash apps.sh add 
 | `plex` | Plays your films and shows with the Plex app. Jellyfin already does this without an account, so you only need it if you like Plex better |
 | `seerr` | Everyone at home can ask for films and shows, and you approve them |
 | `radarr`, `sonarr` | Look for the films and shows you approved, and sort them into Media > Movies and Media > Shows |
-| `prowlarr` | Keeps the download sources for Radarr and Sonarr in one place |
+| `ombi` | Everyone at home can ask for music, and you approve it |
+| `lidarr` | Looks for the music you approved, and sorts it into Media > Music |
+| `prowlarr` | Keeps the download sources for Radarr, Sonarr and Lidarr in one place |
 | `cockpit` | Manages this PC from a browser: drives, logs, programs and a terminal |
 
 Control panel > Server on the TV shows whether they're running.
@@ -241,6 +243,14 @@ To give everyone their own playlists, add more people in Navidrome's own setting
 
 - **In Seerr**, under **Settings > Services**, add Radarr with the address `radarr` and port `7878`, and Sonarr with `sonarr` and `8989`. Each asks for a key, which is in that app under **Settings > General**.
 - **Download sources and a download program.** Duskbox comes with neither. Only use sources you're allowed to download from. Most well-known films have none: Netflix, Disney+ and film shops don't allow it.
+
+### Let others ask for music
+
+1. Install **Navidrome** to play music, **Ombi** to ask for it, and **Lidarr** to look for it and sort it. Duskbox makes their accounts and connects Ombi to Lidarr.
+2. Open Ombi, at port 3579 of this PC's address, and sign in with the name and password on the TV. Under **Users**, make an account for everyone who may ask. To let them sign in with Jellyfin instead, set it up under **Settings > Media Server**.
+3. They search for an artist or album and ask for it. You approve or decline under **Requests**. Approved music goes to Media > Music, and Navidrome plays it.
+
+As with films, Lidarr and Prowlarr come without download sources and without a download program. Without those nothing arrives by itself, but you can still see what people want and add it to Media > Music yourself.
 
 ### Run your own programs
 
