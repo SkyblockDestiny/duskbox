@@ -25,7 +25,8 @@ APPS = {"immich": ("Immich", "Photos from your phones"), "homeassistant": ("Home
         "audiobookshelf": ("Audiobookshelf", "Audiobooks and podcasts"), "kavita": ("Kavita", "Books and comics"), "mealie": ("Mealie", "Recipes and shopping lists"),
         "paperless": ("Paperless-ngx", "Letters and scans"), "stirlingpdf": ("Stirling PDF", "Merge, split and sign PDFs"), "freshrss": ("FreshRSS", "News from sites you choose"),
         "linkding": ("linkding", "Bookmarks"), "adguard": ("AdGuard Home", "Blocks ads on every device"), "syncthing": ("Syncthing", "Keeps folders the same everywhere"),
-        "uptimekuma": ("Uptime Kuma", "Watches websites and devices"), "plex": ("Plex", "Films and shows"), "cockpit": ("Cockpit", "Manages this PC")}
+        "uptimekuma": ("Uptime Kuma", "Watches websites and devices"), "plex": ("Plex", "Films and shows"), "seerr": ("Seerr", "Ask for a film or show"),
+        "radarr": ("Radarr", "Finds and sorts films"), "sonarr": ("Sonarr", "Finds and sorts shows"), "prowlarr": ("Prowlarr", "Download sources"), "cockpit": ("Cockpit", "Manages this PC")}
 SOCKET = f"""[Unit]
 Description=Duskbox home page, for devices at home
 
